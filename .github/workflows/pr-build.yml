@@ -1,4 +1,6 @@
 name: PR build
+# PR publish reads the pull request from this name
+run-name: 'PR build #${{ github.event.pull_request.number }}'
 
 # One test build per label: a maintainer adds the test-build label, the package is built with a read-only
 # token, "PR publish" turns it into a test plugin and takes the label off again.
