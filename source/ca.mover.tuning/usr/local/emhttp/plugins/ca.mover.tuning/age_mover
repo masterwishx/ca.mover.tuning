@@ -338,11 +338,6 @@ bytes_to_human() {
     printf "%sB" "$(numfmt --to=iec-i "$1")"
 }
 
-human_to_bytes() {
-    local input="${1:-$(cat)}"
-    numfmt --from=iec "$input"
-}
-
 # Exact bytes. `du -h` carries two significant digits and rounds up.
 du_total_bytes() {
     local out
