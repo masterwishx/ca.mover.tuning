@@ -76,7 +76,8 @@ EOF
 }
 move_unhook() { mv "$T/move.real" /usr/libexec/unraid/move; }
 
-share 'a yes share in test mode' yes testmode yes version 2026.01.02
+share 'a yes share in test mode, its version line spaced' yes testmode yes version 2026.01.02
+sed -i 's/^version=.*/ version = "2026.01.02"/' "$CFG"
 mk cache sh/d/a.txt
 run 0
 log_has 'Running in Test Mode: find "/mnt/cache/sh" -type f -depth'

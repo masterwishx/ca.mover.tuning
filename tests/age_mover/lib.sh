@@ -195,6 +195,7 @@ notices() { check "notices" "$1" "$(cat "$NOTIFY_LOG" 2>/dev/null)"; }
 
 # age_mover runs its command on load, so only its functions and its top-level start values are taken
 awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) \{/,/^\}/' "$AM" >"$T/funcs.sh"
+. "$PLUGIN/cfg.sh"
 . "$T/funcs.sh"
 grep -E '^[A-Z_]+=(-?[0-9]+|"")$' "$AM" >"$T/globals.sh"
 if ! declare -F processTheMoves getMoverSettings >/dev/null; then

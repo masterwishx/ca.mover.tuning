@@ -258,6 +258,73 @@ check_watchdog
 check "a run at 95%" 1 "$(runs)"
 rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
 
+# hand-edited settings: an unquoted value, spaces around a key
+watchdog_case "an unquoted watchdog=yes is on"
+sed -i 's/^watchdog=.*/watchdog=yes/' "$T/cfg"
+share_on cache
+pool_at cache 950
+check_watchdog
+check "a run at 95%" 1 "$(runs)"
+
+watchdog_case "a spaced trigger level of 50% counts, so the moving threshold of 85% is the level"
+sed -i 's/^watchdogThreshold=.*/watchdogThreshold = "50"/' "$T/cfg"
+share_on cache
+pool_at cache 870
+check_watchdog
+check "a run at 87%" 1 "$(runs)"
+
+watchdog_case "a spaced moving threshold of 70% counts under a trigger level of 8%" no watchdogThreshold 08
+sed -i 's/^movingThreshold=.*/movingThreshold = "70"/' "$T/cfg"
+share_on cache
+pool_at cache 750
+check_watchdog
+check "a run at 75%" 1 "$(runs)"
+
+watchdog_case "a share's spaced override with its own moving threshold of 70% counts under a trigger level of 8%" no \
+    watchdogThreshold 08
+share_on cache
+mkdir -p "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+printf '%s\n' 'moverOverride = "yes"' ' movingThreshold="70"' >"$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+pool_at cache 750
+check_watchdog
+check "a run at 75%" 1 "$(runs)"
+rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+
+watchdog_case 'a test-mode dry run with a spaced testmode = "yes" does not double the cooldown'
+sed -i 's/^testmode=.*/testmode = "yes"/' "$T/cfg"
+share_on cache
+backing_off cache 970 28800
+hour_passed cache
+pool_at cache 985
+check_watchdog
+check "one dry run started" 1 "$(runs)"
+check "the cooldown is not doubled" 28800 "$(state_of cache cooldown)"
+
+watchdog_case 'a spaced notify = "no" sends no notice for the run it starts'
+sed -i 's/^notify=.*/notify = "no"/' "$T/cfg"
+share_on cache
+pool_at cache 950
+check_watchdog
+check "a run at 95%" 1 "$(runs)"
+notices ""
+
+watchdog_case 'a spaced notify = "no" sends no notice for the paused run it resumes'
+sed -i 's/^notify=.*/notify = "no"/' "$T/cfg"
+share_on cache
+pool_at cache 950
+sleep 60 &
+paused=$!
+echo "$paused" >"$PIDFILE"
+echo "$paused" >"$PAUSEFILE"
+echo "$paused 0" >"$MOVINGFILE"
+check_watchdog
+syslog_has "Resuming the paused Mover Tuning run."
+check "no new run" 0 "$(runs)"
+notices ""
+kill "$paused"
+wait "$paused" 2>/dev/null
+rm -f "$PIDFILE" "$PAUSEFILE" "$MOVINGFILE"
+
 check "no temporary file is left beside the states" "" "$(leftovers "${WATCHDOGSTAMP%/*}")"
 rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini
 finish
