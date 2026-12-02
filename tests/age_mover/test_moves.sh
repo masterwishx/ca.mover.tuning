@@ -183,7 +183,7 @@ counter MOVEDFILES 1
 counter MOVEDSIZE 2
 check "lastCacheSync saved" 'lastCacheSync="1767323045"' "$(grep '^lastCacheSync=' "$T/cfg")"
 
-begin 'sync with synchronizeCache= "yes", as getMoverSettings reads it, sets the sync date' synchronizeCache yes
+begin 'sync with synchronizeCache= "yes" sets the sync date' synchronizeCache yes
 sed -i 's/^synchronizeCache=.*/synchronizeCache= "yes"/' "$T/cfg"
 mk cache sh/y/f.txt
 row 'sync from primary' f sh/y/f.txt | list

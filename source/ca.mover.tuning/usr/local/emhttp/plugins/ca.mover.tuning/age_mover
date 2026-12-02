@@ -527,7 +527,7 @@ whole() {
     printf -v "$1" '%s' "$((10#$2))"
 }
 
-# trim VAR: VAR loses its outer spaces, tabs and the \r a CRLF line ends in. In the C locale, so a byte that is not
+# trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
 # UTF-8 cannot stop the match
 trim() {
     local LC_ALL=C
@@ -565,7 +565,7 @@ getMoverSettings() {
         # Strip only *outer* quotes, keep inner ones
         value="${value%\"}" # remove trailing "
         value="${value#\"}" # remove leading "
-        # a value of only spaces reads as unset, as the unquoted reads took it, so it takes the default
+        # a value of only spaces reads as unset, as the unquoted reads took it
         bare=$value
         trim bare
         [ -n "$bare" ] || value=
