@@ -265,4 +265,23 @@ check "the stop said only that it stopped" 'mover: stopped' "$(cat "$T/stop.out"
 check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
 rm -f "$T/stop.out"
 
+# the watcher a row's rsync starts: a child of it that a stop reaches before the child runs its command runs the
+# watcher's traps, and bash prints "wait_for: No record of process" on the run's stderr, which a scheduled run logs
+begin "the copy watcher waits with no process of its own, and its stop prints nothing"
+copyWatchStart rsync 2>"$T/err"
+w=$COPY_WATCH
+sleep 1.5
+check "the watcher still runs after its first second" yes "$(kill -0 "$w" 2>/dev/null && echo yes || echo no)"
+check "the watcher has no child process while it waits" "" "$(pgrep -P "$w")"
+copyWatchStop 2>>"$T/err"
+check "the stop ended the watcher" no "$(kill -0 "$w" 2>/dev/null && echo yes || echo no)"
+check "the watcher and its stop printed nothing" "" "$(cat "$T/err")"
+
+# fd 10 and up are past the limit, so the run cannot open the watcher's pipe
+begin "a copy whose watcher's pipe cannot be opened goes on without a watcher, and the log says why"
+# with logging on, as here, mvlogger echoes its line too, so only the echo below reaches the check
+check "the row goes on with no watcher" "rc=0 watcher=" \
+    "$( (ulimit -n 10; copyWatchStart rsync >/dev/null; echo "rc=$? watcher=$COPY_WATCH"; copyWatchStop) 2>/dev/null)"
+log_has "Cannot watch this copy: its progress is not shown, and a Pause waits for it to end"
+
 finish

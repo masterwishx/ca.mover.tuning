@@ -1279,17 +1279,17 @@ copyHold() {
 # the progress rows for counted file $3 of $2 bytes. Unraid move copies inside shfs, which serves every share, so its
 # copy is never held: the run holds before its next row. move advances in steps of up to 2 GiB; rsync as it reads.
 copyWatch() {
-    local best=0 got s="" n=0
+    local best=0 got n=0
     HELD_PIDS=()
     # a held copy goes on when this watcher ends, also after Unraid's mover stop, which signals only the run itself
     trap '[ ${#HELD_PIDS[@]} -eq 0 ] || kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
-    # a stop lets the status write in hand finish, and ends the sleep instead of leaving it behind
-    trap '[ -z "$s" ] || kill "$s" 2>/dev/null; exit 0' TERM
+    # a stop lets the status write in hand finish
+    trap 'exit 0' TERM
     while :; do
-        sleep 1 &
-        s=$!
-        wait "$s" || return 0
-        s=""
+        # no sleep child: a stop reaching one before it runs sleep makes it run these traps, and bash prints "wait_for:
+        # No record of process"; copyWatchStop's line ends this read at once, where a signal just before it would not
+        read -rt 1 -u "$COPY_WATCH_FD"
+        [ $? -gt 128 ] || return 0
         kill -0 "$$" 2>/dev/null || return 0
         [ "$1" = rsync ] && copyHold "$best"
         n=$((n + 1))
@@ -1314,17 +1314,20 @@ copyWatchStart() {
     if [ -z "$file" ] && [ "$1" != rsync ]; then
         return 0
     fi
+    # the watcher's seconds are reads of this pipe, which nobody writes until copyWatchStop
+    if ! exec {COPY_WATCH_FD}<> <(:); then
+        mvlogger "Cannot watch this copy: its progress is not shown, and a Pause waits for it to end"
+        return 0
+    fi
     copyWatch "$1" "$FILESIZE" "$file" &
     COPY_WATCH=$!
 }
 
 copyWatchStop() {
     [ -n "$COPY_WATCH" ] || return 0
-    # one that ended by itself may have handed its PID on, so only a watcher still running gets the signal
-    if jobs -pr | grep -qx "$COPY_WATCH"; then
-        kill "$COPY_WATCH" 2>/dev/null
-    fi
+    printf '\n' >&"$COPY_WATCH_FD"
     wait "$COPY_WATCH" 2>/dev/null
+    exec {COPY_WATCH_FD}>&-
     COPY_WATCH=""
 }
 
