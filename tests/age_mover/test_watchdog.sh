@@ -184,6 +184,23 @@ pool_at other 995
 check_watchdog
 check "other at its early level waits out the hour from that run" 0 "$(runs)"
 
+watchdog_case "a run started for one pool starts the hour again for another it cannot measure after the run"
+share_on cache
+share_on other
+pool_at cache 950
+backing_off other 970 28800
+hour_passed other
+pool_at other 980
+# what pool_usage reads when zfs list or df prints nothing
+: >"$WD_USAGE_AFTER.other"
+check_watchdog
+check "one run started, for cache" 1 "$(runs)"
+check "other keeps its baseline" "97 30000000000" "$(state_of other after) $(state_of other earlyby)"
+pool_at cache 500
+pool_at other 995
+check_watchdog
+check "other at its early level waits out the hour from that run" 0 "$(runs)"
+
 watchdog_case "a run started for one pool ends the backoff of another it takes under its level"
 share_on cache
 share_on other

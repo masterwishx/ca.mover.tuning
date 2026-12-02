@@ -3922,15 +3922,19 @@ watchdog_get() {
     grep "^$2=" "$1" 2>/dev/null | cut -d '"' -f 2
 }
 
-# $1 file, $2 next (epoch), $3 cooldown (s), $4 backoff, $5 level; when backing off, $6 the %, $7 bytes used and $8 the pool
-# size the run left set after, early (bytes used), earlyby (bytes to go) and earlyfrom (epoch); without readable bytes these are kept
+# $1 file, $2 next (epoch), $3 cooldown (s), $4 backoff, $5 level. Backing off, $6 to $8 (the %, bytes used and pool size a run
+# left) set after, early and earlyby (bytes), kept if unreadable, and move earlyfrom (epoch) an hour on; without them all are kept
 watchdog_set() {
     local after="" early="" earlyby="" from=""
     if [ "$4" = yes ] && [[ "$7" =~ ^[0-9]+$ ]] && [[ "$8" =~ ^[1-9][0-9]*$ ]]; then
-        after=$6 from=$(($(date +%s) + 3600))
+        after=$6
         early=$(watchdog_early_bytes "$7" "$8") && earlyby=$((early - $7))
     elif [ "$4" = yes ]; then
         after=$(watchdog_get "$1" after) early=$(watchdog_get "$1" early) earlyby=$(watchdog_get "$1" earlyby)
+    fi
+    if [ "$4" = yes ] && [ "$#" -ge 6 ]; then
+        from=$(($(date +%s) + 3600))
+    elif [ "$4" = yes ]; then
         from=$(watchdog_get "$1" earlyfrom)
     fi
     # written aside, then renamed over the state, so the page never reads it half-written; the dot keeps it out of the page's glob
@@ -4061,14 +4065,13 @@ watchdog() {
         unraid_notify "$(translate_text "Cache watchdog: %s is at %s, at or above the trigger level of %s. Starting Mover Tuning." "$first" "${used[$first]}%" "${pools[$first]}%")" "warning"
     fi
     wait "$run"
-    # the run covered every pool: one still backing off takes its early level from what the run left, an hour from now
-    # at the earliest, and keeps its next try; one now under its level stops backing off
+    # the run covered every pool: one still backing off keeps its next try and takes its early level from what the run left
+    # (the old one if unreadable), an hour from now at the earliest; one now under its level stops backing off
     for pool in "${!pools[@]}"; do
         state="$WATCHDOGSTAMP.$pool"
         [ "$(watchdog_get "$state" backoff)" = yes ] || continue
         pool_usage "$pool"
-        [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || continue
-        if [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
+        if [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] && [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
             rm -f "$state"
             continue
         fi
