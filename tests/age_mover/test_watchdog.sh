@@ -86,9 +86,13 @@ check_watchdog() { rm -f "$WD_RUNS" "$T/syslog" "$WD_DURING".*; (watchdog) >/dev
 syslog_count() { cat "$T/syslog" 2>/dev/null | grep -cF -- "$1"; }
 syslog_has() { check "syslog has: $1" 1 "$(syslog_count "$1" | sed 's/^[1-9][0-9]*$/1/')"; }
 syslog_lacks() { check "syslog lacks: $1" 0 "$(syslog_count "$1")"; }
+# watchdog_case <case> [testmode [key value]...]
 watchdog_case() {
-    begin "$1" watchdog yes watchdogThreshold 90 notify no testmode "${2:-no}"
-    rm -f "$WATCHDOGSTAMP".* "$WD_USAGE".* "$WD_USAGE_AFTER".* "$WD_DURING".* "$T/shares"/*.cfg "$PIDFILE"
+    local name=$1 testmode=${2:-no}
+    shift $(($# < 2 ? $# : 2))
+    begin "$name" watchdog yes watchdogThreshold 90 notify no testmode "$testmode" "$@"
+    rm -f "$WATCHDOGSTAMP".* "$WD_USAGE".* "$WD_USAGE_AFTER".* "$WD_DURING".* "$T/shares"/*.cfg \
+        "$MOVERTUNING_OVERRIDE_CFGFOLDER"/*.cfg "$PIDFILE"
     mkdir -p /mnt/other
 }
 
@@ -226,6 +230,33 @@ pool_at cache 970
 check_watchdog
 check "one run started" 1 "$(runs)"
 check "the state now has the early level" "97 30000000000" "$(state_of cache after) $(state_of cache earlyby)"
+
+watchdog_case "a hand-edited trigger level of 08 is 8%, so the moving threshold of 85% counts" no watchdogThreshold 08
+share_on cache
+pool_at cache 870
+check_watchdog
+check "a run at 87%" 1 "$(runs)"
+
+watchdog_case "a hand-edited trigger level over 100% reads as unset: 90%" no watchdogThreshold 101
+share_on cache
+pool_at cache 950
+check_watchdog
+check "a run at 95%" 1 "$(runs)"
+
+watchdog_case "a hand-edited moving threshold of 08 is 8%, so the trigger level of 90% counts" no movingThreshold 08
+share_on cache
+pool_at cache 950
+check_watchdog
+check "a run at 95%" 1 "$(runs)"
+
+watchdog_case "a share's own moving threshold over 100% reads as unset: the global 85%, so the trigger level of 90% counts"
+share_on cache
+mkdir -p "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+printf '%s\n' 'moverOverride="yes"' 'movingThreshold="101"' >"$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+pool_at cache 950
+check_watchdog
+check "a run at 95%" 1 "$(runs)"
+rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
 
 check "no temporary file is left beside the states" "" "$(leftovers "${WATCHDOGSTAMP%/*}")"
 rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini
