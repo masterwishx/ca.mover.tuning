@@ -192,6 +192,22 @@ pool_at other 995
 check_watchdog
 check "other at its early level waits out the hour from that run" 0 "$(runs)"
 
+watchdog_case "a pool backing off that its own early run cannot measure after the run keeps backing off"
+share_on cache
+backing_off cache 970 28800
+hour_passed cache
+pool_at cache 985
+: >"$WD_USAGE_AFTER.cache"
+t0=$(date +%s)
+check_watchdog
+check "one run started" 1 "$(runs)"
+check "it keeps backing off, with its cooldown and baseline" "yes 28800 97 30000000000" \
+    "$(state_of cache backoff) $(state_of cache cooldown) $(state_of cache after) $(state_of cache earlyby)"
+check "its next try is a cooldown after the run started" yes "$(at_least $((t0 + 28800)) "$(state_of cache next)")"
+pool_at cache 990
+check_watchdog
+check "at its early level again, it waits out the hour from that run" 0 "$(runs)"
+
 watchdog_case "a run started for one pool ends the backoff of another it takes under its level"
 share_on cache
 share_on other

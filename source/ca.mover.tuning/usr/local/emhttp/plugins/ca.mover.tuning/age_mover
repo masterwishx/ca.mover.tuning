@@ -4070,11 +4070,13 @@ watchdog() {
     done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
     [ "$(grep '^testmode=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = yes ] && exit 0
-    # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day
+    # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day; one it cannot
+    # measure keeps its state as the run's start wrote it, and the refresh above if it is backing off
     for pool in "${!due[@]}"; do
         state="$WATCHDOGSTAMP.$pool"
         pool_usage "$pool"
-        if ! [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
+        [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || continue
+        if [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
             watchdog_set "$state" $((now + 3600)) 3600 no "${pools[$pool]}"
             continue
         fi
