@@ -1,6 +1,7 @@
 #!/bin/bash
 # The settings page's read of a share override (perShareMover.php's mt_override_sync) against age_mover's (cfg.sh's
 # overrideActive and cfg_read) on the same hand-edited files: both must give each case's Synchronize. Needs php.
+# Also: each file a page includes starts at <?, as php-fpm prints anything before it (even a #! line the CLI skips).
 cd "$(dirname "$0")/../.." || exit 2
 PLUGIN=source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
 command -v php >/dev/null || { echo "test_override_sync.sh: php is missing" >&2; exit 2; }
@@ -45,5 +46,16 @@ sync 'a Synchronize key with brackets' 'moverOverride="yes"\nsynchronizeCache[]=
 sync 'lines a PHP ini parser refuses' 'moverOverride="yes"\n[x\nfoo(bar)="x"\nnull=1\nsynchronizeCache="yes"\n' yes
 sync 'a form feed after the value' 'moverOverride="yes"\nsynchronizeCache="yes"\f\n' yes
 sync 'an = in the value' 'moverOverride="yes"\nsynchronizeCache="yes=no"\n' 'yes=no'
+INCLUDES=$(sed -nE "s#.*(require|include)(_once)?[ (]*['\"]/usr/local/emhttp/plugins/ca.mover.tuning/([^'\"]+)['\"].*#\3#p" "$PLUGIN"/*.page | sort -u)
+[ -n "$INCLUDES" ] || { echo "not ok - no page include found to check"; FAILS=$((FAILS + 1)); }
+for inc in $INCLUDES; do
+    CHECKS=$((CHECKS + 1))
+    if [ -f "$PLUGIN/$inc" ] && [ "$(head -c 2 "$PLUGIN/$inc")" = '<?' ]; then
+        echo "ok - $inc, which a page includes, starts at <?"
+    else
+        FAILS=$((FAILS + 1))
+        echo "not ok - $inc, which a page includes, is missing or has text before <?"
+    fi
+done
 echo "# test_override_sync.sh: $((CHECKS - FAILS)) of $CHECKS checks passed"
 [ "$FAILS" = 0 ]

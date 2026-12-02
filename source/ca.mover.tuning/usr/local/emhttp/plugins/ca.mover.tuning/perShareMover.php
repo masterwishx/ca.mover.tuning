@@ -1,5 +1,5 @@
-#!/usr/bin/php
 <?PHP
+// No #!/usr/bin/php line here: php-fpm prints it as text into a page that includes this file unbuffered
 /* Copyright 2005-2023, Lime Technology
  * Copyright 2012-2023, Bergware International.
  *

@@ -25,7 +25,7 @@ jobs:
       - name: Validate plugin manifest (XML)
         run: xmllint --noout plugins/ca.mover.tuning.plg
 
-      - name: Test the settings page's read of a share override
+      - name: Test the settings pages' share override read and includes
         run: bash tests/pages/test_override_sync.sh
 
       - name: Test mover file leases
