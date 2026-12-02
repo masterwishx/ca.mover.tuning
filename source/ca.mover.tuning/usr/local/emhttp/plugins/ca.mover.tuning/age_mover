@@ -559,6 +559,22 @@ getMoverSettings() {
         fi
         echo "$value"
     }
+    # cfg_mib VAR KEY LABEL: VAR becomes KEY's whole number of MiB, else 0 with a log line, so createFilteredFilelist's
+    # arithmetic gets only plain decimals. Not through $(...): mvlogger can print to stdout
+    cfg_mib() {
+        local mib
+        mib=$(cfg_dep "$2")
+        if [[ $mib =~ ^0*[0123456789]{1,7}$ ]]; then
+            printf -v "$1" '%s' "$((10#$mib))"
+            return
+        fi
+        if [[ $mib =~ ^[0123456789]+$ ]]; then
+            mvlogger "$3 \"$mib\" MiB is too large: no ${3,,} limit"
+        else
+            mvlogger "$3 \"$mib\" is not a whole number of MiB: no ${3,,} limit"
+        fi
+        printf -v "$1" '%s' 0
+    }
     # cfg_default KEY VALUE: one KEY="VALUE" line replaces every KEY line, so a blank first value never piles up defaults
     cfg_default() {
         sed -i "/^$1=/d" "$config_file"
@@ -808,8 +824,8 @@ getMoverSettings() {
         fi
     else
         if [ $(cfg sizef) = "yes" ]; then
-            SIZE=$(cfg_dep sizeinM)
-            [ $SIZE -gt 0 ] && mvlogger "Move Size supplied: $SIZE MiB"
+            cfg_mib SIZE sizeinM "Move Size"
+            [ "$SIZE" -gt 0 ] && mvlogger "Move Size supplied: $SIZE MiB"
         else
             SIZE=0
         fi
@@ -876,17 +892,7 @@ getMoverSettings() {
         fi
     else
         if [ $(cfg sizefSync) = "yes" ]; then
-            SYNC_SIZE=$(cfg_dep sizeinMSync)
-            # a hand-edited value must not reach the arithmetic in createFilteredFilelist, which would abort the run
-            if [[ $SYNC_SIZE =~ ^0*[0123456789]{1,7}$ ]]; then
-                SYNC_SIZE=$((10#$SYNC_SIZE))
-            elif [[ $SYNC_SIZE =~ ^[0123456789]+$ ]]; then
-                mvlogger "Sync Size \"$SYNC_SIZE\" MiB is too large: no sync size limit"
-                SYNC_SIZE=0
-            else
-                mvlogger "Sync Size \"$SYNC_SIZE\" is not a whole number of MiB: no sync size limit"
-                SYNC_SIZE=0
-            fi
+            cfg_mib SYNC_SIZE sizeinMSync "Sync Size"
             [ $SYNCHRONIZECACHE == "yes" ] || [ $RESYNCHRONIZECACHE == "yes" ] && [ $SYNC_SIZE -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE MiB"
         else
             SYNC_SIZE=0

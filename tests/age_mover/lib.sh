@@ -211,7 +211,7 @@ DEBUGLOGGING=no
 HDR='PRIMARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|FILESIZE|POOLSUM|THRESHOLD|PROJECTED|NBLINKS|INODE|ACTION|FROM|TO|FILETYPE|FILEPATH'
 FAILS=0 CHECKS=0
 
-# setting [key value]...: the shipped defaults with these keys changed, as getMoverSettings reads them
+# setting [key value]...: the shipped defaults with these keys changed, as getMoverSettings reads them; its stderr in $T/setting.err
 setting() {
     cp "$PLUGIN/default.cfg" "$T/cfg"
     while [ $# -ge 2 ]; do
@@ -219,7 +219,7 @@ setting() {
         sed -i "s|^$1=.*|$1=\"$2\"|" "$T/cfg"
         shift 2
     done
-    getMoverSettings "$T/cfg" >/dev/null 2>&1 || { echo "setting: getMoverSettings failed on $T/cfg" >&2; exit 2; }
+    getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err" || { echo "setting: getMoverSettings failed on $T/cfg" >&2; exit 2; }
     MOVER_PROGRESS=yes
 }
 
