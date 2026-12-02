@@ -48,10 +48,15 @@ cfg_has() {
     grep -qa "$(cfg_line "$2")" "$1"
 }
 
-# cfg_set FILE KEY VALUE: one KEY="VALUE" line, at the end, replaces every line cfg_read takes as KEY, so a blank first
-# value never piles up defaults
+# cfg_set FILE KEY VALUE: one KEY="VALUE" line at the end replaces every line cfg_read takes as KEY (no piled defaults),
+# put in place by one rename: no reader sees FILE without KEY, and a failed write leaves FILE as it was
 cfg_set() {
-    sed -i "/$(cfg_line "$2")/d" "$1"
-    [ -n "$(tail -c 1 "$1")" ] && echo >>"$1"
-    echo "$2=\"$3\"" >>"$1"
+    local tmp
+    tmp=$(mktemp "$1.XXXXXX") || return 1
+    if sed "/$(cfg_line "$2")/d" "$1" >"$tmp" && { [ -z "$(tail -c 1 "$tmp")" ] || echo; } >>"$tmp" &&
+        echo "$2=\"$3\"" >>"$tmp" && chmod --reference="$1" "$tmp" && mv -f "$tmp" "$1"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
 }

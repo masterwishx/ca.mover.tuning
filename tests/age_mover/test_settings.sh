@@ -285,6 +285,33 @@ check "it stops before its command, and says why" "|1|cfg.sh" \
 rm -rf "$T/lone"
 ENDED=$((ENDED + 1))
 
+# cfg_set writes the new config beside the old and renames it into place, so a run reading it meanwhile still finds the key
+STARTED=$((STARTED + 1))
+CASE="cfg_set keeps the config's mode"
+printf 'testmode="no"\n' >"$T/set.cfg"
+chmod 640 "$T/set.cfg"
+cfg_set "$T/set.cfg" testmode yes
+check "the config" 'testmode="yes"' "$(cat "$T/set.cfg")"
+check "its mode" 640 "$(stat -c %a "$T/set.cfg")"
+rm -f "$T"/set.cfg*
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+CASE="cfg_set whose write fails after dropping the old line"
+# 2050 bytes: without its 14-byte testmode line the rest fits a 2048-byte limit, and with the 15-byte new one it does not
+{ printf 'testmode="no"\n'; printf 'pad="%s"\n' "$(head -c 2029 /dev/zero | tr '\0' a)"; } >"$T/set.cfg"
+check "the config's size" 2050 "$(stat -c %s "$T/set.cfg")"
+cp "$T/set.cfg" "$T/set.want"
+check "cfg_set's status" "1|" "$( (trap '' XFSZ; ulimit -f 2; cfg_set "$T/set.cfg" testmode yes 2>/dev/null); echo "$?|")"
+check "the config is as it was" "" "$(cmp "$T/set.want" "$T/set.cfg" 2>&1)"
+check "no temporary file is left" "set.cfg set.want" "$(cd "$T" && echo set.*)"
+rm -f "$T"/set.*
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+CASE="cfg_set on a missing config"
+check "cfg_set's status" 1 "$(cfg_set "$T/set.cfg" testmode yes 2>/dev/null; echo "$?")"
+check "it creates nothing" "set.*" "$(cd "$T" && echo set.*)"
+ENDED=$((ENDED + 1))
+
 CASE=test_settings.sh
 check "every case ran to its end" "$STARTED" "$ENDED"
 rm -rf /boot/config
