@@ -809,7 +809,7 @@ getMoverSettings() {
     else
         if [ $(cfg sizef) = "yes" ]; then
             SIZE=$(cfg_dep sizeinM)
-            [ $SIZE -gt 0 ] && mvlogger "Move Size supplied: $SIZE"
+            [ $SIZE -gt 0 ] && mvlogger "Move Size supplied: $SIZE MiB"
         else
             SIZE=0
         fi
@@ -887,7 +887,7 @@ getMoverSettings() {
                 mvlogger "Sync Size \"$SYNC_SIZE\" is not a whole number of MiB: no sync size limit"
                 SYNC_SIZE=0
             fi
-            [ $SYNCHRONIZECACHE == "yes" ] || [ $RESYNCHRONIZECACHE == "yes" ] && [ $SYNC_SIZE -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE"
+            [ $SYNCHRONIZECACHE == "yes" ] || [ $RESYNCHRONIZECACHE == "yes" ] && [ $SYNC_SIZE -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE MiB"
         else
             SYNC_SIZE=0
         fi
@@ -1683,7 +1683,7 @@ createFilteredFilelist() {
                 MOVE_MIN=$SIZE
                 mvlogger "Move Size applied when planning: files of ${SIZE} MiB or less stay on $PRIMARYSTORAGENAME and are synced when due"
             elif [ "$SIZE" -gt 0 ]; then
-                mvlogger "Adding Move Size: ${SIZE}"
+                mvlogger "Adding Move Size: ${SIZE} MiB"
                 FINDSTR="$FINDSTR -size +${SIZE}M"
             fi
         fi
