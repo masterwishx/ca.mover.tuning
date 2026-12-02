@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # LOGLEVEL is read by age_mover's functions
 # getMoverSettings on a hand-edited config: a number it cannot use is logged and ignored. A threshold or log age then
-# reads as if left empty (on a share, the global value); a size limit, filter or Move All is off.
+# reads as if left empty (on a share, the global value); a size limit, filter or Move All is off. Spaces around the quotes go.
 . "$(dirname "$0")/lib.sh"
 # getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
 if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
@@ -133,6 +133,93 @@ share yes AGE 0 "$AGE_RE" 'Age "abc" is not Auto or a whole number of days: no a
 share yes AGE 30 "$AGE_RE" 'Age: 30' age yes daysold ""
 share yes SPARSENESS 0 '[Ss]parseness' 'Sparseness "abc" is not a whole number of tenths: no sparseness filter' \
     sparsnessf yes sparsnessv abc
+
+# cfg drops spaces and a CRLF line's \r around the quotes; inside them a value stays as written, as the pages read it
+global age "yes " AGE 0 "$AGE_RE" 'Age: yes  = 0 ; daysold: 30' daysold 30
+global movingThreshold " 80" MOVINGPCTTHRESHOLD 85 "$MOV" \
+    $'Moving threshold " 80" is not a whole number from 0 to 100: ignored\nUsing global (cache:yes) moving threshold: 85 %'
+global filelistv " /mnt/user/skip.txt " SKIPFILESLIST /mnt/user/skip.txt '^Skip file list' \
+    'Skip file list: /mnt/user/skip.txt' filelistf yes
+check "the config holds the trimmed path" 'filelistv="/mnt/user/skip.txt"' "$(grep '^filelistv=' "$T/cfg")"
+STARTED=$((STARTED + 1))
+begin 'spaces around the quotes: age= "yes" ' daysold 30
+sed -i '/^age=/d' "$T/cfg"
+printf '\n%s\n' 'age= "yes" ' >>"$T/cfg"
+unset AGE
+getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"
+counter AGE 30
+quiet
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+begin 'testmode="yes" on a last line without its newline'
+sed -i '/^testmode=/d' "$T/cfg"
+printf '\n%s' 'testmode="yes"' >>"$T/cfg"
+unset TESTMODE
+getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"
+counter TESTMODE yes
+check "the config keeps it" 'testmode="yes"' "$(grep '^testmode=' "$T/cfg")"
+quiet
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+begin "a config with CRLF line ends" movingThreshold 70 age yes daysold 30 testmode yes
+sed -i 's/$/\r/' "$T/cfg"
+unset MOVINGPCTTHRESHOLD AGE TESTMODE
+getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"
+counter MOVINGPCTTHRESHOLD 70
+counter AGE 30
+counter TESTMODE yes
+quiet
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+begin "a CRLF config with a path that is not UTF-8, read in a UTF-8 locale" filelistf yes filelistv $'/mnt/user/\xe9.txt'
+sed -i 's/$/\r/' "$T/cfg"
+unset SKIPFILESLIST
+LC_ALL=C.UTF-8
+[[ $'\xc3\xa9' =~ ^.$ ]] && utf8=yes || utf8=no
+getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"
+unset LC_ALL
+check "the shell was in a UTF-8 locale" yes "$utf8"
+counter SKIPFILESLIST $'/mnt/user/\xe9.txt'
+quiet
+ENDED=$((ENDED + 1))
+
+# a value of only spaces reads as unset and takes the default, as before the reads were quoted
+global testmode " " TESTMODE no '^No Test Mode' 'No Test Mode argument provided, defaulting to no'
+check "the config holds the default" 'testmode="no"' "$(grep '^testmode=' "$T/cfg")"
+global moveEmptyFolders " " MOVE_EMPTY_FOLDERS yes '^No Move empty' 'No Move empty folders argument provided, defaulting to yes'
+
+# a switch set to "y es", a hand edit no page writes, reads as not yes with no bash error on stderr
+global age "y es" AGE 0 "$AGE_RE" 'Age: y es = 0 ; daysold: 30' daysold 30
+global testmode "y es" TESTMODE "y es" 'Test Mode' ''
+# switch <key> <VAR> <VAR's value> [key value]...: the key set to "y es", plus the extra keys (what Yes would use)
+switch() {
+    STARTED=$((STARTED + 1))
+    unset "$2"
+    begin "$1 \"y es\"" "${@:4}" "$1" "y es"
+    counter "$2" "$3"
+    quiet
+    ENDED=$((ENDED + 1))
+}
+switch omovercfg OMOVERTHRESH "" omoverthresh 50
+switch cleanFolders CLEANFOLDERS "y es"
+switch cleanDatasets CLEANDATASETS "y es"
+switch ctime CTIME "y es"
+switch atime ATIME "y es"
+switch enableTurbo ENABLETURBO "y es"
+switch filelistf SKIPFILESLIST "" filelistv /x
+switch filetypesf SKIPFILETYPES "" filetypesv .tmp
+switch ignoreHidden IGNOREHIDDENFILES "y es"
+switch rebalanceShares REBALANCESHARES "y es"
+switch sizef SIZE 0 sizeinM 5
+switch sparsnessf SPARSENESS 0 sparsnessv 5
+switch notify NOTIFY "y es"
+switch movefilesTool MOVE_FILES_TOOL "y es"
+switch moveEmptyFolders MOVE_EMPTY_FOLDERS "y es"
+switch synchronizeCache SYNCHRONIZECACHE "y es" sizefSync yes
+switch resynchronizeCache RESYNCHRONIZECACHE "y es" sizefSync yes
+switch sizefSync SYNC_SIZE 0 sizeinMSync 5
+switch debuglogging DEBUGLEVEL 2
+switch logging LOGLEVEL 2
 
 CASE=test_settings.sh
 check "every case ran to its end" "$STARTED" "$ENDED"

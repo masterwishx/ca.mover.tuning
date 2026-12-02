@@ -183,6 +183,13 @@ counter MOVEDFILES 1
 counter MOVEDSIZE 2
 check "lastCacheSync saved" 'lastCacheSync="1767323045"' "$(grep '^lastCacheSync=' "$T/cfg")"
 
+begin 'sync with synchronizeCache= "yes", as getMoverSettings reads it, sets the sync date' synchronizeCache yes
+sed -i 's/^synchronizeCache=.*/synchronizeCache= "yes"/' "$T/cfg"
+mk cache sh/y/f.txt
+row 'sync from primary' f sh/y/f.txt | list
+run_moves
+check "lastCacheSync saved" 'lastCacheSync="1767323045"' "$(grep '^lastCacheSync=' "$T/cfg")"
+
 # the in-use check covers every name of a hardlink group: here only the second name is open. A helper that does not
 # compile leaves the check to fuser
 shipped=$FILES_IN_USE_HELPER
