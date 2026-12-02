@@ -2539,6 +2539,22 @@ chooseFilesInUseCheck() {
     fi
 }
 
+# namesOutsidePlan VAR INODE NAME...: succeeds when file INODE has more links than the NAMEs still holding it, setting
+# VAR to "<links> names, <names> planned"; like qpAll, it costs the caller no subshell
+namesOutsidePlan() {
+    local var=$1 inode=$2 name name_inode name_links planned=0 now=0
+    shift 2
+    for name; do
+        read -r name_inode name_links < <(stat -c '%i %h' -- "$name" 2>/dev/null) || continue
+        # a name that now holds another file is not one of this file's names
+        [ "$name_inode" != "$inode" ] && continue
+        planned=$((planned + 1))
+        [ "$name_links" -gt "$now" ] && now=$name_links
+    done
+    [ "$now" -gt "$planned" ] || return 1
+    printf -v "$var" '%s names, %s planned' "$now" "$planned"
+}
+
 # Succeeds when a path is in use or when FILES_IN_USE_CMD gives no answer, which it logs once per run through
 # processTheMoves' FILE_IN_USE_FAILURE_LOGGED
 filesInUse() {
@@ -3013,28 +3029,13 @@ processTheMoves() {
                 continue
             fi
 
-            # A move must carry every name the file has now. A name linked after planning (a cross-seed or import
-            # hardlinking the file while the run works through its list) is not in this row, and moving the others would
-            # copy the file across disks and leave that name behind as a second copy. Counting only the planned names that
-            # still hold the planned file also catches a planned name renamed away, even when a new file now has that name.
-            # The file waits for a later run, whose plan lists every name. A sync keeps its source, so it cannot strand a name
-            # and is left to sync as planned.
-            if [[ "$ACTION" =~ "move" ]] && [ "$FILETYPE" = "f" ]; then
-                LINKS_PLANNED=0
-                LINKS_NOW=0
-                for f in "${SYNCED_FILES_ARR[@]}"; do
-                    read -r name_inode name_links < <(stat -c '%i %h' -- "${f//\/.\//\/}" 2>/dev/null) || continue
-                    # a name that now holds another file is not one of this file's names
-                    [ -n "$INODE" ] && [ "$name_inode" != "$INODE" ] && continue
-                    LINKS_PLANNED=$((LINKS_PLANNED + 1))
-                    [ "$name_links" -gt "$LINKS_NOW" ] && LINKS_NOW=$name_links
-                done
-                if [ "$LINKS_NOW" -gt "$LINKS_PLANNED" ]; then
-                    mvlogger "Hardlinked since planning ($LINKS_NOW names, $LINKS_PLANNED planned), left for a later run: $SYNCED_FILES"
-                    if [ "$STAGE_ROW" = 1 ]; then STAGED_INUSE[$chain_key]=linked; else LINKEDFILES=$((LINKEDFILES + LINKS_PLANNED)); fi
-                    [ "$ACTION" = "move from primary" ] && SYNCFAILED=1
-                    continue
-                fi
+            # a name linked or renamed since planning is outside this row: moving the others would leave it behind as a
+            # second copy, so the row waits for a later run to plan it again. A sync keeps its source
+            if [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && namesOutsidePlan NAMES_NOW "$INODE" "${SYNCED_FILES_ARR[@]//\/.\//\/}"; then
+                mvlogger "Has names outside this run's plan ($NAMES_NOW), left for a later run: $SYNCED_FILES"
+                if [ "$STAGE_ROW" = 1 ]; then STAGED_INUSE[$chain_key]=linked; else LINKEDFILES=$((LINKEDFILES + NBFILES)); fi
+                [ "$ACTION" = "move from primary" ] && SYNCFAILED=1
+                continue
             fi
 
             # An open name keeps its source copy alive, so moving it frees nothing: skip it like Unraid's move.
@@ -3046,7 +3047,7 @@ processTheMoves() {
                 [ "$ACTION" = "move from primary" ] && SYNCFAILED=1
                 continue
             fi
-            # a chain whose staged move was in use or gained a hardlink is left whole for a later run; its sync mark must wait too
+            # a chain whose staged move was in use or had names outside the plan is left whole for a later run; its sync mark must wait too
             if [ "$ACTION" = "sync unattended to secondary" ] && [ -n "${STAGED_INUSE[$chain_key]}" ]; then
                 if [ "${STAGED_INUSE[$chain_key]}" = linked ]; then LINKEDFILES=$((LINKEDFILES + NBFILES)); else INUSEFILES=$((INUSEFILES + NBFILES)); fi
                 SYNCFAILED=1
@@ -3391,7 +3392,7 @@ processTheMoves() {
     done
 
     [ "$INUSEFILES" -gt 0 ] && mvlogger "$INUSEFILES files were in use and stay on the source until a later run"
-    [ "$LINKEDFILES" -gt 0 ] && mvlogger "$LINKEDFILES files gained a hardlink during the run and stay on the source until a later run"
+    [ "$LINKEDFILES" -gt 0 ] && mvlogger "$LINKEDFILES files have names outside this run's plan and stay on the source until a later run"
     mvlogger "$(titleLine "Cleaning up" '-')"
     movesEnd
     moverStep "Cleaning up"

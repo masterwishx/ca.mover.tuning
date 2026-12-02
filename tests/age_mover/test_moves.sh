@@ -121,23 +121,23 @@ array_is
 counter NOTMOVEDFILES 1
 log_has 'Expected 2 files, got 1. Not moving "/mnt/cache/./sh1/h/a.txt"'
 
-# a name linked after planning (a cross-seed hardlinking a library file while the run works through its list) is not in
-# the plan: moving the planned name alone would copy it across disks and leave the new name behind as a second copy
+# a name linked or renamed after planning (a cross-seed hardlinking a library file mid-run) is not in the plan:
+# moving the planned names alone would copy the file across disks and leave that name behind as a second copy
 for tool in rsync move; do
     begin "a file hardlinked after planning is left for a later run ($tool)" movefilesTool "$tool" synchronizeCache yes
     mk cache sh/h/a.txt sh/k/z.txt
-    row 'move from primary' f sh/h/a.txt | list
+    { row 'move from primary' f sh/h/a.txt; row 'sync from primary' f sh/k/z.txt; } | list
     ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/b.txt
     run_moves
-    array_is
+    array_is sh sh/k sh/k/z.txt
     cache_is sh sh/h sh/h/a.txt sh/k sh/k/b.txt sh/k/z.txt
     check "sh/h/a.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
-    counter MOVEDFILES 0
+    counter MOVEDFILES 1
     counter NOTMOVEDFILES 0
     counter LINKEDFILES 1
-    log_has 'Hardlinked since planning (2 names, 1 planned), left for a later run: "/mnt/cache/./sh/h/a.txt"'
-    log_has '1 files gained a hardlink during the run and stay on the source until a later run'
-    # a move from primary left in place was not synced either, so the sync date waits
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/cache/./sh/h/a.txt\""
+    log_has "1 files have names outside this run's plan and stay on the source until a later run"
+    # a move from primary left in place was not synced either, so the sync date waits though z.txt synced
     log_lacks 'Set last sync date'
 
     begin "a hardlink group that gained a name after planning is left whole ($tool)" movefilesTool "$tool"
@@ -152,7 +152,7 @@ for tool in rsync move; do
     counter MOVEDFILES 0
     counter NOTMOVEDFILES 0
     counter LINKEDFILES 2
-    log_has 'Hardlinked since planning (3 names, 2 planned), left for a later run:'
+    log_has "Has names outside this run's plan (3 names, 2 planned), left for a later run:"
 
     # the first planned name is no longer there to read: the names still present are counted instead
     for change in renamed replaced 'renamed, with a new file at its name,'; do
@@ -180,9 +180,20 @@ for tool in rsync move; do
         fi
         check "sh/h/b.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/b.txt 2>&1)"
         counter MOVEDFILES 0
-        counter LINKEDFILES 1
-        log_has 'Hardlinked since planning (2 names, 1 planned), left for a later run:'
+        counter LINKEDFILES 2
+        log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run:"
     done
+
+    begin "a file on the array hardlinked after planning is left for a later run ($tool)" movefilesTool "$tool"
+    mk disk1 sh/p/f.txt
+    row 'move from secondary' f sh/p/f.txt | list
+    ln /mnt/disk1/sh/p/f.txt /mnt/disk1/sh/p/g.txt
+    run_moves
+    cache_is
+    holds disk1 sh sh/p sh/p/f.txt sh/p/g.txt
+    counter MOVEDFILES 0
+    counter LINKEDFILES 1
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/disk1/./sh/p/f.txt\""
 
     begin "a staged file hardlinked after planning holds its whole chain ($tool)" movefilesTool "$tool" synchronizeCache yes
     mk other sh/x/f.txt
@@ -195,7 +206,7 @@ for tool in rsync move; do
     counter MOVEDFILES 0
     counter LINKEDFILES 1
     counter INUSEFILES 0
-    log_has 'Hardlinked since planning (2 names, 1 planned), left for a later run: "/mnt/other/./sh/x/f.txt"'
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/other/./sh/x/f.txt\""
     log_lacks 'files were in use'
     log_lacks 'Set last sync date'
 
@@ -221,7 +232,7 @@ for tool in rsync move; do
     run_moves
     array_is sh sh/h sh/h/a.txt
     check "the cache keeps both names of the synced file" 2 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
-    log_lacks 'Hardlinked since planning'
+    log_lacks "outside this run's plan"
 
     begin "a hardlink group that lost a name after planning still moves together ($tool)" movefilesTool "$tool"
     mk cache sh/h/a.txt
@@ -230,7 +241,7 @@ for tool in rsync move; do
     rm /mnt/cache/sh/h/b.txt
     run_moves
     array_is sh sh/h sh/h/a.txt
-    log_lacks 'Hardlinked since planning'
+    log_lacks "outside this run's plan"
 done
 # each disk numbers its own inodes: the group lookup takes only the names on the row's disk
 begin "hardlink groups on two disks sharing inode and mtime"
