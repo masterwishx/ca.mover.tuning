@@ -102,7 +102,7 @@ Move files off Primary cache based on age=按文件年龄从主存储（<em>缓�
 Move files that are greater than this many days old=文件年龄阈值
 Move files that are greater than this sparseness=稀疏度阈值
 Move files that are in use=移动正在使用的文件
-Move files that are larger than this size In MB=移动大于此大小的文件（MB）
+Move files that are larger than this size In MiB=移动大于此大小的文件（MiB）
 Move files tool=文件移动工具
 Move files to Primary cache based on age=按文件年龄移入主存储（<em>缓存</em>）
 Move now=立即移动
@@ -129,7 +129,7 @@ Not a valid cron schedule it is not applied=无效的 cron 计划：不会生效
 Notify Mover Tuning plugin actions=通知设置
 not mounted stop writes to the share, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=未挂载：停止向该共享写入，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
 Oldest first=最旧的优先
-Only move files larger than this in MB=仅移动大于此大小的文件（MB）
+Only move files larger than this in MiB=仅移动大于此大小的文件（MiB）
 Only move files that are older than this in days=仅移动早于此天数的文件（天）
 Only move if above this threshold of used Primary cache space=仅当主存储（<em>缓存</em>）使用率超过此阈值时移动
 Open=访问
@@ -163,7 +163,7 @@ Starting with Unraid 721, Mover Tuning plugin behavior has changed=从 Unraid 7.
 Start Mover Tuning=启动 Mover Tuning
 Summary=摘要
 Sync files based on maximum size=按最大大小同步文件
-Sync files that are smaller than this size In MB=同步小于此大小的文件（MB）
+Sync files that are smaller than this size In MiB=同步小于此大小的文件（MiB）
 Synchronize Primary files to Secondary=主存储文件同步到次存储
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=测试模式 - Mover Tuning 不会移动/同步任何文件（原始 Mover 仍可能运行，请参阅帮助）。
 TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=测试模式：Mover Tuning 插件将移动/同步 %s 个文件和 %s 个文件夹，共 %s。耗时：%s
@@ -363,19 +363,19 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_sizef_plug:
-> 如果要按文件大小（<strong>MB</strong>）移动文件，请选择<strong>是</strong>。
+> 如果要按文件大小（<strong>MiB</strong>）移动文件，请选择<strong>是</strong>。
 :end
 
 :mover_tune_sizeinm_plug:
-> 选择文件被移动所需的最小大小（单位：**MB**）。
+> 选择文件被移动所需的最小大小（单位：**MiB**）。
 :end
 
 :mover_tune_sizefsync_plug:
-> 选择<strong>是</strong>后，cache:yes 共享中保留在主存储上的文件同步到次存储时，只复制小于下方大小（<strong>MB</strong>）的文件。仅在<strong>主存储文件同步到次存储</strong>设为<strong>是</strong>时有效，重新同步时同样适用。移回 cache:prefer 共享的文件和重新平衡的文件不受限制。
+> 选择<strong>是</strong>后，cache:yes 共享中保留在主存储上的文件同步到次存储时，只复制小于下方大小（<strong>MiB</strong>）的文件。仅在<strong>主存储文件同步到次存储</strong>设为<strong>是</strong>时有效，重新同步时同样适用。移回 cache:prefer 共享的文件和重新平衡的文件不受限制。
 :end
 
 :mover_tune_sizeinmsync_plug:
-> 选择文件被同步的最大大小（单位：**MB**）。
+> 选择文件被同步的最大大小（单位：**MiB**）。
 :end
 
 :mover_tune_sparsnessf_plug:

@@ -881,10 +881,10 @@ getMoverSettings() {
             if [[ $SYNC_SIZE =~ ^0*[0123456789]{1,7}$ ]]; then
                 SYNC_SIZE=$((10#$SYNC_SIZE))
             elif [[ $SYNC_SIZE =~ ^[0123456789]+$ ]]; then
-                mvlogger "Sync Size \"$SYNC_SIZE\" MB is too large: no sync size limit"
+                mvlogger "Sync Size \"$SYNC_SIZE\" MiB is too large: no sync size limit"
                 SYNC_SIZE=0
             else
-                mvlogger "Sync Size \"$SYNC_SIZE\" is not a whole number of MB: no sync size limit"
+                mvlogger "Sync Size \"$SYNC_SIZE\" is not a whole number of MiB: no sync size limit"
                 SYNC_SIZE=0
             fi
             [ $SYNCHRONIZECACHE == "yes" ] || [ $RESYNCHRONIZECACHE == "yes" ] && [ $SYNC_SIZE -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE"
@@ -1565,7 +1565,7 @@ createFilteredFilelist() {
                 mvlogger "=> Will smart move old files from $PRIMARYSTORAGENAME to $SECONDARYSTORAGENAME. Nothing will be moved from $SECONDARYSTORAGENAME to $PRIMARYSTORAGENAME"
             fi
             # the sync size limits only syncs, so it is applied by decideMoveActions, not by find
-            [ "$SYNCHRONIZECACHE" = "yes" ] && [ "$((SYNC_SIZE))" -gt 0 ] && mvlogger "Sync Size: only files smaller than ${SYNC_SIZE} MB are synced"
+            [ "$SYNCHRONIZECACHE" = "yes" ] && [ "$((SYNC_SIZE))" -gt 0 ] && mvlogger "Sync Size: only files smaller than ${SYNC_SIZE} MiB are synced"
         elif [ "$SHAREUSECACHE" = "only" ]; then
             if [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
                 mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:only). Rebalance shares option is selected"
@@ -1681,7 +1681,7 @@ createFilteredFilelist() {
             elif [ "$SIZE" -gt 0 ] && [ "$SHAREUSECACHE" = "yes" ] && [ "$SYNCHRONIZECACHE" = "yes" ]; then
                 # find would hide the smaller files from syncing too, and lastCacheSync would pass them: the planner keeps them instead
                 MOVE_MIN=$SIZE
-                mvlogger "Move Size applied when planning: files of ${SIZE} MB or less stay on $PRIMARYSTORAGENAME and are synced when due"
+                mvlogger "Move Size applied when planning: files of ${SIZE} MiB or less stay on $PRIMARYSTORAGENAME and are synced when due"
             elif [ "$SIZE" -gt 0 ]; then
                 mvlogger "Adding Move Size: ${SIZE}"
                 FINDSTR="$FINDSTR -size +${SIZE}M"
