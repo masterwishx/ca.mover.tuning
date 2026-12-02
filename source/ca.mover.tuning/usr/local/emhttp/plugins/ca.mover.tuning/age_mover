@@ -527,6 +527,13 @@ whole() {
     printf -v "$1" '%s' "$((10#$2))"
 }
 
+# trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
+# UTF-8 cannot stop the match
+trim() {
+    local LC_ALL=C
+    [[ ${!1} =~ ^[[:space:]]*(.*[^[:space:]])?[[:space:]]*$ ]] && printf -v "$1" '%s' "${BASH_REMATCH[1]}"
+}
+
 #Moved variable assignment into a function
 getMoverSettings() {
     #Use the config file instead of input variables (ease execution from command line)
@@ -536,7 +543,7 @@ getMoverSettings() {
     # cfg KEY [FILE]: FILE defaults to config_file
     cfg() {
         local param="$1"
-        local value
+        local value key val bare
         # a key the share page cannot show for this cache mode (left from another mode) reads as unset: Use global
         if [ -z "$2" ] && [ -n "$share_mode" ]; then
             case "$param" in
@@ -544,7 +551,8 @@ getMoverSettings() {
             fillupThreshold) [ "$share_mode" != "prefer" ] && return ;;
             esac
         fi
-        while IFS='=' read -r key val; do
+        # || [ -n "$key" ]: a last line without its newline counts too
+        while IFS='=' read -r key val || [ -n "$key" ]; do
             [ "$key" == "$param" ] && {
                 value="$val"
                 break
@@ -552,9 +560,15 @@ getMoverSettings() {
         done <"${2:-$config_file}"
         #echo "${value//\"/}" # Print value or empty string if not found, without quotes
 
+        # spaces and a CRLF line's \r around the quotes go; inside them the value stays as written, as the pages read it
+        trim value
         # Strip only *outer* quotes, keep inner ones
         value="${value%\"}" # remove trailing "
         value="${value#\"}" # remove leading "
+        # a value of only spaces reads as unset, as the unquoted reads took it
+        bare=$value
+        trim bare
+        [ -n "$bare" ] || value=
         echo "$value"
     }
     # the value of a filter a share turns on; left on Use global (empty) it is the global one, as the global page shows it
@@ -636,14 +650,14 @@ getMoverSettings() {
     fi
 
     # Read other thresholds
-    if [ -z $(cfg omovercfg) ]; then
+    if [ -z "$(cfg omovercfg)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Move All from Primary->Secondary shares argument provided, defaulting to no"
             cfg_default omovercfg no
             OMOVERTHRESH=""
         fi
     else
-        if [ $(cfg omovercfg) = "yes" ]; then
+        if [ "$(cfg omovercfg)" = "yes" ]; then
             OMOVERTHRESH=$(cfg_dep omoverthresh)
             if [ -n "$OMOVERTHRESH" ] && ! whole OMOVERTHRESH "$OMOVERTHRESH" 100; then
                 mvlogger "Move All threshold \"$OMOVERTHRESH\" is not a whole number from 0 to 100: ignored"
@@ -657,14 +671,14 @@ getMoverSettings() {
     fi
 
     # Read filters parameters
-    if [ -z $(cfg age) ]; then
+    if [ -z "$(cfg age)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Age argument provided, defaulting to no"
             cfg_default age no
             AGE=0
         fi
     else
-        if [ $(cfg age) = "yes" ]; then
+        if [ "$(cfg age)" = "yes" ]; then
             AGE=$(cfg_dep daysold)
             if [[ $AGE =~ ^-0*1$ ]]; then
                 AGE=-1
@@ -697,7 +711,7 @@ getMoverSettings() {
         mvlogger "Before script: $BEFORESCRIPT"
     fi
 
-    if [ -z $(cfg cleanFolders) ]; then
+    if [ -z "$(cfg cleanFolders)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Clean folders argument provided, defaulting to no"
             CLEANFOLDERS="no"
@@ -710,7 +724,7 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg cleanDatasets) ]; then
+    if [ -z "$(cfg cleanDatasets)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Clean ZFS datasets argument provided, defaulting to no"
             CLEANDATASETS="no"
@@ -718,12 +732,12 @@ getMoverSettings() {
         fi
     else
         CLEANDATASETS=$(cfg cleanDatasets)
-        if [ $CLEANDATASETS = "yes" ]; then
+        if [ "$CLEANDATASETS" = "yes" ]; then
             mvlogger "Clean ZFS datasets: $CLEANDATASETS"
         fi
     fi
 
-    if [ -z $(cfg ctime) ]; then
+    if [ -z "$(cfg ctime)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No CTIME argument provided, defaulting to no"
             CTIME="no"
@@ -731,10 +745,10 @@ getMoverSettings() {
         fi
     else
         CTIME=$(cfg ctime)
-        [ $CTIME = "yes" ] && mvlogger "CTIME: $CTIME"
+        [ "$CTIME" = "yes" ] && mvlogger "CTIME: $CTIME"
     fi
 
-    if [ -z $(cfg atime) ]; then
+    if [ -z "$(cfg atime)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No ATIME argument provided, defaulting to no"
             ATIME="no"
@@ -742,7 +756,7 @@ getMoverSettings() {
         fi
     else
         ATIME=$(cfg atime)
-        [ $ATIME = "yes" ] && mvlogger "ATIME: $ATIME"
+        [ "$ATIME" = "yes" ] && mvlogger "ATIME: $ATIME"
     fi
     # the order cache:yes files leave the Primary in; global only, as the shares of a pool are walked together
     if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
@@ -759,7 +773,7 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg enableTurbo) ]; then
+    if [ -z "$(cfg enableTurbo)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Turbo Mode argument provided, defaulting to no"
             ENABLETURBO="no"
@@ -767,10 +781,10 @@ getMoverSettings() {
         fi
     else
         ENABLETURBO=$(cfg enableTurbo)
-        [ $ENABLETURBO = "yes" ] && mvlogger "Enable Turbo: $ENABLETURBO"
+        [ "$ENABLETURBO" = "yes" ] && mvlogger "Enable Turbo: $ENABLETURBO"
     fi
 
-    if [ -z $(cfg filelistf) ]; then
+    if [ -z "$(cfg filelistf)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Skipfiles argument provided, defaulting to no"
             cfg_default filelistf no
@@ -789,14 +803,14 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg filetypesf) ]; then
+    if [ -z "$(cfg filetypesf)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Skip File Types argument provided, defaulting to no"
             cfg_default filetypesf no
             SKIPFILETYPES=""
         fi
     else
-        if [ $(cfg filetypesf) = "yes" ]; then
+        if [ "$(cfg filetypesf)" = "yes" ]; then
             ###echo "Skipfiletypes supplied"
             SKIPFILETYPES=$(cfg filetypesv)
             SKIPFILETYPES=$(echo "$SKIPFILETYPES" | awk -F, '{for(i=1;i<=NF;i++) {gsub(/\.| /, "", $i); printf "%s%s", $i, (i<NF?" ":"")}}')
@@ -809,7 +823,7 @@ getMoverSettings() {
     fi
     [[ ! "$config_file" =~ shareOverrideConfig ]] && globalSkipFileTypes=$SKIPFILETYPES
 
-    if [ -z $(cfg ignoreHidden) ]; then
+    if [ -z "$(cfg ignoreHidden)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Ignore Hidden Files argument provided, defaulting to no"
             cfg_default ignoreHidden no
@@ -817,10 +831,10 @@ getMoverSettings() {
         fi
     else
         IGNOREHIDDENFILES=$(cfg ignoreHidden)
-        [ $IGNOREHIDDENFILES = "yes" ] && mvlogger "Ignore Hidden Files: $IGNOREHIDDENFILES"
+        [ "$IGNOREHIDDENFILES" = "yes" ] && mvlogger "Ignore Hidden Files: $IGNOREHIDDENFILES"
     fi
 
-    if [ -z $(cfg rebalanceShares) ]; then
+    if [ -z "$(cfg rebalanceShares)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Rebalance argument provided, defaulting to no"
             cfg_default rebalanceShares no
@@ -828,18 +842,18 @@ getMoverSettings() {
         fi
     else
         REBALANCESHARES=$(cfg rebalanceShares)
-        [ $REBALANCESHARES != "no" ] && mvlogger "Rebalance shares: $REBALANCESHARES"
-        [ $REBALANCESHARES = "run-once" ] && REBALANCESHARES="yes"
+        [ "$REBALANCESHARES" != "no" ] && mvlogger "Rebalance shares: $REBALANCESHARES"
+        [ "$REBALANCESHARES" = "run-once" ] && REBALANCESHARES="yes"
     fi
 
-    if [ -z $(cfg sizef) ]; then
+    if [ -z "$(cfg sizef)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Size argument provided, defaulting to no"
             cfg_default sizef no
             SIZE=0
         fi
     else
-        if [ $(cfg sizef) = "yes" ]; then
+        if [ "$(cfg sizef)" = "yes" ]; then
             cfg_mib SIZE sizeinM "Move Size"
             [ "$SIZE" -gt 0 ] && mvlogger "Move Size supplied: $SIZE MiB"
         else
@@ -847,14 +861,14 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg sparsnessf) ]; then
+    if [ -z "$(cfg sparsnessf)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Sparseness argument provided, defaulting to no"
             cfg_default sparsnessf no
             SPARSENESS=0
         fi
     else
-        if [ $(cfg sparsnessf) = "yes" ]; then
+        if [ "$(cfg sparsnessf)" = "yes" ]; then
             SPARSENESS=$(cfg_dep sparsnessv)
             if ! whole SPARSENESS "$SPARSENESS" 9999999; then
                 mvlogger "Sparseness \"$SPARSENESS\" is not a whole number of tenths: no sparseness filter"
@@ -868,7 +882,7 @@ getMoverSettings() {
 
     if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
         SYNCHRONIZECACHE=$(cfg synchronizeCache)
-        if [ -z $(cfg synchronizeCache) ]; then
+        if [ -z "$(cfg synchronizeCache)" ]; then
             mvlogger "No Synchronize Primary to Secondary argument provided, defaulting to no"
             cfg_default synchronizeCache no
             SYNCHRONIZECACHE="no"
@@ -890,7 +904,7 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg resynchronizeCache) ]; then
+    if [ -z "$(cfg resynchronizeCache)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Resynchronize argument provided, defaulting to no"
             cfg_default resynchronizeCache no
@@ -898,28 +912,28 @@ getMoverSettings() {
         fi
     else
         RESYNCHRONIZECACHE=$(cfg resynchronizeCache)
-        if [ $RESYNCHRONIZECACHE != "no" ]; then
+        if [ "$RESYNCHRONIZECACHE" != "no" ]; then
             mvlogger "Resynchronize Primary to Secondary: $RESYNCHRONIZECACHE"
         fi
-        [ $RESYNCHRONIZECACHE = "run-once" ] && RESYNCHRONIZECACHE="yes"
+        [ "$RESYNCHRONIZECACHE" = "run-once" ] && RESYNCHRONIZECACHE="yes"
     fi
 
-    if [ -z $(cfg sizefSync) ]; then
+    if [ -z "$(cfg sizefSync)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Sync Size argument provided, defaulting to no"
             cfg_default sizefSync no
             SYNC_SIZE=0
         fi
     else
-        if [ $(cfg sizefSync) = "yes" ]; then
+        if [ "$(cfg sizefSync)" = "yes" ]; then
             cfg_mib SYNC_SIZE sizeinMSync "Sync Size"
-            [ $SYNCHRONIZECACHE == "yes" ] || [ $RESYNCHRONIZECACHE == "yes" ] && [ $SYNC_SIZE -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE MiB"
+            [ "$SYNCHRONIZECACHE" == "yes" ] || [ "$RESYNCHRONIZECACHE" == "yes" ] && [ "$SYNC_SIZE" -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE MiB"
         else
             SYNC_SIZE=0
         fi
     fi
 
-    if [ -z $(cfg testmode) ]; then
+    if [ -z "$(cfg testmode)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Test Mode argument provided, defaulting to no"
             cfg_default testmode no
@@ -927,10 +941,10 @@ getMoverSettings() {
         fi
     else
         TESTMODE=$(cfg testmode)
-        [ $TESTMODE = "yes" ] && mvlogger "Test Mode: $TESTMODE"
+        [ "$TESTMODE" = "yes" ] && mvlogger "Test Mode: $TESTMODE"
     fi
 
-    if [ -z $(cfg notify) ]; then
+    if [ -z "$(cfg notify)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Notify argument provided, defaulting to yes"
             cfg_default notify yes
@@ -941,16 +955,16 @@ getMoverSettings() {
         mvlogger "Notify: $NOTIFY"
     fi
 
-    if [ -z $(cfg logging) ]; then
+    if [ -z "$(cfg logging)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Logging argument provided, defaulting to yes"
             cfg_default logging yes
             LOGLEVEL=1
         fi
     else
-        if [ $(cfg logging) = "no" ]; then
+        if [ "$(cfg logging)" = "no" ]; then
             LOGLEVEL=0
-        elif [ $(cfg logging) = "yes" ]; then
+        elif [ "$(cfg logging)" = "yes" ]; then
             LOGLEVEL=1
         else
             LOGLEVEL=2
@@ -958,16 +972,16 @@ getMoverSettings() {
         mvlogger "Logging: $(cfg logging)"
     fi
 
-    if [ -z $(cfg debuglogging) ]; then
+    if [ -z "$(cfg debuglogging)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Debug Logging argument provided, defaulting to no"
             cfg_default debuglogging no
             DEBUGLEVEL=0
         fi
     else
-        if [ $(cfg debuglogging) = "no" ]; then
+        if [ "$(cfg debuglogging)" = "no" ]; then
             DEBUGLEVEL=0
-        elif [ $(cfg debuglogging) = "yes" ]; then
+        elif [ "$(cfg debuglogging)" = "yes" ]; then
             DEBUGLEVEL=1
         else
             DEBUGLEVEL=2
@@ -1003,7 +1017,7 @@ getMoverSettings() {
         LISTFILESAGE=10
     fi
 
-    if [ -z $(cfg movefilesTool) ]; then
+    if [ -z "$(cfg movefilesTool)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Move files tool argument provided, defaulting to rsync"
             MOVE_FILES_TOOL="rsync"
@@ -1014,7 +1028,7 @@ getMoverSettings() {
         mvlogger "Move files tool: $MOVE_FILES_TOOL"
     fi
 
-    if [ -z $(cfg moveEmptyFolders) ]; then
+    if [ -z "$(cfg moveEmptyFolders)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Move empty folders argument provided, defaulting to yes"
             MOVE_EMPTY_FOLDERS="yes"
@@ -3412,7 +3426,8 @@ processTheMoves() {
             # If config file exist
             if [[ -f "$config_file" ]]; then
                 # an override is read only while it is active, so an inactive one keeps its mark for when it is enabled again
-                if grep -qs '^synchronizeCache="yes"' "$config_file" && { [ "$config_file" = "$MOVERTUNINGCFGFILE" ] || grep -qs 'moverOverride="yes"' "$config_file"; }; then
+                # through cfg, so a Yes written with the spacing cfg accepts moves the mark too
+                if [ "$(cfg synchronizeCache "$config_file")" = yes ] && { [ "$config_file" = "$MOVERTUNINGCFGFILE" ] || grep -qs 'moverOverride="yes"' "$config_file"; }; then
                     if grep -q "lastCacheSync=" "$config_file"; then
                         sed -i "s/lastCacheSync=.*$/lastCacheSync=\"$EPOCH\"/" "$config_file"
                     else
