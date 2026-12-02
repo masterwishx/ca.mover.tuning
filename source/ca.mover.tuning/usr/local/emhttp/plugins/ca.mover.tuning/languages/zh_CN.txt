@@ -16,7 +16,9 @@ Allow force mover schedule to run during a parity checkrebuild=允许强制移�
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=所有插件设置都将恢复为默认值，包括 Mover Tuning 计划、强制移动计划和缓存看门狗，并且所有共享的覆盖设置都将被删除。
 Array → Cache=阵列 → 缓存
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Mover Tuning 插件已成功移动/同步 %s 个文件和 %s 个文件夹，共 %s。耗时：%s
-Backing off %s still %s after last run Next try %s, or at %s=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s，或达到 %s 时。
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s，或自 %s 起在其再增加 %s 时尝试。
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s，或在其再增加 %s 时提前尝试。
+Backing off %s still %s after last run Next try %s=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s。
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=继续之前，请点击选项名称或按 F1 查看所有设置的详细说明。
 by=作者
 Cache disk not enabled=缓存磁盘未启用
@@ -225,7 +227,8 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :mover_tune_watchdog_plug:
 <p>每 5 分钟检查一次每个 cache:<strong>yes</strong> 共享的主存储（<em>缓存</em>）池。达到<strong>看门狗触发阈值</strong>时，启动一次正常的 Mover Tuning 运行，每个存储池每小时最多一次，并发送一条通知；奇偶校验或磁盘重建期间也会运行。</p>
 <p>它是安全保障，因此请保持计划开启。</p>
-<p>如果一次运行无法让存储池降到触发阈值以下，看门狗会延长下次运行前的等待：2 小时，然后 4 小时、8 小时……最长 24 小时。存储池降到触发阈值以下后即重置。</p>
+<p>如果一次运行无法让存储池降到触发阈值以下，看门狗会延长下次运行前的等待：2 小时，然后 4 小时、8 小时……最长 24 小时。存储池降到触发阈值以下后，等待即重置。</p>
+<p>如果等待期间存储池继续填充，看门狗会提前运行：新文件占用其上次运行后剩余空间的一半，或存储池的 5%（取较小者）时即运行，但距该次运行至少一小时。<strong>看门狗触发阈值</strong>下方的状态会显示在此之前还需增加多少。</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:

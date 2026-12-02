@@ -17,7 +17,9 @@ Allow force mover schedule to run during a parity checkrebuild=Разрешит�
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Все настройки плагина возвращаются к значениям по умолчанию, включая расписание Mover Tuning, расписание принудительного перемещения и наблюдение за кэшем, а переопределённые настройки всех шар удаляются.
 Array → Cache=Массив → Кэш
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Всего %s файлов и %s папок общим объемом %s были успешно перемещены/синхронизированы плагином Mover Tuning. Затраченное время: %s
-Backing off %s still %s after last run Next try %s, or at %s=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s или при %s.
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s или начиная с %s, когда он займет еще %s.
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s или раньше, когда он займет еще %s.
+Backing off %s still %s after last run Next try %s=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Перед продолжением нажмите на параметр или F1, чтобы прочитать подробные описания всех настроек.
 by=от
 Cache disk not enabled=Кэш-диск не включён!
@@ -226,6 +228,7 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 <p>Каждые 5 минут проверяет основной пул (<em>кэш</em>) каждой шары cache:<strong>yes</strong>. При достижении <strong>порога срабатывания наблюдения</strong> начинает обычный запуск Mover Tuning, не чаще раза в час для каждого пула, с одним уведомлением. Работает и во время проверки четности или восстановления диска.</p>
 <p>Это страховка, поэтому не отключайте расписание.</p>
 <p>Если запуск не может опустить пул ниже порога срабатывания, наблюдение ждет дольше перед следующим запуском: 2 ч, затем 4 ч, 8 ч … до 24 ч. Ожидание сбрасывается, как только пул опускается ниже порога срабатывания.</p>
+<p>Если во время ожидания пул продолжает заполняться, наблюдение запускается раньше: как только новые файлы займут половину места, которое его последний запуск оставил свободным, или 5 % пула, если это меньше, но не раньше чем через час после этого запуска. Состояние под <strong>Порог срабатывания наблюдения</strong> показывает, сколько еще должно поступить до этого.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:
