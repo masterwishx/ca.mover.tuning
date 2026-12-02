@@ -121,6 +121,128 @@ array_is
 counter NOTMOVEDFILES 1
 log_has 'Expected 2 files, got 1. Not moving "/mnt/cache/./sh1/h/a.txt"'
 
+# a name linked or renamed after planning (a cross-seed hardlinking a library file mid-run) is not in the plan:
+# moving the planned names alone would copy the file across disks and leave that name behind as a second copy
+for tool in rsync move; do
+    begin "a file hardlinked after planning is left for a later run ($tool)" movefilesTool "$tool" synchronizeCache yes
+    mk cache sh/h/a.txt sh/k/z.txt
+    { row 'move from primary' f sh/h/a.txt; row 'sync from primary' f sh/k/z.txt; } | list
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/b.txt
+    run_moves
+    array_is sh sh/k sh/k/z.txt
+    cache_is sh sh/h sh/h/a.txt sh/k sh/k/b.txt sh/k/z.txt
+    check "sh/h/a.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+    counter MOVEDFILES 1
+    counter NOTMOVEDFILES 0
+    counter LINKEDFILES 1
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/cache/./sh/h/a.txt\""
+    log_has "1 files have names outside this run's plan and stay on the source until a later run"
+    # a move from primary left in place was not synced either, so the sync date waits though z.txt synced
+    log_lacks 'Set last sync date'
+
+    begin "a hardlink group that gained a name after planning is left whole ($tool)" movefilesTool "$tool"
+    mk cache sh/h/a.txt
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+    { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/c.txt
+    run_moves
+    array_is
+    cache_is sh sh/h sh/h/a.txt sh/h/b.txt sh/h/c.txt
+    check "sh/h/a.txt on the cache has 3 links" 3 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+    counter MOVEDFILES 0
+    counter NOTMOVEDFILES 0
+    counter LINKEDFILES 2
+    log_has "Has names outside this run's plan (3 names, 2 planned), left for a later run:"
+
+    # the first planned name is no longer there to read: the names still present are counted instead
+    for change in renamed replaced 'renamed, with a new file at its name,'; do
+        begin "a hardlink group whose first planned name was $change after planning is left whole ($tool)" movefilesTool "$tool"
+        mk cache sh/h/a.txt
+        ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+        { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+        case "$change" in
+        renamed) mv /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/c.txt ;;
+        replaced)
+            rm /mnt/cache/sh/h/a.txt
+            ln /mnt/cache/sh/h/b.txt /mnt/cache/sh/h/c.txt
+            ;;
+        *)
+            mv /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/c.txt
+            printf 'new\n' >/mnt/cache/sh/h/a.txt
+            ;;
+        esac
+        run_moves
+        array_is
+        if [ "$change" = replaced ] || [ "$change" = renamed ]; then
+            cache_is sh sh/h sh/h/b.txt sh/h/c.txt
+        else
+            cache_is sh sh/h sh/h/a.txt sh/h/b.txt sh/h/c.txt
+        fi
+        check "sh/h/b.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/b.txt 2>&1)"
+        counter MOVEDFILES 0
+        counter LINKEDFILES 2
+        log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run:"
+    done
+
+    begin "a file on the array hardlinked after planning is left for a later run ($tool)" movefilesTool "$tool"
+    mk disk1 sh/p/f.txt
+    row 'move from secondary' f sh/p/f.txt | list
+    ln /mnt/disk1/sh/p/f.txt /mnt/disk1/sh/p/g.txt
+    run_moves
+    cache_is
+    holds disk1 sh sh/p sh/p/f.txt sh/p/g.txt
+    counter MOVEDFILES 0
+    counter LINKEDFILES 1
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/disk1/./sh/p/f.txt\""
+
+    begin "a staged file hardlinked after planning holds its whole chain ($tool)" movefilesTool "$tool" synchronizeCache yes
+    mk other sh/x/f.txt
+    { row 'move unattended to primary' f sh/x/f.txt; row 'sync unattended to secondary' f sh/x/f.txt; } | list
+    ln /mnt/other/sh/x/f.txt /mnt/other/sh/x/g.txt
+    run_moves
+    cache_is
+    array_is
+    holds other sh sh/x sh/x/f.txt sh/x/g.txt
+    counter MOVEDFILES 0
+    counter LINKEDFILES 1
+    counter INUSEFILES 0
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/other/./sh/x/f.txt\""
+    log_lacks 'files were in use'
+    log_lacks 'Set last sync date'
+
+    begin "the skipped file moves with all its names on the next run ($tool)" movefilesTool "$tool"
+    mk cache sh/h/a.txt
+    row 'move from primary' f sh/h/a.txt | list
+    mkdir -p /mnt/cache/sh/k
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/b.txt
+    run_moves
+    array_is
+    { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/k/b.txt; } | list
+    run_moves
+    array_is sh sh/h sh/h/a.txt sh/k sh/k/b.txt
+    links 2 sh/k/b.txt
+    check "nothing of the file is left on the cache" 0 "$(find /mnt/cache -type f | wc -l)"
+    log_has 'Moving "/mnt/cache/./sh/h/a.txt" "/mnt/cache/./sh/k/b.txt"  to  "/mnt/user0/" (preserving hardlinks)'
+
+    begin "a sync row whose file gained a hardlink after planning still syncs ($tool)" movefilesTool "$tool" synchronizeCache yes
+    mk cache sh/h/a.txt
+    row 'sync from primary' f sh/h/a.txt | list
+    mkdir -p /mnt/cache/sh/k
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/b.txt
+    run_moves
+    array_is sh sh/h sh/h/a.txt
+    check "the cache keeps both names of the synced file" 2 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+    log_lacks "outside this run's plan"
+
+    begin "a hardlink group that lost a name after planning still moves together ($tool)" movefilesTool "$tool"
+    mk cache sh/h/a.txt
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+    { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+    rm /mnt/cache/sh/h/b.txt
+    run_moves
+    array_is sh sh/h sh/h/a.txt
+    log_lacks "outside this run's plan"
+done
 # each disk numbers its own inodes: the group lookup takes only the names on the row's disk
 begin "hardlink groups on two disks sharing inode and mtime"
 mk disk1 sh/p/a.txt
