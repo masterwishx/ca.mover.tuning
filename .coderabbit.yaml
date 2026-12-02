@@ -4,3 +4,10 @@ reviews:
     # the default branch is always reviewed; new work now arrives through beta
     base_branches:
       - "^beta$"
+  path_instructions:
+    - path: "**"
+      instructions: >-
+        Report a finding only with the real steps on a supported Unraid install that lead to it. Do not report races
+        that need another writer within a sub-second window, state made by hand (files named like the mover's own
+        temporary copies, hand-set dates), or leftovers of a kill or power loss that a plain rsync copy leaves too.
+        In tests, ask for a stronger assertion only when a real regression of the shipped code could pass it.
