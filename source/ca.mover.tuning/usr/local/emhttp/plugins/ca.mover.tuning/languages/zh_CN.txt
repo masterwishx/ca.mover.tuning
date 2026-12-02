@@ -17,6 +17,7 @@ All plugin settings return to their defaults, including the Mover Tuning schedul
 Array → Cache=阵列 → 缓存
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Mover Tuning 插件已成功移动/同步 %s 个文件和 %s 个文件夹，共 %s。耗时：%s
 Backing off %s still %s after last run Next try %s, or at %s=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s，或达到 %s 时。
+Backing off %s still %s after last run Next try %s=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s。
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=继续之前，请点击选项名称或按 F1 查看所有设置的详细说明。
 by=作者
 Cache disk not enabled=缓存磁盘未启用

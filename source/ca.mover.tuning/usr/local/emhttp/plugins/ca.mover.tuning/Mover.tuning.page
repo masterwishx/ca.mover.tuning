@@ -37,7 +37,12 @@ if ($cfg['watchdog'] === "yes" && $watchdogStates !== false) {
       continue;
     }
     $after = (int)($state['after'] ?? 0);
-    $watchdogBackoff[] = sprintf(_('Backing off: %s still %s after last run. Next try %s, or at %s.'), htmlspecialchars(substr($stateFile, strlen("/var/run/mover.watchdog."))), "$after%", my_time((int)($state['next'] ?? 0)), ($after + 5) . "%");
+    $early = min($after + 5, 99);
+    $pool = htmlspecialchars(substr($stateFile, strlen("/var/run/mover.watchdog.")));
+    $next = my_time((int)($state['next'] ?? 0));
+    $watchdogBackoff[] = $after < $early
+      ? sprintf(_('Backing off: %s still %s after last run. Next try %s, or at %s.'), $pool, "$after%", $next, "$early%")
+      : sprintf(_('Backing off: %s still %s after last run. Next try %s.'), $pool, "$after%", $next);
   }
 }
 $om = $movingSaved + 5;

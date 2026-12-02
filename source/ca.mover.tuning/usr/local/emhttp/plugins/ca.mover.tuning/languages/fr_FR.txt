@@ -18,6 +18,7 @@ All plugin settings return to their defaults, including the Mover Tuning schedul
 Array → Cache=Array → Cache
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Un total de %s fichiers et %s dossiers représentant %s ont été déplacés/synchronisés avec succès par le plugin Mover Tuning. Temps écoulé : %s
 Backing off %s still %s after last run Next try %s, or at %s=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou à %s.
+Backing off %s still %s after last run Next try %s=En attente : %s encore à %s après la dernière exécution. Prochain essai %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Avant de continuer, cliquez sur une option ou appuyez sur F1 pour lire les descriptions détaillées de tous les paramètres.
 by=par
 Cache disk not enabled=Disque cache non activé !

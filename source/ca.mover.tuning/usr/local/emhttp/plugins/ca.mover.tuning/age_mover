@@ -3916,10 +3916,15 @@ watchdog_set() {
     printf 'next="%s"\ncooldown="%s"\nbackoff="%s"\nafter="%s"\nlevel="%s"\n' "$2" "$3" "$4" "$5" "$6" >"$1"
 }
 
+watchdog_early_level() {
+    local level=$(($1 + 5 < 99 ? $1 + 5 : 99))
+    [ "$1" -lt "$level" ] && echo "$level"
+}
+
 # Cache watchdog, run by cron every 5 minutes (updateCron.php): starts a run between scheduled runs when the
 # primary pool of a cache:yes share reaches watchdogThreshold. Must stay silent and cheap when there is nothing to do.
 watchdog() {
-    local threshold global moving override share pool level state now next after cooldown first=""
+    local threshold global moving override share pool level state now next after early cooldown first=""
     local -A pools=() used=() due=() backoff=()
     [ "$(grep '^watchdog=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
@@ -3965,8 +3970,9 @@ watchdog() {
         next=$(watchdog_get "$state" next)
         after=$(watchdog_get "$state" after)
         # the cooldown keeps a pool that stays full from starting a run every check; one that is backing off tries
-        # sooner once it grows 5 points past what its last run left, as the new files may be movable
-        if [ "${backoff[$pool]}" = yes ] && [[ "$after" =~ ^[0-9]+$ ]] && [ "$POOLPCTUSED" -ge $((after + 5)) ]; then
+        # sooner once it grows 5 points past what its last run left, or reaches 99% first, as the new files may be movable
+        if [ "${backoff[$pool]}" = yes ] && [[ "$after" =~ ^[0-9]+$ ]] && early=$(watchdog_early_level "$after") &&
+            [ "$POOLPCTUSED" -ge "$early" ]; then
             due[$pool]=1
         elif ! [[ "$next" =~ ^[0-9]+$ ]] || [ "$now" -ge "$next" ]; then
             due[$pool]=1
@@ -4035,7 +4041,8 @@ watchdog() {
         [[ "$cooldown" =~ ^[0-9]+$ ]] || cooldown=3600
         cooldown=$((cooldown * 2 > 86400 ? 86400 : cooldown * 2))
         watchdog_set "$state" $(($(date +%s) + cooldown)) "$cooldown" yes "$POOLPCTUSED" "${pools[$pool]}"
-        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h, or sooner if it reaches $((POOLPCTUSED + 5))%."
+        early=$(watchdog_early_level "$POOLPCTUSED")
+        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h${early:+, or sooner if it reaches $early%}."
     done
     exit 0
 }
