@@ -34,9 +34,9 @@ cfg_read() {
 }
 
 # cfg_set FILE KEY VALUE: one KEY="VALUE" line, at the end, replaces every line cfg_read takes as KEY, so a blank first
-# value never piles up defaults. In the C locale, so the BOM matches as bytes
+# value never piles up defaults
 cfg_set() {
-    LC_ALL=C sed -i "/^\(\xef\xbb\xbf\)\?[[:space:]]*$2[[:space:]]*=/d" "$1"
+    sed -i "/^\(\xef\xbb\xbf\)\?[[:space:]]*$2[[:space:]]*=/d" "$1"
     [ -n "$(tail -c 1 "$1")" ] && echo >>"$1"
     echo "$2=\"$3\"" >>"$1"
 }

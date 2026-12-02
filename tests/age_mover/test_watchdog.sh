@@ -258,7 +258,7 @@ check_watchdog
 check "a run at 95%" 1 "$(runs)"
 rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
 
-# the settings as the pages read them: an unquoted value, spaces around a key
+# hand-edited settings: an unquoted value, spaces around a key
 watchdog_case "an unquoted watchdog=yes is on"
 sed -i 's/^watchdog=.*/watchdog=yes/' "$T/cfg"
 share_on cache

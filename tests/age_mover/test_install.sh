@@ -76,11 +76,9 @@ run_step "validateFilenamesOld beside invalidFileChars" '' 'validateFilenamesOld
 cfg_is '' 'validateFilenamesOld="x"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 log_has "$REMOVING"
 
-# debug_mover sources the config: a backtick saved in invalidFileChars stopped it there, so every key below stayed empty
 run_step "a backtick in invalidFileChars" '' 'logging="yes"' 'invalidFileChars="`"' 'movenow="yes"' 'version="2026.01.01"' \
     'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 cfg_is '' 'logging="yes"' 'movenow="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
-check "the config sources to its end, with nothing on stderr" 'movenow=yes' "$(bash -c '. "$1"; echo "movenow=$movenow"' _ "$CFG" 2>&1)"
 
 run_step "neither key, only validateFilenamesOld" '' 'logging="yes"' 'validateFilenamesOld="x"' 'version="2026.01.01"' \
     'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'

@@ -131,9 +131,6 @@ mkdir -p $BOOT_LOGS 2>&1
 mkdir -p $DEBUGROOT 2>&1
 mkdir -p $DEBUGROOT/PLUGIN 2>&1
 
-# read and prepare configuration file
-[ -e "$CONFIG" ] && source "$CONFIG" 2>&1
-
 # copy relevant files to packaging location
 [ -f $CONFIG ] && cp -f $CONFIG $DEBUGROOT/PLUGIN/ca.mover.tuning.cfg.txt 2>&1
 

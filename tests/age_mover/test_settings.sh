@@ -1,8 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # LOGLEVEL is read by age_mover's functions
 # getMoverSettings on a hand-edited config: a number it cannot use is logged and ignored. A threshold or log age then
-# reads as if left empty (on a share, the global value); a size limit, filter or Move All is off. Spaces around the quotes
-# and around a key go; the last line of a key counts.
+# reads as if left empty (on a share, the global value); a size limit, filter or Move All is off. Spaces around the quotes go.
 . "$(dirname "$0")/lib.sh"
 # getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
 if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
@@ -250,7 +249,7 @@ blank() {
     getMoverSettings "$T/cfg" >/dev/null 2>>"$T/setting.err"
     unset LC_ALL
     check "the shell was in a UTF-8 locale" yes "$utf8"
-    check "the age lines" 'age="no"' "$(grep -a '^\(\xef\xbb\xbf\)\?[[:space:]]*age[[:space:]]*=' "$T/cfg")"
+    check "the age lines" 'age="no"' "$(LC_ALL=C grep -a '^\('$'\xef\xbb\xbf''\)\?[[:space:]]*age[[:space:]]*=' "$T/cfg")"
     quiet
     ENDED=$((ENDED + 1))
 }
