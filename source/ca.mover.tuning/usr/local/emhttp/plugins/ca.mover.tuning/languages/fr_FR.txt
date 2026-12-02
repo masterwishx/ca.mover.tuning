@@ -228,7 +228,8 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :mover_tune_watchdog_plug:
 <p>Vérifie toutes les 5 minutes le pool primaire (<em>cache</em>) de chaque partage cache:<strong>yes</strong>. Au <strong>seuil de déclenchement de la surveillance</strong>, elle lance une exécution normale de Mover Tuning, au plus une fois par heure et par pool, avec une notification. Elle s’exécute aussi pendant une vérification de parité ou une reconstruction de disque.</p>
 <p>C’est un filet de sécurité, gardez donc la planification activée.</p>
-<p>Si une exécution ne peut pas ramener le pool sous le seuil de déclenchement, la surveillance attend plus longtemps avant la suivante : 2 h, puis 4 h, 8 h … jusqu’à 24 h. Elle réessaie plus tôt, au plus une fois par heure, quand de nouveaux fichiers remplissent la moitié de l’espace libre laissé par la dernière exécution (au plus 5 % du pool). Cela se réinitialise dès que le pool repasse sous le seuil de déclenchement.</p>
+<p>Si une exécution ne peut pas ramener le pool sous le seuil de déclenchement, la surveillance attend plus longtemps avant la suivante : 2 h, puis 4 h, 8 h … jusqu’à 24 h. L’attente se réinitialise dès que le pool repasse sous le seuil de déclenchement.</p>
+<p>Si le pool continue de se remplir pendant l’attente, la surveillance s’exécute plus tôt : dès que de nouveaux fichiers occupent la moitié de l’espace que sa dernière exécution a laissé libre, ou 5 % du pool si c’est moins, mais pas dans l’heure qui suit cette exécution. L’état sous <strong>Seuil de déclenchement de la surveillance</strong> indique combien doit encore arriver avant cela.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:

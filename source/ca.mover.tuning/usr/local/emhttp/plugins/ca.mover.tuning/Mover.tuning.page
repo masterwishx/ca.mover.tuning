@@ -622,7 +622,8 @@ _(Cache watchdog)_:
 :mover_tune_watchdog_plug:
 <p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool, with one notification. It also runs during a parity check or disk rebuild.</p>
 <p>It is a safety net, so keep the schedule on.</p>
-<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. It tries sooner, at most once an hour, when new files fill half the free space the last run left (at most 5% of the pool). It resets once the pool drops below the trigger level.</p>
+<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. The wait resets once the pool drops below the trigger level.</p>
+<p>If the pool keeps filling during the wait, the watchdog runs sooner: once new files take up half of the space its last run left free, or 5% of the pool if that is less, but not within an hour of that run. The status under <strong>Watchdog trigger level</strong> shows how much more must arrive first.</p>
 :end
 </blockquote>
 
