@@ -1,6 +1,6 @@
 #!/bin/bash
-# The plugin config's reader and writer, sourced by age_mover, debug_mover and share_mover. A key matches as the settings
-# pages read it: spaces around it, and a BOM before the first one, do not count.
+# The plugin config's reader and writer, for age_mover, debug_mover, share_mover and the plg's install step. A key
+# matches as the settings pages read it: spaces around it, and a BOM before the first one, do not count.
 
 # trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
 # UTF-8 cannot stop the match
@@ -33,10 +33,25 @@ cfg_read() {
     echo "$value"
 }
 
+# overrideActive FILE: whether the share override FILE is turned on
+overrideActive() {
+    [ "$(cfg_read "$1" moverOverride)" = yes ]
+}
+
+# cfg_line KEY: the pattern, for grep and sed, of a line cfg_read takes as KEY
+cfg_line() {
+    printf '^\\(\xef\xbb\xbf\\)\\?[[:space:]]*%s[[:space:]]*=' "$1"
+}
+
+# cfg_has FILE KEY: whether FILE has a KEY line, blank or not
+cfg_has() {
+    grep -qa "$(cfg_line "$2")" "$1"
+}
+
 # cfg_set FILE KEY VALUE: one KEY="VALUE" line, at the end, replaces every line cfg_read takes as KEY, so a blank first
 # value never piles up defaults
 cfg_set() {
-    sed -i "/^\(\xef\xbb\xbf\)\?[[:space:]]*$2[[:space:]]*=/d" "$1"
+    sed -i "/$(cfg_line "$2")/d" "$1"
     [ -n "$(tail -c 1 "$1")" ] && echo >>"$1"
     echo "$2=\"$3\"" >>"$1"
 }

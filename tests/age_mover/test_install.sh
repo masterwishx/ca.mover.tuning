@@ -44,7 +44,8 @@ run_step() {
     rm -rf /boot/config "$T/install.calls"
     mkdir -p "${CFG%/*}"
     printf "%s$eol\n" "$@" >"$CFG"
-    (cd "$T/cwd" && bash "$T/post_install.sh") >"$MOVER_LOG" 2>"$T/err"
+    [ -z "${SETUP:-}" ] || "$SETUP"
+    (cd "$T/cwd" && bash "${STEP:-$T/post_install.sh}") >"$MOVER_LOG" 2>"$T/err"
     rc=$?
     check "the step exited 0" 0 "$rc"
     check "stderr held nothing" "" "$(cat "$T/err")"
@@ -84,5 +85,76 @@ run_step "neither key, only validateFilenamesOld" '' 'logging="yes"' 'validateFi
     'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 cfg_is '' 'logging="yes"' 'validateFilenamesOld="x"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 log_lacks "$REMOVING"
+
+# a freeing threshold age_mover reads as blank takes the moving one; age_mover's key rules: spaces around a key, last line
+FREEING="- Updating freeingThreshold"
+run_step "a blank freeingThreshold" '' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold=""' \
+    'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'migratedOverrideNo="yes"' 'freeingThreshold="80"'
+log_has "$FREEING"
+
+run_step "no freeingThreshold" '' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'migratedOverrideNo="yes"' 'freeingThreshold="80"'
+log_has "$FREEING"
+
+run_step "spaced keys, freeingThreshold blank" '' 'logging="yes"' 'version="2026.01.01"' ' movingThreshold = "80"' \
+    ' freeingThreshold = ""' 'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' ' movingThreshold = "80"' 'migratedOverrideNo="yes"' 'freeingThreshold="80"'
+log_has "$FREEING"
+
+run_step "a spaced freeingThreshold that is set" '' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' \
+    ' freeingThreshold = "70"' 'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' ' freeingThreshold = "70"' 'migratedOverrideNo="yes"'
+log_lacks "$FREEING"
+
+run_step "no movingThreshold, freeingThreshold blank" '' 'logging="yes"' 'version="2026.01.01"' 'freeingThreshold=""' \
+    'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' 'freeingThreshold=""' 'migratedOverrideNo="yes"'
+log_lacks "$FREEING"
+
+run_step "two freeingThreshold lines, the last blank" '' 'freeingThreshold="70"' 'version="2026.01.01"' 'movingThreshold="80"' \
+    'freeingThreshold=""' 'migratedOverrideNo="yes"'
+cfg_is '' 'movingThreshold="80"' 'migratedOverrideNo="yes"' 'freeingThreshold="80"'
+log_has "$FREEING"
+
+STEP=$T/major.sh
+sed 's/^\( *if \[ \)minor\( = "major" \]; then\)$/\1major\2/' "$T/post_install.sh" >"$STEP"
+run_step "a major upgrade, testmode on two lines, the last spaced" '' 'testmode="no"' 'logging="yes"' ' testmode = "no"' \
+    'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+check "the step was the major upgrade's" 1 "$(grep -c '^ *if \[ major = "major" \]; then$' "$STEP")"
+check "one testmode line, set to yes" 'testmode="yes"' "$(grep -a 'testmode' "$CFG")"
+log_has "- Major upgrade, forcing test mode"
+unset STEP
+
+# Unraid's own schedule, which the step takes into moverTuneCron while the config has no moverTuneCron line
+old_schedule() {
+    mkdir -p /boot/config/plugins/dynamix /var/local/emhttp
+    echo '0 3 * * * /usr/local/sbin/mover &> /dev/null' >/boot/config/plugins/dynamix/mover.cron
+    echo 'shareMoverSchedule="0 3 * * *"' >/var/local/emhttp/var.ini
+}
+SETUP=old_schedule
+MIGRATED="Detected old Unraid mover schedule"
+run_step "Unraid's schedule, no moverTuneCron" '' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' \
+    'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"' 'moverTuneCron="0 3 * * *"'
+log_has "$MIGRATED"
+
+run_step "Unraid's schedule, a spaced blank moverTuneCron" '' 'logging="yes"' ' moverTuneCron = ""' 'version="2026.01.01"' \
+    'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' ' moverTuneCron = ""' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+log_lacks "$MIGRATED"
+unset SETUP
+rm -rf /var/local/emhttp
+
+CASE="the step without cfg.sh"
+rm -rf /boot/config
+mkdir -p "${CFG%/*}"
+printf '%s\n' 'logging="yes"' 'version="2026.01.01"' >"$CFG"
+mv /usr/local/emhttp/plugins/ca.mover.tuning/cfg.sh "$T/cfg.sh.away"
+(cd "$T/cwd" && bash "$T/post_install.sh") >"$MOVER_LOG" 2>"$T/err"
+rc=$?
+mv "$T/cfg.sh.away" /usr/local/emhttp/plugins/ca.mover.tuning/cfg.sh
+check "it stops, and says why" "1|1" "$rc|$(grep -c 'cfg\.sh' "$T/err")"
+check "the config is as it was" "$(printf '%s\n' 'logging="yes"' 'version="2026.01.01"')" "$(cat "$CFG")"
 
 finish

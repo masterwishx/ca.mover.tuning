@@ -28,6 +28,23 @@ function parse_share_cfg($plugin, $shareName, $sections = false, $scanner = INI_
     $share = file_exists($rom) === true ? parse_ini_file($rom, $sections, $scanner) : [];
     return $share === false ? $cfg : array_replace_recursive($cfg, $share);
 }
+/** A share override's own Synchronize, read by cfg.sh's cfg_read rules: '' when the override is off or follows the global one */
+function mt_override_sync($overrideFile)
+{
+    $space = " \t\n\r\x0B\x0C";
+    $raw = [];
+    foreach (@file($overrideFile, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        $pair = explode('=', $line, 2);
+        $raw[trim(preg_replace('/^\xEF\xBB\xBF/', '', $pair[0]), $space)] = $pair[1] ?? '';
+    }
+    $read = function ($key) use ($raw, $space) {
+        $value = trim($raw[$key] ?? '', $space);
+        $value = substr($value, -1) === '"' ? substr($value, 0, -1) : $value;
+        $value = substr($value, 0, 1) === '"' ? substr($value, 1) : $value;
+        return trim($value, $space) === '' ? '' : $value;
+    };
+    return $read('moverOverride') === 'yes' ? $read('synchronizeCache') : '';
+}
 #---------------------------------------------------------------------------------------------------------------------
 /** Whether a share name from the request names an existing share; rejects anything that could be a path */
 function mt_share_exists($shareName)
