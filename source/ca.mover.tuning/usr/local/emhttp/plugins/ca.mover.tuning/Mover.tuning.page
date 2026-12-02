@@ -46,7 +46,8 @@ if ($cfg['watchdog'] === "yes" && $watchdogStates !== false) {
       $watchdogBackoff[] = sprintf(_('Backing off: %s still %s after last run. Next try %s.'), $pool, $after, $next);
       continue;
     }
-    $earlyBy = my_scale((float)$earlyBy, $unit) . " $unit";
+    // 1024-based, as the mover log shows sizes
+    $earlyBy = my_scale((float)$earlyBy, $unit, null, null, 1024) . " $unit";
     $watchdogBackoff[] = $earlyFrom > time()
       ? sprintf(_('Backing off: %s still %s after last run. Next try %s, or from %s once it holds %s more.'), $pool, $after, $next, my_time($earlyFrom), $earlyBy)
       : sprintf(_('Backing off: %s still %s after last run. Next try %s, or sooner once it holds %s more.'), $pool, $after, $next, $earlyBy);

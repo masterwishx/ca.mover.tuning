@@ -21,18 +21,9 @@ check "a pool left at 99% tries again at 99.5%, before it is full" "$(bytes 995)
 check "a full pool has no early level" "" "$(watchdog_early_bytes $WD_SIZE $WD_SIZE)"
 watchdog_early_bytes $((WD_SIZE - 1)) $WD_SIZE
 check "a pool 1 byte short of full has none either, and the call fails" 1 "$?"
-check "30 GB shows as Unraid's pages show it" "30.0 GB" "$(bytes_to_si 30000000000)"
-check "9.31 GB keeps two decimals" "9.31 GB" "$(bytes_to_si 9310000000)"
-check "a whole 5 GB has none" "5 GB" "$(bytes_to_si 5000000000)"
-check "150 GB has none" "150 GB" "$(bytes_to_si 150000000000)"
-check "2 TB" "2 TB" "$(bytes_to_si $WD_SIZE)"
-check "994 bytes" "994 B" "$(bytes_to_si 994)"
-check "999 bytes rolls over to 1 KB, as Unraid's pages show it" "1 KB" "$(bytes_to_si 999)"
-check "999.7 GB rolls over to 1 TB" "1 TB" "$(bytes_to_si 999700000000)"
-check "1.015 GB, stored just under the half, rounds up" "1.02 GB" "$(bytes_to_si 1015000000)"
 f=$T/wd_unit
 watchdog_set "$f" 1 3600 yes 90 97 "$(bytes 970)" $WD_SIZE
-check "a run that leaves 97% keeps 97%, the early level and the 30 GB to go" "97 $(bytes 985) 30000000000" \
+check "a run that leaves 97% keeps 97%, the early level and the bytes to go" "97 $(bytes 985) 30000000000" \
     "$(watchdog_get "$f" after) $(watchdog_get "$f" early) $(watchdog_get "$f" earlyby)"
 check "no bytes used read: the state is written without an error" "" "$(watchdog_set "$f" 2 3600 yes 90 97 "" $WD_SIZE 2>&1)"
 check "and keeps what the last run left" "2 97 30000000000" "$(watchdog_get "$f" next) $(watchdog_get "$f" after) $(watchdog_get "$f" earlyby)"
@@ -101,13 +92,13 @@ watchdog_case() {
     mkdir -p /mnt/other
 }
 
-watchdog_case "a run that leaves 97% backs off and tries again once the pool holds 30 GB more, an hour or more later"
+watchdog_case "a run that leaves 97% backs off and tries again at 98.5%, an hour or more later"
 share_on cache
 pool_at cache 970
 check_watchdog
 check "one run started" 1 "$(runs)"
 check "the pool backs off" yes "$(state_of cache backoff)"
-syslog_has "Cache watchdog: cache is still at 97% after the run, so what is left cannot be moved now. Next try in 2 h, or sooner once it holds 30.0 GB more."
+syslog_has "Cache watchdog: cache is still at 97% after the run, so what is left cannot be moved now. Next try in 2 h, or sooner once it holds 28GiB more."
 pool_at cache 985
 check_watchdog
 check "within the hour, no run at 98.5%" 0 "$(runs)"

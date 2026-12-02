@@ -343,16 +343,6 @@ human_to_bytes() {
     numfmt --from=iec "$input"
 }
 
-# Prints bytes in Unraid's units: webGui my_scale's defaults (1000-based, 0 to 2 decimals, 995 rolls over to 1 of the next);
-# the 1e-9 rounds up a half stored just under .5, as PHP's number_format does
-bytes_to_si() {
-    awk -v b="$1" 'BEGIN { split("B KB MB GB TB PB EB", u, " "); i = 1
-        while (b >= 1000 && i < 7) { b /= 1000; i++ }
-        d = b >= 100 ? 0 : b >= 10 ? 1 : int(b * 100 + 0.5) % 100 == 0 ? 0 : 2
-        if (b >= 995 && i < 7) { b = 1; i++ }
-        printf "%." d "f %s\n", int(b * 10 ^ d + 0.5 + 1e-9) / 10 ^ d, u[i] }'
-}
-
 # Exact bytes. `du -h` carries two significant digits and rounds up.
 du_total_bytes() {
     local out
@@ -4093,7 +4083,7 @@ watchdog() {
         cooldown=$((cooldown * 2 > 86400 ? 86400 : cooldown * 2))
         watchdog_set "$state" $(($(date +%s) + cooldown)) "$cooldown" yes "${pools[$pool]}" "$POOLPCTUSED" "$POOLBYTEUSED" "$POOLSIZE"
         early=$(watchdog_get "$state" earlyby)
-        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h${early:+, or sooner once it holds $(bytes_to_si "$early") more}."
+        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h${early:+, or sooner once it holds $(bytes_to_human "$early") more}."
     done
     exit 0
 }
