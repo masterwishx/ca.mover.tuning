@@ -789,6 +789,8 @@ echo ""
 
 # Config file
 config_file=/boot/config/plugins/&name;/&name;.cfg;
+# cfg_read, cfg_has and cfg_set, as age_mover reads the config: upgradepkg above installed them
+. "&plugdir;/cfg.sh" || exit 1
 
 # Remove legacy single-line configs if present
 if [[ -f "$config_file" &amp;&amp; $(wc -l &lt; "$config_file") -eq 1 ]]; then
@@ -804,37 +806,22 @@ if [[ ! -f "$config_file" ]]; then
   echo 'version="&version;"' >> "$config_file"
 else  
   echo "Updating config file"
-  # a file without a final newline would glue a key appended below onto its last key
-  [ -n "$(tail -c 1 "$config_file")" ] &amp;&amp; echo >> "$config_file"
   if [ &upgrade; = "major" ]; then
     echo "- Major upgrade, forcing test mode"
-    if grep -q '^testmode=' "$config_file"; then
-      sed -i "s/^testmode=.*$/testmode=\"yes\"/" "$config_file"
-    else
-      echo 'testmode="yes"' >> "$config_file"
-    fi
+    cfg_set "$config_file" testmode yes
   else
     echo "- Minor upgrade, not forcing test mode"
   fi
   echo "- Updating version number"
-  if grep -q '^version=' "$config_file"; then
-    sed -i "s/^version=.*$/version=\"&version;\"/" "$config_file"
-  else
-    echo "version=\"&version;\"" >> "$config_file"
-  fi
+  cfg_set "$config_file" version "&version;"
   if grep -q '^threshold=' "$config_file"; then
     echo "- Updating movingThreshold"
     sed "s/^threshold=/movingThreshold=/" -i "$config_file"
   fi
-  # the first freeingThreshold line is the one age_mover reads, so only that one is checked and replaced
-  if [ "$(grep -m1 '^freeingThreshold=' "$config_file" | tr -d '\r')" = 'freeingThreshold=""' ]; then
-      echo "- Updating freeingThreshold"
-      thresh=$(grep -m1 '^movingThreshold=' "$config_file" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
-      sed "0,/^freeingThreshold=/s/^freeingThreshold=.*$/freeingThreshold=\"$thresh\"/" -i "$config_file"
-  fi
-  if ! grep -q '^freeingThreshold=' "$config_file"; then
+  thresh=$(cfg_read "$config_file" movingThreshold)
+  if [ -z "$(cfg_read "$config_file" freeingThreshold)" ] &amp;&amp; [ -n "$thresh" ]; then
     echo "- Updating freeingThreshold"
-    grep -m1 '^movingThreshold=' "$config_file" | sed 's/^movingThreshold/freeingThreshold/' >> "$config_file"
+    cfg_set "$config_file" freeingThreshold "$thresh"
   fi
   if grep -qE '^(validateFilenames|invalidFileChars)=' "$config_file"; then
     echo "- Removing the old filename check's settings"
@@ -862,7 +849,7 @@ if version_ge "$UNRAID_VERSION" "7.2.1"; then
     # Only perform migration if mover.tuning.cron does NOT exist
     # AND old dynamix/mover.cron exists
     # AND the cfg has no moverTuneCron yet: the migration and every Apply of the settings page write it
-    if [[ ! -f "$TUNING_CRON_FILE" &amp;&amp; -f "$DYNAMIX_CRON_FILE" ]] &amp;&amp; ! grep -q '^moverTuneCron=' "$config_file"; then
+    if [[ ! -f "$TUNING_CRON_FILE" &amp;&amp; -f "$DYNAMIX_CRON_FILE" ]] &amp;&amp; ! cfg_has "$config_file" moverTuneCron; then
         # Read value from var.ini (missing while plugins install at boot, before emhttp starts)
         SHARE_MOV_SCHED=$(grep '^shareMoverSchedule=' /var/local/emhttp/var.ini 2>/dev/null | cut -d'"' -f2)
 
@@ -872,7 +859,7 @@ if version_ge "$UNRAID_VERSION" "7.2.1"; then
             echo "Detected old Unraid mover schedule — migrating into Mover Tuning."
             echo "Found shareMoverSchedule: [$SHARE_MOV_SCHED]"
             echo "Setting moverTuneCron to: [$SHARE_MOV_SCHED]"
-            echo "moverTuneCron=\"$SHARE_MOV_SCHED\"" >> "$config_file"
+            cfg_set "$config_file" moverTuneCron "$SHARE_MOV_SCHED"
 
             # updateCron.php retires mover.cron at the first sync or apply that finds this marker and the schedule written, cleared or disabled
             if touch /boot/config/plugins/&name;/retire.unraid.schedule; then

@@ -15,6 +15,7 @@ $config_default_file = '/usr/local/emhttp/plugins/' . $plugin . '/default.cfg';
 $cfg = parse_plugin_cfg($plugin);
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/logFiles.php';
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/cronSchedule.php';
+require_once '/usr/local/emhttp/plugins/ca.mover.tuning/perShareMover.php';
 $moverLogFiles = array_keys(moverLogFiles($cfg));
 $advancedSettings =  ($cfg['advancedSettings'] != "yes") ? "no" : "yes";
 $advancedFilters =  ($cfg['advancedFilters'] != "yes") ? "no" : "yes";
@@ -70,13 +71,7 @@ if (is_array($shareCfgs) === true) {
     if (is_file($shareCfg) === false || is_readable($shareCfg) === false || strpos((string)file_get_contents($shareCfg), 'shareUseCache="yes"') === false) {
       continue;
     }
-    $overrideFile = '/boot/config/plugins/' . $plugin . '/shareOverrideConfig/' . basename($shareCfg);
-    $overrideText = is_file($overrideFile) === true && is_readable($overrideFile) === true ? (string)file_get_contents($overrideFile) : '';
-    $ownSync = '';
-    // what cfg()'s read loop sees: the first newline-ended synchronizeCache line, one outer quote stripped each side
-    if (strpos($overrideText, 'moverOverride="yes"') !== false && preg_match('/^synchronizeCache="?(.*?)"?\n/m', $overrideText, $m) === 1) {
-      $ownSync = $m[1];
-    }
+    $ownSync = mt_override_sync('/boot/config/plugins/' . $plugin . '/shareOverrideConfig/' . basename($shareCfg));
     if ($ownSync === 'yes') {
       $syncOwnYes = true;
     } elseif ($ownSync === '') {

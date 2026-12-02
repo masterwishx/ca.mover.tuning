@@ -531,11 +531,6 @@ whole() {
     printf -v "$1" '%s' "$((10#$2))"
 }
 
-# overrideActive FILE: whether the share override FILE is turned on
-overrideActive() {
-    [ "$(cfg_read "$1" moverOverride)" = yes ]
-}
-
 #Moved variable assignment into a function
 getMoverSettings() {
     #Use the config file instead of input variables (ease execution from command line)
