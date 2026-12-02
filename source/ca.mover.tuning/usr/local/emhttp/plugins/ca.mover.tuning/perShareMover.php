@@ -33,7 +33,8 @@ function mt_override_sync($overrideFile)
 {
     $space = " \t\n\r\x0B\x0C";
     $raw = [];
-    foreach (@file($overrideFile, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+    $file = @file($overrideFile, FILE_IGNORE_NEW_LINES);
+    foreach ($file === false ? [] : $file as $line) {
         $pair = explode('=', $line, 2);
         $raw[trim(preg_replace('/^\xEF\xBB\xBF/', '', $pair[0]), $space)] = $pair[1] ?? '';
     }
