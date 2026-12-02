@@ -3933,8 +3933,10 @@ watchdog_set() {
         after=$(watchdog_get "$1" after) early=$(watchdog_get "$1" early) earlyby=$(watchdog_get "$1" earlyby)
         from=$(watchdog_get "$1" earlyfrom)
     fi
-    printf 'next="%s"\ncooldown="%s"\nbackoff="%s"\nlevel="%s"\nafter="%s"\nearly="%s"\nearlyby="%s"\nearlyfrom="%s"\n' \
-        "$2" "$3" "$4" "$5" "$after" "$early" "$earlyby" "$from" >"$1"
+    # written aside, then renamed over the state, so the page never reads it half-written; the dot keeps it out of the page's glob
+    local tmp="${1%/*}/.${1##*/}.$$"
+    if printf 'next="%s"\ncooldown="%s"\nbackoff="%s"\nlevel="%s"\nafter="%s"\nearly="%s"\nearlyby="%s"\nearlyfrom="%s"\n' \
+        "$2" "$3" "$4" "$5" "$after" "$early" "$earlyby" "$from" >"$tmp"; then mv -f "$tmp" "$1"; else rm -f "$tmp"; fi
 }
 
 # Prints the bytes used at which a pool that a run left at $1 of $2 bytes tries again early: once new files fill half

@@ -6,6 +6,9 @@ if ! awk '$5 ~ "^/(usr|var)/local(/|$)" || $5 ~ "^/(usr|var)$" { exit 1 }' /proc
     exit 2
 fi
 
+# T outlives a run: a temporary state an earlier run left must not fail this one
+rm -f "$T"/.wd*
+leftovers() { local f; for f in "$1"/.wd*; do [ -e "$f" ] && echo "$f"; done; }
 # a 2 TB pool; bytes <per mille>
 WD_SIZE=2000000000000
 bytes() { echo $(($1 * WD_SIZE / 1000)); }
@@ -35,7 +38,11 @@ check "no bytes used read: the state is written without an error" "" "$(watchdog
 check "and keeps what the last run left" "2 97 30000000000" "$(watchdog_get "$f" next) $(watchdog_get "$f" after) $(watchdog_get "$f" earlyby)"
 check "a pool size of 0: the state is written without an error" "" "$(watchdog_set "$f" 3 3600 yes 90 97 5 0 2>&1)"
 check "and keeps what the last run left" "3 97 30000000000" "$(watchdog_get "$f" next) $(watchdog_get "$f" after) $(watchdog_get "$f" earlyby)"
+ino=$(stat -c %i "$f")
 watchdog_set "$f" 4 3600 yes 90 100 $WD_SIZE $WD_SIZE
+check "a rewrite renames a new file over the state, so a reader sees the old or the new state whole" yes \
+    "$([ "$(stat -c %i "$f")" != "$ino" ] && echo yes || echo no)"
+check "no temporary file is left beside it" "" "$(leftovers "$T")"
 check "a run that leaves the pool full sets no early level" "100||" \
     "$(watchdog_get "$f" after)|$(watchdog_get "$f" early)|$(watchdog_get "$f" earlyby)"
 
@@ -196,5 +203,6 @@ check_watchdog
 check "one run started" 1 "$(runs)"
 check "the state now has the early level" "97 30000000000" "$(state_of cache after) $(state_of cache earlyby)"
 
+check "no temporary file is left beside the states" "" "$(leftovers "${WATCHDOGSTAMP%/*}")"
 rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini
 finish
