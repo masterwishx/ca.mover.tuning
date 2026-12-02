@@ -17,7 +17,8 @@ Allow force mover schedule to run during a parity checkrebuild=Erlaubt das erzwu
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Alle Plugin‑Einstellungen werden auf ihre Standardwerte zurückgesetzt, einschließlich des Mover‑Tuning‑Zeitplans, des Zeitplans für das erzwungene Verschieben und des Cache-Watchdogs, und die überschriebenen Einstellungen aller Freigaben werden gelöscht.
 Array → Cache=Speicherverbund → Cache
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Insgesamt wurden %s Dateien und %s Ordner mit einer Größe von %s erfolgreich durch das Mover Tuning Plugin verschoben/synchronisiert. Verstrichene Zeit %s
-Backing off %s still %s after last run Next try %s, or at %s=Wartet: %s nach dem letzten Lauf noch %s. Nächster Versuch %s, oder bei %s.
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=Wartet: %s nach dem letzten Lauf noch %s. Nächster Versuch %s, oder ab %s, sobald er %s mehr belegt.
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=Wartet: %s nach dem letzten Lauf noch %s. Nächster Versuch %s, oder früher, sobald er %s mehr belegt.
 Backing off %s still %s after last run Next try %s=Wartet: %s nach dem letzten Lauf noch %s. Nächster Versuch %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Bevor du fortfährst, klicke auf eine Option oder drücke F1, um detaillierte Beschreibungen aller Einstellungen zu lesen.
 by=von
@@ -227,7 +228,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :mover_tune_watchdog_plug:
 <p>Prüft alle 5 Minuten den Primärspeicher (<em>Cache</em>) jeder cache:<strong>yes</strong>-Freigabe. Ab der <strong>Auslöseschwelle des Watchdogs</strong> startet er einen normalen Mover-Tuning-Lauf, höchstens einmal pro Stunde und Pool, mit einer Benachrichtigung. Er läuft auch während einer Paritätsprüfung oder Wiederherstellung.</p>
 <p>Er ist ein Sicherheitsnetz, daher den Zeitplan eingeschaltet lassen.</p>
-<p>Kann ein Lauf den Pool nicht unter die Auslöseschwelle bringen, wartet der Watchdog vor dem nächsten Lauf länger: 2 h, dann 4 h, 8 h … bis 24 h. Das setzt sich zurück, sobald der Pool unter die Auslöseschwelle fällt.</p>
+<p>Kann ein Lauf den Pool nicht unter die Auslöseschwelle bringen, wartet der Watchdog vor dem nächsten Lauf länger: 2 h, dann 4 h, 8 h … bis 24 h. Früher versucht er es, höchstens einmal pro Stunde, wenn neue Dateien die Hälfte des freien Platzes füllen, den der letzte Lauf gelassen hat (höchstens 5 % des Pools). Das setzt sich zurück, sobald der Pool unter die Auslöseschwelle fällt.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:

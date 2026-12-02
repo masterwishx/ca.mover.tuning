@@ -19,7 +19,8 @@ Allow force mover schedule to run during a parity checkrebuild=Allow force mover
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted.
 Array → Cache=
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=A total of %s files and %s folders representing %s were successfully moved/synced by Mover Tuning plugin. Elapsed time: %s
-Backing off %s still %s after last run Next try %s, or at %s=Backing off: %s still %s after last run. Next try %s, or at %s.
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=Backing off: %s still %s after last run. Next try %s, or from %s once it holds %s more.
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=Backing off: %s still %s after last run. Next try %s, or sooner once it holds %s more.
 Backing off %s still %s after last run Next try %s=Backing off: %s still %s after last run. Next try %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Before proceeding, click on an option or press F1 to read detailed descriptions of all settings.
 by=
@@ -229,7 +230,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :mover_tune_watchdog_plug:
 <p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool, with one notification. It also runs during a parity check or disk rebuild.</p>
 <p>It is a safety net, so keep the schedule on.</p>
-<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. It resets once the pool drops below the trigger level.</p>
+<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. It tries sooner, at most once an hour, when new files fill half the free space the last run left (at most 5% of the pool). It resets once the pool drops below the trigger level.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:

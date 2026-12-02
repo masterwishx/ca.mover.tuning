@@ -17,7 +17,8 @@ Allow force mover schedule to run during a parity checkrebuild=Autoriser l’ex�
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Tous les paramètres du plugin reviennent à leurs valeurs par défaut, y compris la planification Mover Tuning, l’horaire du déplacement forcé et la surveillance du cache, et les paramètres remplacés de chaque part sont supprimés.
 Array → Cache=Array → Cache
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Un total de %s fichiers et %s dossiers représentant %s ont été déplacés/synchronisés avec succès par le plugin Mover Tuning. Temps écoulé : %s
-Backing off %s still %s after last run Next try %s, or at %s=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou à %s.
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou à partir de %s dès qu’il contient %s de plus.
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou plus tôt dès qu’il contient %s de plus.
 Backing off %s still %s after last run Next try %s=En attente : %s encore à %s après la dernière exécution. Prochain essai %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Avant de continuer, cliquez sur une option ou appuyez sur F1 pour lire les descriptions détaillées de tous les paramètres.
 by=par
@@ -227,7 +228,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :mover_tune_watchdog_plug:
 <p>Vérifie toutes les 5 minutes le pool primaire (<em>cache</em>) de chaque partage cache:<strong>yes</strong>. Au <strong>seuil de déclenchement de la surveillance</strong>, elle lance une exécution normale de Mover Tuning, au plus une fois par heure et par pool, avec une notification. Elle s’exécute aussi pendant une vérification de parité ou une reconstruction de disque.</p>
 <p>C’est un filet de sécurité, gardez donc la planification activée.</p>
-<p>Si une exécution ne peut pas ramener le pool sous le seuil de déclenchement, la surveillance attend plus longtemps avant la suivante : 2 h, puis 4 h, 8 h … jusqu’à 24 h. Cela se réinitialise dès que le pool repasse sous le seuil de déclenchement.</p>
+<p>Si une exécution ne peut pas ramener le pool sous le seuil de déclenchement, la surveillance attend plus longtemps avant la suivante : 2 h, puis 4 h, 8 h … jusqu’à 24 h. Elle réessaie plus tôt, au plus une fois par heure, quand de nouveaux fichiers remplissent la moitié de l’espace libre laissé par la dernière exécution (au plus 5 % du pool). Cela se réinitialise dès que le pool repasse sous le seuil de déclenchement.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:

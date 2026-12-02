@@ -36,13 +36,20 @@ if ($cfg['watchdog'] === "yes" && $watchdogStates !== false) {
     if ($state === false || ($state['backoff'] ?? "") !== "yes") {
       continue;
     }
-    $after = (int)($state['after'] ?? 0);
-    $early = min($after + 5, 99);
+    $after = htmlspecialchars($state['after'] ?? "") . "%";
+    $earlyBy = $state['earlyby'] ?? "";
+    $earlyFrom = (int)($state['earlyfrom'] ?? 0);
     $pool = htmlspecialchars(substr($stateFile, strlen("/var/run/mover.watchdog.")));
-    $next = my_time((int)($state['next'] ?? 0));
-    $watchdogBackoff[] = $after < $early
-      ? sprintf(_('Backing off: %s still %s after last run. Next try %s, or at %s.'), $pool, "$after%", $next, "$early%")
-      : sprintf(_('Backing off: %s still %s after last run. Next try %s.'), $pool, "$after%", $next);
+    $nextAt = (int)($state['next'] ?? 0);
+    $next = my_time($nextAt);
+    if (ctype_digit($earlyBy) === false || $earlyFrom >= $nextAt) {
+      $watchdogBackoff[] = sprintf(_('Backing off: %s still %s after last run. Next try %s.'), $pool, $after, $next);
+      continue;
+    }
+    $earlyBy = my_scale((float)$earlyBy, $unit) . " $unit";
+    $watchdogBackoff[] = $earlyFrom > time()
+      ? sprintf(_('Backing off: %s still %s after last run. Next try %s, or from %s once it holds %s more.'), $pool, $after, $next, my_time($earlyFrom), $earlyBy)
+      : sprintf(_('Backing off: %s still %s after last run. Next try %s, or sooner once it holds %s more.'), $pool, $after, $next, $earlyBy);
   }
 }
 $om = $movingSaved + 5;

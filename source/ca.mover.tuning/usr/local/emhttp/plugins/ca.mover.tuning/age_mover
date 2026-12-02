@@ -343,6 +343,16 @@ human_to_bytes() {
     numfmt --from=iec "$input"
 }
 
+# Prints bytes in Unraid's units: webGui my_scale's defaults (1000-based, 0 to 2 decimals, 995 rolls over to 1 of the next);
+# the 1e-9 rounds up a half stored just under .5, as PHP's number_format does
+bytes_to_si() {
+    awk -v b="$1" 'BEGIN { split("B KB MB GB TB PB EB", u, " "); i = 1
+        while (b >= 1000 && i < 7) { b /= 1000; i++ }
+        d = b >= 100 ? 0 : b >= 10 ? 1 : int(b * 100 + 0.5) % 100 == 0 ? 0 : 2
+        if (b >= 995 && i < 7) { b = 1; i++ }
+        printf "%." d "f %s\n", int(b * 10 ^ d + 0.5 + 1e-9) / 10 ^ d, u[i] }'
+}
+
 # Exact bytes. `du -h` carries two significant digits and rounds up.
 du_total_bytes() {
     local out
@@ -3906,25 +3916,47 @@ descends_from() {
     return 1
 }
 
-# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page: next = earliest start (epoch),
-# cooldown = seconds, backoff = yes while runs leave the pool at or above its level, after = the % the last run left.
+# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page; the keys are those watchdog_set
+# writes. A pool backs off while runs leave it at or above its level.
 watchdog_get() {
     grep "^$2=" "$1" 2>/dev/null | cut -d '"' -f 2
 }
 
+# $1 file, $2 next (epoch), $3 cooldown (s), $4 backoff, $5 level; when backing off, $6 the %, $7 bytes used and $8 the pool
+# size the run left set after, early (bytes used), earlyby (bytes to go) and earlyfrom (epoch); without readable bytes these are kept
 watchdog_set() {
-    printf 'next="%s"\ncooldown="%s"\nbackoff="%s"\nafter="%s"\nlevel="%s"\n' "$2" "$3" "$4" "$5" "$6" >"$1"
+    local after="" early="" earlyby="" from=""
+    if [ "$4" = yes ] && [[ "$7" =~ ^[0-9]+$ ]] && [[ "$8" =~ ^[1-9][0-9]*$ ]]; then
+        after=$6 from=$(($(date +%s) + 3600))
+        early=$(watchdog_early_bytes "$7" "$8") && earlyby=$((early - $7))
+    elif [ "$4" = yes ]; then
+        after=$(watchdog_get "$1" after) early=$(watchdog_get "$1" early) earlyby=$(watchdog_get "$1" earlyby)
+        from=$(watchdog_get "$1" earlyfrom)
+    fi
+    printf 'next="%s"\ncooldown="%s"\nbackoff="%s"\nlevel="%s"\nafter="%s"\nearly="%s"\nearlyby="%s"\nearlyfrom="%s"\n' \
+        "$2" "$3" "$4" "$5" "$after" "$early" "$earlyby" "$from" >"$1"
 }
 
-watchdog_early_level() {
-    local level=$(($1 + 5 < 99 ? $1 + 5 : 99))
-    [ "$1" -lt "$level" ] && echo "$level"
+# Prints the bytes used at which a pool that a run left at $1 of $2 bytes tries again early: once new files fill half
+# the free space, at most 5% of the pool. Prints nothing when the pool is full.
+watchdog_early_bytes() {
+    local step=$((($2 - $1) / 2))
+    [ "$step" -gt $(($2 / 20)) ] && step=$(($2 / 20))
+    [ "$step" -gt 0 ] && echo $(($1 + step))
+}
+
+# Succeeds when, at $2 bytes used and time $3, state file $1's early level is reached and its earlyfrom has come
+watchdog_early_due() {
+    local early from
+    early=$(watchdog_get "$1" early) from=$(watchdog_get "$1" earlyfrom)
+    [[ "$early" =~ ^[0-9]+$ ]] && [[ "$from" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[0-9]+$ ]] &&
+        [ "$2" -ge "$early" ] && [ "$3" -ge "$from" ]
 }
 
 # Cache watchdog, run by cron every 5 minutes (updateCron.php): starts a run between scheduled runs when the
 # primary pool of a cache:yes share reaches watchdogThreshold. Must stay silent and cheap when there is nothing to do.
 watchdog() {
-    local threshold global moving override share pool level state now next after early cooldown first=""
+    local threshold global moving override share pool level state now next early cooldown first=""
     local -A pools=() used=() due=() backoff=()
     [ "$(grep '^watchdog=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
@@ -3968,11 +4000,11 @@ watchdog() {
         used[$pool]=$POOLPCTUSED
         backoff[$pool]=$(watchdog_get "$state" backoff)
         next=$(watchdog_get "$state" next)
-        after=$(watchdog_get "$state" after)
+        # a state written before early levels in bytes has no earlyfrom: try now, so the run measures the pool
+        [ "${backoff[$pool]}" = yes ] && [ -z "$(watchdog_get "$state" earlyfrom)" ] && next=""
         # the cooldown keeps a pool that stays full from starting a run every check; one that is backing off tries
-        # sooner once it grows 5 points past what its last run left, or reaches 99% first, as the new files may be movable
-        if [ "${backoff[$pool]}" = yes ] && [[ "$after" =~ ^[0-9]+$ ]] && early=$(watchdog_early_level "$after") &&
-            [ "$POOLPCTUSED" -ge "$early" ]; then
+        # sooner, at most once an hour, once new files reach its early level, as they may be movable
+        if [ "${backoff[$pool]}" = yes ] && watchdog_early_due "$state" "$POOLBYTEUSED" "$now"; then
             due[$pool]=1
         elif ! [[ "$next" =~ ^[0-9]+$ ]] || [ "$now" -ge "$next" ]; then
             due[$pool]=1
@@ -4018,7 +4050,7 @@ watchdog() {
         cooldown=3600
         [ "${backoff[$pool]}" = yes ] && cooldown=$(watchdog_get "$state" cooldown)
         [[ "$cooldown" =~ ^[0-9]+$ ]] || cooldown=3600
-        watchdog_set "$state" $((now + cooldown)) "$cooldown" "${backoff[$pool]:-no}" "$(watchdog_get "$state" after)" "${pools[$pool]}"
+        watchdog_set "$state" $((now + cooldown)) "$cooldown" "${backoff[$pool]:-no}" "${pools[$pool]}"
         [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is at ${used[$pool]}%, at or above the trigger level of ${pools[$pool]}%. Starting Mover Tuning."
     done
     # a pool that is backing off retries without a notice; the settings page shows its state
@@ -4027,12 +4059,19 @@ watchdog() {
         unraid_notify "$(translate_text "Cache watchdog: %s is at %s, at or above the trigger level of %s. Starting Mover Tuning." "$first" "${used[$first]}%" "${pools[$first]}%")" "warning"
     fi
     wait "$run"
+    # the run covered every pool: one still backing off takes its early level from what the run left, an hour from now
+    # at the earliest, and keeps its next try; one now under its level stops backing off
     for pool in "${!pools[@]}"; do
         state="$WATCHDOGSTAMP.$pool"
         [ "$(watchdog_get "$state" backoff)" = yes ] || continue
         pool_usage "$pool"
         [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || continue
-        watchdog_set "$state" "$(watchdog_get "$state" next)" "$(watchdog_get "$state" cooldown)" yes "$POOLPCTUSED" "$(watchdog_get "$state" level)"
+        if [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
+            rm -f "$state"
+            continue
+        fi
+        watchdog_set "$state" "$(watchdog_get "$state" next)" "$(watchdog_get "$state" cooldown)" yes "${pools[$pool]}" \
+            "$POOLPCTUSED" "$POOLBYTEUSED" "$POOLSIZE"
     done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
     [ "$(grep '^testmode=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = yes ] && exit 0
@@ -4041,15 +4080,15 @@ watchdog() {
         state="$WATCHDOGSTAMP.$pool"
         pool_usage "$pool"
         if ! [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
-            watchdog_set "$state" $((now + 3600)) 3600 no "" "${pools[$pool]}"
+            watchdog_set "$state" $((now + 3600)) 3600 no "${pools[$pool]}"
             continue
         fi
         cooldown=$(watchdog_get "$state" cooldown)
         [[ "$cooldown" =~ ^[0-9]+$ ]] || cooldown=3600
         cooldown=$((cooldown * 2 > 86400 ? 86400 : cooldown * 2))
-        watchdog_set "$state" $(($(date +%s) + cooldown)) "$cooldown" yes "$POOLPCTUSED" "${pools[$pool]}"
-        early=$(watchdog_early_level "$POOLPCTUSED")
-        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h${early:+, or sooner if it reaches $early%}."
+        watchdog_set "$state" $(($(date +%s) + cooldown)) "$cooldown" yes "${pools[$pool]}" "$POOLPCTUSED" "$POOLBYTEUSED" "$POOLSIZE"
+        early=$(watchdog_get "$state" earlyby)
+        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h${early:+, or sooner once it holds $(bytes_to_si "$early") more}."
     done
     exit 0
 }
