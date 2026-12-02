@@ -30,16 +30,23 @@ move_size 000000005 5 'Move Size supplied: 5 MiB'
 move_size 12345678 0 'Move Size "12345678" MiB is too large: no move size limit'
 move_size 1024 1024 'Move Size supplied: 1024 MiB'
 
-# a share's Move Size left on Use global is the global one
-begin "a share's Move Size on Use global" sizef yes sizeinM 5
-mkdir -p "$T/shareOverrideConfig"
-printf '%s\n' 'sizef="yes"' 'sizeinM=""' >"$T/shareOverrideConfig/sh.cfg"
-unset SIZE
-: >"$MOVER_LOG"
-getMoverSettings "$T/shareOverrideConfig/sh.cfg" yes >/dev/null 2>"$T/setting.err"
-counter SIZE 5
-check "Move Size log lines" 'Move Size supplied: 5 MiB' "$(log | grep -F 'Move Size')"
-check "nothing on stderr" "" "$(cat "$T/setting.err")"
+# share_size <sizeinM> <SIZE> <Move Size log lines>: a global Move Size of 5, then a share's own Move Size on, with
+# sizeinM as given ("" is Use global)
+share_size() {
+    STARTED=$((STARTED + 1))
+    begin "a share's Move Size \"$1\", global 5" sizef yes sizeinM 5
+    mkdir -p "$T/shareOverrideConfig"
+    printf '%s\n' 'sizef="yes"' "sizeinM=\"$1\"" >"$T/shareOverrideConfig/sh.cfg"
+    unset SIZE
+    : >"$MOVER_LOG"
+    getMoverSettings "$T/shareOverrideConfig/sh.cfg" yes >/dev/null 2>"$T/setting.err"
+    counter SIZE "$2"
+    check "Move Size log lines" "$3" "$(log | grep -F 'Move Size')"
+    check "nothing on stderr" "" "$(cat "$T/setting.err")"
+    ENDED=$((ENDED + 1))
+}
+share_size "" 5 'Move Size supplied: 5 MiB'
+share_size abc 0 'Move Size "abc" is not a whole number of MiB: no move size limit'
 
 # sync_size <sizeinMSync> <SYNC_SIZE> <Sync Size log lines>: Synchronize and Sync Size on, with sizeinMSync as given
 sync_size() {
