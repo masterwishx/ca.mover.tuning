@@ -1,7 +1,7 @@
 name: Language files
 
-# Reads languages/*.txt the way Unraid does: a file or key Unraid cannot use fails the check,
-# text that has drifted from en_US.txt or the pages is reported as a warning.
+# Reads languages/*.txt the way Unraid does: a file or key Unraid cannot use, or a page's help section that differs from
+# en_US.txt's, fails the check; other text that has drifted from en_US.txt or the pages is reported as a warning.
 on:
   pull_request:
     paths:

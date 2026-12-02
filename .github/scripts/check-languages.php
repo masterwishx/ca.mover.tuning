@@ -1,5 +1,6 @@
 <?php
-// Checks languages/*.txt the way Unraid reads them: format errors fail the run, drift is reported as warnings.
+// Checks languages/*.txt the way Unraid reads them: format errors and a page's help section that differs from
+// en_US.txt's fail the run; other drift is reported as warnings.
 // Usage: php check-languages.php <plugin directory>
 
 // Words every Unraid language pack translates already; en_US.txt leaves them out on purpose.
@@ -221,6 +222,27 @@ function check_translation(string $path, array $master, array $masterSections): 
     }
 }
 
+// The :tag_help: and :tag_plug: sections of a file in order, a page's repeated tags included: [tag, text, line of the tag]
+function section_texts(string $raw): array
+{
+    preg_match_all('/^:([^\s:]+_(?:help|plug)):\r?\n(.*?)^:end\r?$/ms', $raw, $m, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+    return array_map(fn($s) => [$s[1][0], trim($s[2][0]), substr_count($raw, "\n", 0, $s[0][1]) + 1], $m);
+}
+
+// Unraid shows a page's own section to English users, and to other locales unless their language file (made from
+// en_US.txt) has it: a page section that differs from en_US.txt's gives English users different help
+function check_page_sections(string $pluginDir, string $masterPath): void
+{
+    $master = array_column(section_texts(file_get_contents($masterPath)), 1, 0);
+    foreach (glob("$pluginDir/*.page") as $page) {
+        foreach (section_texts(file_get_contents($page)) as [$tag, $text, $line]) {
+            if (($master[$tag] ?? null) !== $text) {
+                report('error', $page, $line, "Section :$tag: differs from en_US.txt's (or en_US.txt has none): change both.");
+            }
+        }
+    }
+}
+
 $pluginDir = rtrim($argv[1] ?? '', '/');
 $langDir = "$pluginDir/languages";
 if ($pluginDir === '' || is_dir($langDir) === false) {
@@ -234,6 +256,7 @@ if (is_file($masterPath) === false) {
 }
 [$master, $masterSections] = read_language_file($masterPath);
 check_used_texts(page_texts($pluginDir) + mover_texts($pluginDir), $master);
+check_page_sections($pluginDir, $masterPath);
 foreach (glob("$langDir/*.txt") as $path) {
     if ($path !== $masterPath) {
         check_translation($path, $master, $masterSections);
