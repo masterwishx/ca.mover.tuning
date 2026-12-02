@@ -13,6 +13,9 @@ printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 LOGLEVEL=1
 # an arithmetic error makes bash drop the rest of the top-level command, here a whole case: each case counts its start and end
 STARTED=0 ENDED=0
+# quiet: nothing on getMoverSettings' stderr; with no $T/setting.err (nothing kept it) it fails too
+quiet() { check "nothing on stderr" "" "$(cat "$T/setting.err" 2>&1)"; rm -f "$T/setting.err"; }
+rm -f "$T/setting.err"
 
 # move_size <sizeinM> <SIZE> <Move Size log lines>: Move Size on, with sizeinM as given
 move_size() {
@@ -20,7 +23,7 @@ move_size() {
     begin "Move Size \"$1\"" sizef yes sizeinM "$1"
     counter SIZE "$2"
     check "Move Size log lines" "$3" "$(log | grep -F 'Move Size')"
-    check "nothing on stderr" "" "$(cat "$T/setting.err")"
+    quiet
     ENDED=$((ENDED + 1))
 }
 move_size "" 0 'Move Size "" is not a whole number of MiB: no move size limit'
@@ -42,7 +45,7 @@ share_size() {
     getMoverSettings "$T/shareOverrideConfig/sh.cfg" yes >/dev/null 2>"$T/setting.err"
     counter SIZE "$2"
     check "Move Size log lines" "$3" "$(log | grep -F 'Move Size')"
-    check "nothing on stderr" "" "$(cat "$T/setting.err")"
+    quiet
     ENDED=$((ENDED + 1))
 }
 share_size "" 5 'Move Size supplied: 5 MiB'
@@ -54,7 +57,7 @@ sync_size() {
     begin "Sync Size \"$1\"" synchronizeCache yes sizefSync yes sizeinMSync "$1"
     counter SYNC_SIZE "$2"
     check "Sync Size log lines" "$3" "$(log | grep -F 'Sync Size')"
-    check "nothing on stderr" "" "$(cat "$T/setting.err")"
+    quiet
     ENDED=$((ENDED + 1))
 }
 sync_size "" 0 'Sync Size "" is not a whole number of MiB: no sync size limit'
