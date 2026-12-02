@@ -98,6 +98,8 @@ VANISHEDFOLDERS=0
 INUSEFILES=0
 LINKEDFILES=0
 SYNCFAILED=0
+# "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once: the end of the run resets only these
+RUN_ONCE_READ=""
 COUNT_SECONDARY_FILES=0
 overrideFlag=0
 UNRAID_MOVER_LOGLEVEL=0
@@ -819,7 +821,7 @@ getMoverSettings() {
     else
         REBALANCESHARES=$(cfg rebalanceShares)
         [ "$REBALANCESHARES" != "no" ] && mvlogger "Rebalance shares: $REBALANCESHARES"
-        [ "$REBALANCESHARES" = "run-once" ] && REBALANCESHARES="yes"
+        [ "$REBALANCESHARES" = "run-once" ] && REBALANCESHARES="yes" && RUN_ONCE_READ+="$config_file|rebalanceShares"$'\n'
     fi
 
     if [ -z "$(cfg sizef)" ]; then
@@ -891,7 +893,7 @@ getMoverSettings() {
         if [ "$RESYNCHRONIZECACHE" != "no" ]; then
             mvlogger "Resynchronize Primary to Secondary: $RESYNCHRONIZECACHE"
         fi
-        [ "$RESYNCHRONIZECACHE" = "run-once" ] && RESYNCHRONIZECACHE="yes"
+        [ "$RESYNCHRONIZECACHE" = "run-once" ] && RESYNCHRONIZECACHE="yes" && RUN_ONCE_READ+="$config_file|resynchronizeCache"$'\n'
     fi
 
     if [ -z "$(cfg sizefSync)" ]; then
@@ -1040,15 +1042,21 @@ getMoverSettings() {
     fi
 }
 
+# resetRunOnceMoverSettings: each RUN_ONCE_READ setting still on Run once back to No, so one set during the run waits for
+# the next; the log says what each now reads, or that it could not be written (and why) and so runs again next time
 resetRunOnceMoverSettings() {
-    local config_file="$1"
-
-    if grep -q "run-once" "$config_file"; then
-        mvlogger "Reset 'Run-once' settings to 'no' in $config_file"
-        sed 's|"run-once"|"no"|g' -i "$config_file"
-        #else
-        #mvlogger "No run-once settings to reset in $config_file"
-    fi
+    local entry config_file key err now
+    while IFS= read -r entry; do
+        config_file=${entry%|*} key=${entry##*|}
+        [ "$(cfg_read "$config_file" "$key")" = run-once ] || continue
+        err=$(cfg_set "$config_file" "$key" no 2>&1)
+        now=$(cfg_read "$config_file" "$key")
+        if [ "$now" = run-once ]; then
+            mvlogger "Could not reset $key from 'run-once' to 'no' in $config_file${err:+ (${err##*: })}, so it runs again next time"
+        else
+            mvlogger "Reset $key from 'run-once' to '$now' in $config_file"
+        fi
+    done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
 }
 
 unraid_empty_disks() {
@@ -3660,12 +3668,7 @@ start() {
 
     #Reset run-once settings; a test mode run synced and rebalanced nothing, so it keeps them
     if [ ! -e $SOFTSTOPFILE ] && [ "$TESTMODE" != "yes" ]; then
-        for config_file in "$MOVERTUNINGCFGFILE" "${MOVERTUNING_OVERRIDE_CFGFOLDER}"/*.cfg; do
-            # If config file exist
-            if [ -f "$config_file" ]; then
-                resetRunOnceMoverSettings "$config_file"
-            fi
-        done
+        resetRunOnceMoverSettings
     fi
 
     mvDebuglogger "Reset run-once settings completed" "run-once settings END"
