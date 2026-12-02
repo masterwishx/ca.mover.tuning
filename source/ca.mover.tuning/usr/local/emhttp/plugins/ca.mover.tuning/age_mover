@@ -4027,6 +4027,13 @@ watchdog() {
         unraid_notify "$(translate_text "Cache watchdog: %s is at %s, at or above the trigger level of %s. Starting Mover Tuning." "$first" "${used[$first]}%" "${pools[$first]}%")" "warning"
     fi
     wait "$run"
+    for pool in "${!pools[@]}"; do
+        state="$WATCHDOGSTAMP.$pool"
+        [ "$(watchdog_get "$state" backoff)" = yes ] || continue
+        pool_usage "$pool"
+        [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || continue
+        watchdog_set "$state" "$(watchdog_get "$state" next)" "$(watchdog_get "$state" cooldown)" yes "$POOLPCTUSED" "$(watchdog_get "$state" level)"
+    done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
     [ "$(grep '^testmode=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = yes ] && exit 0
     # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day
