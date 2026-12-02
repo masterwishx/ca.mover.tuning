@@ -183,6 +183,22 @@ counter MOVEDFILES 1
 counter MOVEDSIZE 2
 check "lastCacheSync saved" 'lastCacheSync="1767323045"' "$(grep '^lastCacheSync=' "$T/cfg")"
 
+begin 'sync with a spaced lastCacheSync = "1" replaces it with the new date, on one line' synchronizeCache yes
+printf '\n%s\n' 'lastCacheSync = "1"' >>"$T/cfg"
+mk cache sh/y/f.txt
+row 'sync from primary' f sh/y/f.txt | list
+run_moves
+check "the lastCacheSync lines" 'lastCacheSync="1767323045"' "$(grep 'lastCacheSync' "$T/cfg")"
+
+begin 'sync on a share whose override reads moverOverride = "yes" sets its sync date' synchronizeCache yes
+mkdir -p "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+printf '%s\n' 'moverOverride = "yes"' 'synchronizeCache="yes"' >"$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+mk cache sh/y/f.txt
+row 'sync from primary' f sh/y/f.txt | list
+run_moves
+check "the override's lastCacheSync" 'lastCacheSync="1767323045"' "$(grep 'lastCacheSync' "$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg")"
+rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+
 begin 'sync with synchronizeCache= "yes" sets the sync date' synchronizeCache yes
 sed -i 's/^synchronizeCache=.*/synchronizeCache= "yes"/' "$T/cfg"
 mk cache sh/y/f.txt

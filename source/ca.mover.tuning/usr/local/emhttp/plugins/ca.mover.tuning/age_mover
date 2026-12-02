@@ -53,10 +53,18 @@ UNRAIDCFGFILE="/boot/config/share.cfg"
 MOVERTUNINGCFGFILE="/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg"
 MOVERTUNING_OVERRIDE_CFGFOLDER="/boot/config/plugins/ca.mover.tuning/shareOverrideConfig"
 MOVERTUNING_DEFAULT_CFGFILE="/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg"
-LOGMODE=$(grep '^logging=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-LOGLEVEL=$(case "$LOGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 1 ;; esac)
-DEBUGMODE=$(grep '^debuglogging=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-DEBUGLEVEL=$(case "$DEBUGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 0 ;; esac)
+# cfg_read and cfg_set, beside the script: the CLI starts it through a link in /usr/local/sbin
+# shellcheck source=cfg.sh source-path=SCRIPTDIR
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cfg.sh" || exit 1
+# the log and debug levels, and the log folder setting, before getMoverSettings reads the rest
+getLogSettings() {
+    LOGMODE=$(cfg_read "$MOVERTUNINGCFGFILE" logging)
+    LOGLEVEL=$(case "$LOGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 1 ;; esac)
+    DEBUGMODE=$(cfg_read "$MOVERTUNINGCFGFILE" debuglogging)
+    DEBUGLEVEL=$(case "$DEBUGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 0 ;; esac)
+    CONFIGLOGFOLDER=$(cfg_read "$MOVERTUNINGCFGFILE" loggingFolder)
+}
+getLogSettings
 TOTALPRIMARYFILES=0
 TOTALPRIMARYFOLDERS=0
 TOTALFILES=0
@@ -101,10 +109,6 @@ declare -A POOL_FSTYPE_CACHE=()
 # per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|age filter days|move size
 # minimum in bytes|move all (0/1)" lines for decideMoveActions
 SHARE_PLAN_RULES=""
-# Get parent Logs Folder from config, if blank set to default /tmp
-# First match only: duplicate keys in the cfg must never produce a multi-line path
-CONFIGLOGFOLDER=$(grep -m1 "^loggingFolder=" "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-
 # Empty or relative values fall back to /tmp
 if [[ "$CONFIGLOGFOLDER" != /* ]]; then
     LOGFOLDER="/tmp"
@@ -527,11 +531,9 @@ whole() {
     printf -v "$1" '%s' "$((10#$2))"
 }
 
-# trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
-# UTF-8 cannot stop the match
-trim() {
-    local LC_ALL=C
-    [[ ${!1} =~ ^[[:space:]]*(.*[^[:space:]])?[[:space:]]*$ ]] && printf -v "$1" '%s' "${BASH_REMATCH[1]}"
+# overrideActive FILE: whether the share override FILE is turned on
+overrideActive() {
+    [ "$(cfg_read "$1" moverOverride)" = yes ]
 }
 
 #Moved variable assignment into a function
@@ -542,34 +544,14 @@ getMoverSettings() {
     local share_mode="$2"
     # cfg KEY [FILE]: FILE defaults to config_file
     cfg() {
-        local param="$1"
-        local value key val bare
         # a key the share page cannot show for this cache mode (left from another mode) reads as unset: Use global
         if [ -z "$2" ] && [ -n "$share_mode" ]; then
-            case "$param" in
+            case "$1" in
             movingThreshold | freeingThreshold | synchronizeCache | omovercfg | omoverthresh | sizefSync | sizeinMSync) [ "$share_mode" != "yes" ] && return ;;
             fillupThreshold) [ "$share_mode" != "prefer" ] && return ;;
             esac
         fi
-        # || [ -n "$key" ]: a last line without its newline counts too
-        while IFS='=' read -r key val || [ -n "$key" ]; do
-            [ "$key" == "$param" ] && {
-                value="$val"
-                break
-            }
-        done <"${2:-$config_file}"
-        #echo "${value//\"/}" # Print value or empty string if not found, without quotes
-
-        # spaces and a CRLF line's \r around the quotes go; inside them the value stays as written, as the pages read it
-        trim value
-        # Strip only *outer* quotes, keep inner ones
-        value="${value%\"}" # remove trailing "
-        value="${value#\"}" # remove leading "
-        # a value of only spaces reads as unset, as the unquoted reads took it
-        bare=$value
-        trim bare
-        [ -n "$bare" ] || value=
-        echo "$value"
+        cfg_read "${2:-$config_file}" "$1"
     }
     # the value of a filter a share turns on; left on Use global (empty) it is the global one, as the global page shows it
     cfg_dep() {
@@ -603,11 +585,9 @@ getMoverSettings() {
         mvlogger "$3 \"$num\" is not a whole number from 0 to $4: ignored"
         return 1
     }
-    # cfg_default KEY VALUE: one KEY="VALUE" line replaces every KEY line, so a blank first value never piles up defaults
+    # cfg_default KEY VALUE: KEY="VALUE" in config_file
     cfg_default() {
-        sed -i "/^$1=/d" "$config_file"
-        [ -n "$(tail -c 1 "$config_file")" ] && echo >>"$config_file"
-        echo "$1=\"$2\"" >>"$config_file"
+        cfg_set "$config_file" "$1" "$2"
     }
 
     timezone=$(grep "timeZone=" "/boot/config/ident.cfg" | cut -d '"' -f 2)
@@ -1377,7 +1357,7 @@ createFilteredFilelist() {
 
         #Check to see if this share has a mover settings override, if yes set overrideFlag and change settings
         SHARETUNINGFILE="${MOVERTUNING_OVERRIDE_CFGFOLDER}/${SHARENAME}.cfg"
-        if grep -qs 'moverOverride="yes"' "$SHARETUNINGFILE"; then
+        if overrideActive "$SHARETUNINGFILE"; then
             # Start from the global settings so the previous share's override cannot carry over
             [ $overrideFlag = 1 ] && getMoverSettings "$MOVERTUNINGCFGFILE"
             overrideFlag=1
@@ -3427,14 +3407,8 @@ processTheMoves() {
             if [[ -f "$config_file" ]]; then
                 # an override is read only while it is active, so an inactive one keeps its mark for when it is enabled again
                 # through cfg, so a Yes written with the spacing cfg accepts moves the mark too
-                if [ "$(cfg synchronizeCache "$config_file")" = yes ] && { [ "$config_file" = "$MOVERTUNINGCFGFILE" ] || grep -qs 'moverOverride="yes"' "$config_file"; }; then
-                    if grep -q "lastCacheSync=" "$config_file"; then
-                        sed -i "s/lastCacheSync=.*$/lastCacheSync=\"$EPOCH\"/" "$config_file"
-                    else
-                        # a file without a final newline would glue the mark onto its last key
-                        [ -n "$(tail -c 1 "$config_file")" ] && echo >>"$config_file"
-                        echo "lastCacheSync=\"$EPOCH\"" >>"$config_file"
-                    fi
+                if [ "$(cfg synchronizeCache "$config_file")" = yes ] && { [ "$config_file" = "$MOVERTUNINGCFGFILE" ] || overrideActive "$config_file"; }; then
+                    cfg_set "$config_file" lastCacheSync "$EPOCH"
                     mvDebuglogger "Sync Cache: $SYNCHRONIZECACHE, Previous CacheSync: $LASTCACHESYNC, New CacheSync: $EPOCH, Config File: $config_file" "Set Last Sync Date to Config"
                 fi
             fi
@@ -3548,7 +3522,7 @@ start() {
     mvlogger "Starting Mover tuning plugin ..."
 
     #mvlogger "$(titleLine echo "Mover Tuning Plugin version $(grep -oP 'version=\K[^"]+' "$MOVERTUNINGCFGFILE")" '*')"
-    mvlogger "$(titleLine "Mover Tuning Plugin version $(grep "^version=" "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" '*')"
+    mvlogger "$(titleLine "Mover Tuning Plugin version $(cfg_read "$MOVERTUNINGCFGFILE" version)" '*')"
     mvlogger "Run by: $RUN_METHOD"
 
     # Convert flags to readable text
@@ -3889,7 +3863,7 @@ resume() {
 
 # Function to display usage
 usage() {
-    echo "Mover Tuning Plugin version $(grep "version=" "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)"
+    echo "Mover Tuning Plugin version $(cfg_read "$MOVERTUNINGCFGFILE" version)"
     echo
     echo "Usage:"
     if version_ge "$UNRAID_VERSION" "7.2.1"; then
@@ -3984,23 +3958,23 @@ watchdog_early_due() {
 watchdog() {
     local threshold global moving override share pool level state now next early cooldown first=""
     local -A pools=() used=() due=() backoff=()
-    [ "$(grep '^watchdog=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = "yes" ] || exit 0
+    [ "$(cfg_read "$MOVERTUNINGCFGFILE" watchdog)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
     # a paused run keeps the pid file: once a pool reaches its trigger level, the watchdog resumes it instead of starting one
     if [ -f "$PIDFILE" ] && ! pausedRun; then
         exit 0
     fi
-    threshold=$(grep '^watchdogThreshold=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
+    threshold=$(cfg_read "$MOVERTUNINGCFGFILE" watchdogThreshold)
     whole threshold "$threshold" 100 || threshold=90
-    global=$(grep '^movingThreshold=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
+    global=$(cfg_read "$MOVERTUNINGCFGFILE" movingThreshold)
     whole global "$global" 100 || global=85
     # a cache:yes share's pool counts from the higher of the trigger level and the share's moving threshold, below which the
     # run skips the share; an override with moverOverride="yes" may set its own threshold, as getMoverSettings reads it
     while IFS='|' read -r share pool; do
         [ -d "/mnt/$pool" ] || continue
         moving=$global
-        if grep -qs 'moverOverride="yes"' "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg"; then
-            override=$(grep '^movingThreshold=' "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" | cut -d '"' -f 2)
+        if overrideActive "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg"; then
+            override=$(cfg_read "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" movingThreshold)
             whole moving "$override" 100
         fi
         level=$((moving > threshold ? moving : threshold))
@@ -4045,7 +4019,7 @@ watchdog() {
         for pool in "${!used[@]}"; do
             (resume) >/dev/null
             [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is at ${used[$pool]}%, at or above the trigger level of ${pools[$pool]}%. Resuming the paused Mover Tuning run."
-            NOTIFY=$(grep '^notify=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
+            NOTIFY=$(cfg_read "$MOVERTUNINGCFGFILE" notify)
             unraid_notify "$(translate_text "Cache watchdog: %s is at %s, at or above the trigger level of %s. Resuming the paused Mover Tuning run." "$pool" "${used[$pool]}%" "${pools[$pool]}%")" "warning"
             break
         done
@@ -4081,7 +4055,7 @@ watchdog() {
     done
     # a pool that is backing off retries without a notice; the settings page shows its state
     if [ "${backoff[$first]}" != yes ]; then
-        NOTIFY=$(grep '^notify=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
+        NOTIFY=$(cfg_read "$MOVERTUNINGCFGFILE" notify)
         unraid_notify "$(translate_text "Cache watchdog: %s is at %s, at or above the trigger level of %s. Starting Mover Tuning." "$first" "${used[$first]}%" "${pools[$first]}%")" "warning"
     fi
     wait "$run"
@@ -4099,7 +4073,7 @@ watchdog() {
             "$POOLPCTUSED" "$POOLBYTEUSED" "$POOLSIZE"
     done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
-    [ "$(grep '^testmode=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = yes ] && exit 0
+    [ "$(cfg_read "$MOVERTUNINGCFGFILE" testmode)" = yes ] && exit 0
     # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day; one it cannot
     # measure keeps its state as the run's start wrote it, and the refresh above if it is backing off
     for pool in "${!due[@]}"; do

@@ -1,7 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # LOGLEVEL is read by age_mover's functions
 # getMoverSettings on a hand-edited config: a number it cannot use is logged and ignored. A threshold or log age then
-# reads as if left empty (on a share, the global value); a size limit, filter or Move All is off. Spaces around the quotes go.
+# reads as if left empty (on a share, the global value); a size limit, filter or Move All is off. Spaces around the quotes
+# and around a key go; the last line of a key counts.
 . "$(dirname "$0")/lib.sh"
 # getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
 if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
@@ -220,6 +221,70 @@ switch resynchronizeCache RESYNCHRONIZECACHE "y es" sizefSync yes
 switch sizefSync SYNC_SIZE 0 sizeinMSync 5
 switch debuglogging DEBUGLEVEL 2
 switch logging LOGLEVEL 2
+
+# keyed <case> <sed script> <AGE>: the case's config, the sed script applied, read again; a key reads as the pages read it:
+# spaces around it, or a BOM before the first one, do not count, and the last one counts
+keyed() {
+    STARTED=$((STARTED + 1))
+    begin "$1" daysold 30
+    sed -i "$2" "$T/cfg"
+    unset AGE
+    getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"
+    counter AGE "$3"
+    quiet
+    ENDED=$((ENDED + 1))
+}
+keyed 'age = "yes"' 's/^age=.*/age = "yes"/' 30
+keyed 'age="yes" after a tab' 's/^age=.*/\tage="yes"/' 30
+keyed 'age="yes" as the first line, after a BOM' '/^age=/d; 1s/^/\xef\xbb\xbfage="yes"\n/' 30
+keyed 'age="no", then age="yes" further down' "s/^age=.*/age=\"no\"/; \$a age=\"yes\"" 30
+keyed 'age="yes", then age="no" further down' "s/^age=.*/age=\"yes\"/; \$a age=\"no\"" 0
+# blank <case> <sed script>: a blank age, read twice in a UTF-8 locale, is set to its default once
+blank() {
+    STARTED=$((STARTED + 1))
+    begin "$1, read twice in a UTF-8 locale, is set to its default once"
+    sed -i "$2" "$T/cfg"
+    LC_ALL=C.UTF-8
+    [[ $'\xc3\xa9' =~ ^.$ ]] && utf8=yes || utf8=no
+    getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"
+    getMoverSettings "$T/cfg" >/dev/null 2>>"$T/setting.err"
+    unset LC_ALL
+    check "the shell was in a UTF-8 locale" yes "$utf8"
+    check "the age lines" 'age="no"' "$(grep -a '^\(\xef\xbb\xbf\)\?[[:space:]]*age[[:space:]]*=' "$T/cfg")"
+    quiet
+    ENDED=$((ENDED + 1))
+}
+blank 'age = ""' 's/^age=.*/age = ""/'
+blank 'age="" as the first line, after a BOM' '/^age=/d; 1s/^/\xef\xbb\xbfage=""\n/'
+CASE="a share without an override file"
+check "not active, and nothing on stderr" "1|" "$(err=$(overrideActive "$T/overrides/none.cfg" 2>&1); echo "$?|$err")"
+
+# the log settings age_mover reads when it starts, before getMoverSettings: logging and debug levels, the log folder
+STARTED=$((STARTED + 1))
+begin "an unquoted logging=fileOnly, a spaced debuglogging and loggingFolder, read at the start"
+sed -i 's/^logging=.*/logging=fileOnly/; s/^debuglogging=.*/ debuglogging = "yes"/; s|^loggingFolder=.*|loggingFolder = "/mnt/user/logs"|' \
+    "$T/cfg"
+check "log level, debug level, log folder" "2 1 /mnt/user/logs" \
+    "$(getLogSettings 2>&1; echo "$LOGLEVEL $DEBUGLEVEL $CONFIGLOGFOLDER")"
+ENDED=$((ENDED + 1))
+
+# the CLI's age_mover, a link in /usr/local/sbin, finds cfg.sh beside the script it links to
+STARTED=$((STARTED + 1))
+CASE="age_mover --help through a link, its version line spaced"
+mkdir -p /boot/config/plugins/ca.mover.tuning
+printf '%s\n' ' version = "2026.12.03"' >/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg
+ln -sf "$PLUGIN/age_mover" "$T/bin/age_mover"
+check "the first line" "Mover Tuning Plugin version 2026.12.03" "$(age_mover --help 2>/dev/null | head -n 1)"
+rm -f "$T/bin/age_mover"
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+CASE="age_mover without cfg.sh beside it"
+mkdir -p "$T/lone"
+cp "$PLUGIN/age_mover" "$T/lone/"
+check "it stops before its command, and says why" "|1|cfg.sh" \
+    "$("$T/lone/age_mover" --help 2>"$T/lone/err"; echo "|$?|$(grep -o 'cfg\.sh' "$T/lone/err" | head -n 1)")"
+rm -rf "$T/lone"
+ENDED=$((ENDED + 1))
 
 CASE=test_settings.sh
 check "every case ran to its end" "$STARTED" "$ENDED"
