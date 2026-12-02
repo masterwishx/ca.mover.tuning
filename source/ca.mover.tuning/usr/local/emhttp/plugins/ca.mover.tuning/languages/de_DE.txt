@@ -103,7 +103,7 @@ Move files off Primary cache based on age=Dateien basierend auf Alter aus dem Pr
 Move files that are greater than this many days old=Dateien verschieben, die älter sind als diese Anzahl Tage
 Move files that are greater than this sparseness=Dateien verschieben, deren Ausdünnung größer ist als dieser Wert
 Move files that are in use=Dateien verschieben, die gerade verwendet werden
-Move files that are larger than this size In MB=Dateien verschieben, die größer sind als diese Größe (in MB)
+Move files that are larger than this size In MiB=Dateien verschieben, die größer sind als diese Größe (in MiB)
 Move files tool=Werkzeug zum Verschieben von Dateien
 Move files to Primary cache based on age=Dateien basierend auf Alter in den Primärspeicher (Cache) verschieben
 Move now=Jetzt verschieben
@@ -130,7 +130,7 @@ Not a valid cron schedule it is not applied=Kein gültiger Cron‑Zeitplan: Er w
 Notify Mover Tuning plugin actions=Aktionen des Mover‑Tuning‑Plugins melden
 not mounted stop writes to the share, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=nicht eingehängt: Schreibzugriffe auf die Freigabe stoppen, alles in %s beiseite verschieben, zfs mount %s ausführen, dann alles zurück nach %s verschieben, ohne eine dort vorhandene Datei zu ersetzen: beide Kopien behalten und vergleichen
 Oldest first=Älteste zuerst
-Only move files larger than this in MB=Nur Dateien verschieben, die größer sind als dieser Wert (in MB)
+Only move files larger than this in MiB=Nur Dateien verschieben, die größer sind als dieser Wert (in MiB)
 Only move files that are older than this in days=Nur Dateien verschieben, die älter sind als dieser Wert (in Tagen)
 Only move if above this threshold of used Primary cache space=Nur verschieben, wenn dieser Füllstand des Primärspeichers (Cache) überschritten ist
 Open=Öffnen
@@ -164,7 +164,7 @@ Starting with Unraid 721, Mover Tuning plugin behavior has changed=Ab Unraid 7.2
 Start Mover Tuning=Mover‑Tuning starten
 Summary=Zusammenfassung
 Sync files based on maximum size=Dateien basierend auf Maximalgröße synchronisieren
-Sync files that are smaller than this size In MB=Dateien synchronisieren, die kleiner sind als diese Größe (in MB)
+Sync files that are smaller than this size In MiB=Dateien synchronisieren, die kleiner sind als diese Größe (in MiB)
 Synchronize Primary files to Secondary=Dateien des Primärspeichers mit dem Sekundärspeicher synchronisieren
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Testmodus – Mover‑Tuning verschiebt/synchronisiert keine Dateien (der originale Mover kann trotzdem laufen, siehe Hilfe).
 TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=TESTMODUS: Insgesamt würden %s Dateien und %s Ordner mit einer Gesamtgröße von %s verschoben/synchronisiert werden. Verstrichene Zeit %s
@@ -365,19 +365,19 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_sizef_plug:
-> Wähle <strong>Ja</strong>, um Dateien basierend auf ihrer Größe (in MB) zu verschieben.
+> Wähle <strong>Ja</strong>, um Dateien basierend auf ihrer Größe (in MiB) zu verschieben.
 :end
 
 :mover_tune_sizeinm_plug:
-> Mindestgröße einer Datei, damit sie verschoben wird (in MB).
+> Mindestgröße einer Datei, damit sie verschoben wird (in MiB).
 :end
 
 :mover_tune_sizefsync_plug:
-> Wähle <strong>Ja</strong>, damit beim Synchronisieren der auf dem Primärspeicher verbleibenden Dateien von cache:yes‑Freigaben nur Dateien kopiert werden, die kleiner als die unten gewählte Größe (in MB) sind. Gilt, solange <strong>Dateien des Primärspeichers mit dem Sekundärspeicher synchronisieren</strong> auf <strong>Ja</strong> steht, auch bei Neu‑Synchronisierungen. Dateien, die auf cache:prefer‑Freigaben zurückgeholt oder neu verteilt werden, sind nicht begrenzt.
+> Wähle <strong>Ja</strong>, damit beim Synchronisieren der auf dem Primärspeicher verbleibenden Dateien von cache:yes‑Freigaben nur Dateien kopiert werden, die kleiner als die unten gewählte Größe (in MiB) sind. Gilt, solange <strong>Dateien des Primärspeichers mit dem Sekundärspeicher synchronisieren</strong> auf <strong>Ja</strong> steht, auch bei Neu‑Synchronisierungen. Dateien, die auf cache:prefer‑Freigaben zurückgeholt oder neu verteilt werden, sind nicht begrenzt.
 :end
 
 :mover_tune_sizeinmsync_plug:
-> Maximale Größe einer Datei, damit sie synchronisiert wird (in MB).
+> Maximale Größe einer Datei, damit sie synchronisiert wird (in MiB).
 :end
 
 :mover_tune_sparsnessf_plug:
