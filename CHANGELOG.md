@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Read the plugin config in PHP as age_mover reads it (379da35)
+- Keep the settings as written through Apply (c2a5003)
+- Say only what the notify call and the page renderer test do (c81c816)
+- Move nothing on a plugin config that cannot be read (e2fe242)
+- Keep the plg's migration markers in step with what was saved (5c8e8d8)
+- Send the plugin's PHP notification from one place (5063011)
+- Keep Unraid's update.php copy out of Codacy, and fix the pre-PR audit's findings (cf249fa)
+- Notify when Apply saves nothing, and keep a lock failure apart in Defaults (bcbbdcd)
+- Keep the update.php copy's header to two lines (a4df5aa)
+- Hold one config lock while Apply or a run writes the config (e0dcba8)
+
 ## 2026.12.03a (beta)
 
 - feat: The cache watchdog retries early when a backing-off pool is nearly full, at most once an hour. (PilaScat, chodeus)
