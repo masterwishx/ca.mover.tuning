@@ -37,6 +37,9 @@ jobs:
       - name: Test mover.php and the settings pages on a plugin config that cannot be read
         run: bash tests/pages/test_unreadable_cfg.sh
 
+      - name: Test the config lock between Apply and the mover's config writes
+        run: bash tests/pages/test_cfg_lock.sh
+
       - name: Test mover file leases
         run: |
           bash -n source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning/age_mover

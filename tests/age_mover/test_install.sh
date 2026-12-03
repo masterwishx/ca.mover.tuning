@@ -146,6 +146,23 @@ log_lacks "$MIGRATED"
 unset SETUP
 rm -rf /var/local/emhttp
 
+run_step "a threshold line from before movingThreshold" '' 'logging="yes"' 'version="2026.01.01"' 'threshold="80"' 'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'migratedOverrideNo="yes"' 'freeingThreshold="80"'
+log_has "- Updating movingThreshold"
+
+# a share override saved before Use global existed, and a config without the marker that says it was migrated
+old_override() {
+    mkdir -p "${CFG%/*}/shareOverrideConfig" &&
+        printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"' >"${CFG%/*}/shareOverrideConfig/sh.cfg"
+}
+SETUP=old_override
+run_step "an override saved before Use global" '' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+check "the override: its No keys now Use global, age kept" "$(printf '%s\n' 'moverOverride="yes"' 'sizef=""' 'filelistf=' 'age="no"')" \
+    "$(cat "${CFG%/*}/shareOverrideConfig/sh.cfg")"
+log_has "- Share override sh: sizef filelistf now Use global (was No, which followed the global setting)"
+unset SETUP
+
 CASE="the step without cfg.sh"
 rm -rf /boot/config
 mkdir -p "${CFG%/*}"

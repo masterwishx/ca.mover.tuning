@@ -827,7 +827,7 @@ else
   cfg_set "$config_file" version "&version;"
   if grep -q '^threshold=' "$config_file"; then
     echo "- Updating movingThreshold"
-    sed "s/^threshold=/movingThreshold=/" -i "$config_file"
+    cfg_locked sed "s/^threshold=/movingThreshold=/" -i "$config_file"
   fi
   thresh=$(cfg_read "$config_file" movingThreshold)
   if [ -z "$(cfg_read "$config_file" freeingThreshold)" ] &amp;&amp; [ -n "$thresh" ]; then
@@ -836,7 +836,7 @@ else
   fi
   if grep -qE '^(validateFilenames|invalidFileChars)=' "$config_file"; then
     echo "- Removing the old filename check's settings"
-    sed -i -E '/^(validateFilenames|invalidFileChars)=/d' "$config_file"
+    cfg_locked sed -i -E '/^(validateFilenames|invalidFileChars)=/d' "$config_file"
   fi
 fi
 
@@ -971,10 +971,9 @@ if [[ -f "$config_file" ]] &amp;&amp; ! grep -q '^migratedOverrideNo=' "$config_
     [[ -f "$f" ]] || continue
     changed=$(grep -oE "^($keys)=(\"no\"|no)"$'\r'"?\$" "$f" | cut -d= -f1 | tr '\n' ' ')
     [[ -n "$changed" ]] || continue
-    sed -i -E "s/^($keys)=\"no\"(\r?)\$/\1=\"\"\2/; s/^($keys)=no(\r?)\$/\1=\2/" "$f" &amp;&amp; echo "- Share override $(basename "$f" .cfg): ${changed% } now Use global (was No, which followed the global setting)"
+    cfg_locked sed -i -E "s/^($keys)=\"no\"(\r?)\$/\1=\"\"\2/; s/^($keys)=no(\r?)\$/\1=\2/" "$f" &amp;&amp; echo "- Share override $(basename "$f" .cfg): ${changed% } now Use global (was No, which followed the global setting)"
   done
-  [[ -n "$(tail -c1 "$config_file")" ]] &amp;&amp; echo >> "$config_file"
-  echo 'migratedOverrideNo="yes"' >> "$config_file"
+  cfg_set "$config_file" migratedOverrideNo yes
 fi
 
 # Bring the plugin's own cron files in line with the saved settings; an invalid schedule is logged and its file kept
