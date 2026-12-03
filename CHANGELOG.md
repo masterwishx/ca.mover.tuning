@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026.12.03a (beta)
+
+- feat: The cache watchdog retries early when a backing-off pool is nearly full, at most once an hour. (PilaScat, chodeus)
+- fix: A file hardlinked before its move starts waits for the next run instead of being stored twice. (stuhby, chodeus)
+- fix: A run sets the sync date only in the settings it synced with, so a share set back to cache:yes still syncs its older files. (chodeus)
+- fix: Run once settings edited by hand now go back to No after the run, and the log names each one. (chodeus)
+- fix: Move Size and Sync Size say MiB on the settings pages and in the log, as the plugin counts them. (chodeus)
+- fix: Hand-edited settings with spaces around them, Windows line ends or a BOM now read as the settings page shows them. (chodeus)
+- fix: A hand-edited size, threshold or age the mover cannot use is logged and left out instead of ending the run. (chodeus)
+- fix: A skip file list path holding & or | no longer damages the config. (chodeus)
+- fix: The Mover Tuning Debug Package no longer runs the plugin config as a script. (chodeus)
+
 ## 2026.11.27
 
 - perf: Faster in-use file checks: file leases replace fuser where the system supports them. (coppit)

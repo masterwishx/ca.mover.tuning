@@ -15,6 +15,7 @@ $config_default_file = '/usr/local/emhttp/plugins/' . $plugin . '/default.cfg';
 $cfg = parse_plugin_cfg($plugin);
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/logFiles.php';
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/cronSchedule.php';
+require_once '/usr/local/emhttp/plugins/ca.mover.tuning/perShareMover.php';
 $moverLogFiles = array_keys(moverLogFiles($cfg));
 $advancedSettings =  ($cfg['advancedSettings'] != "yes") ? "no" : "yes";
 $advancedFilters =  ($cfg['advancedFilters'] != "yes") ? "no" : "yes";
@@ -36,8 +37,21 @@ if ($cfg['watchdog'] === "yes" && $watchdogStates !== false) {
     if ($state === false || ($state['backoff'] ?? "") !== "yes") {
       continue;
     }
-    $after = (int)($state['after'] ?? 0);
-    $watchdogBackoff[] = sprintf(_('Backing off: %s still %s after last run. Next try %s, or at %s.'), htmlspecialchars(substr($stateFile, strlen("/var/run/mover.watchdog."))), "$after%", my_time((int)($state['next'] ?? 0)), ($after + 5) . "%");
+    $after = htmlspecialchars($state['after'] ?? "") . "%";
+    $earlyBy = $state['earlyby'] ?? "";
+    $earlyFrom = (int)($state['earlyfrom'] ?? 0);
+    $pool = htmlspecialchars(substr($stateFile, strlen("/var/run/mover.watchdog.")));
+    $nextAt = (int)($state['next'] ?? 0);
+    $next = my_time($nextAt);
+    if (ctype_digit($earlyBy) === false || $earlyFrom >= $nextAt) {
+      $watchdogBackoff[] = sprintf(_('Backing off: %s still %s after last run. Next try %s.'), $pool, $after, $next);
+      continue;
+    }
+    // 1024-based, as the mover log shows sizes
+    $earlyBy = my_scale((float)$earlyBy, $unit, null, null, 1024) . " $unit";
+    $watchdogBackoff[] = $earlyFrom > time()
+      ? sprintf(_('Backing off: %s still %s after last run. Next try %s, or from %s once it holds %s more.'), $pool, $after, $next, my_time($earlyFrom), $earlyBy)
+      : sprintf(_('Backing off: %s still %s after last run. Next try %s, or sooner once it holds %s more.'), $pool, $after, $next, $earlyBy);
   }
 }
 $om = $movingSaved + 5;
@@ -57,13 +71,7 @@ if (is_array($shareCfgs) === true) {
     if (is_file($shareCfg) === false || is_readable($shareCfg) === false || strpos((string)file_get_contents($shareCfg), 'shareUseCache="yes"') === false) {
       continue;
     }
-    $overrideFile = '/boot/config/plugins/' . $plugin . '/shareOverrideConfig/' . basename($shareCfg);
-    $overrideText = is_file($overrideFile) === true && is_readable($overrideFile) === true ? (string)file_get_contents($overrideFile) : '';
-    $ownSync = '';
-    // what cfg()'s read loop sees: the first newline-ended synchronizeCache line, one outer quote stripped each side
-    if (strpos($overrideText, 'moverOverride="yes"') !== false && preg_match('/^synchronizeCache="?(.*?)"?\n/m', $overrideText, $m) === 1) {
-      $ownSync = $m[1];
-    }
+    $ownSync = mt_override_sync('/boot/config/plugins/' . $plugin . '/shareOverrideConfig/' . basename($shareCfg));
     if ($ownSync === 'yes') {
       $syncOwnYes = true;
     } elseif ($ownSync === '') {
@@ -609,7 +617,8 @@ _(Cache watchdog)_:
 :mover_tune_watchdog_plug:
 <p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool, with one notification. It also runs during a parity check or disk rebuild.</p>
 <p>It is a safety net, so keep the schedule on.</p>
-<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. It resets once the pool drops below the trigger level.</p>
+<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. The wait resets once the pool drops below the trigger level.</p>
+<p>If the pool keeps filling during the wait, the watchdog runs sooner: once new files take up half of the space its last run left free, or 5% of the pool if that is less, but not within an hour of that run. The status under <strong>Watchdog trigger level</strong> shows how much more must arrive first.</p>
 :end
 </blockquote>
 
@@ -1055,11 +1064,11 @@ _(Move files based on minimum size)_?
 
 :mover_tune_sizef_plug:
 
-> Select <strong>yes</strong> if you want to move files based on their size in <strong>MB</strong>.
+> Select <strong>yes</strong> if you want to move files based on their size in <strong>MiB</strong>.
 
 :end
 
-_(Move files that are larger than this size (In MB))_.
+_(Move files that are larger than this size (In MiB))_.
 : <select name="sizeinM" size="1" class='mysizef' <?=$sizefDisabled?>>
   <?=mk_option($cfg['sizeinM'], 1, "1")?>
 	<?=mk_option($cfg['sizeinM'], 2, "2")?>
@@ -1079,7 +1088,7 @@ _(Move files that are larger than this size (In MB))_.
 
 :mover_tune_sizeinm_plug:
 
-> Select the minimum size a file has to be to get moved (in **Megabytes**).
+> Select the minimum size a file has to be to get moved (in **MiB**).
 
 :end
 
@@ -1091,11 +1100,11 @@ _(Sync files based on maximum size)_?
 
 :mover_tune_sizefsync_plug:
 
-> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
+> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
 
 :end
 
-_(Sync files that are smaller than this size (In MB))_.
+_(Sync files that are smaller than this size (In MiB))_.
 : <select name="sizeinMSync" size="1" class='mysizefSync' <?=$sizefSyncDisabled?>>
 	<?=mk_option($cfg['sizeinMSync'], 1, "1")?>
 	<?=mk_option($cfg['sizeinMSync'], 2, "2")?>
@@ -1115,7 +1124,7 @@ _(Sync files that are smaller than this size (In MB))_.
 
 :mover_tune_sizeinmsync_plug:
 
-> Select the maximum size a file has to be to get synched (in **Megabytes**).
+> Select the maximum size a file has to be to get synched (in **MiB**).
 
 :end
 
