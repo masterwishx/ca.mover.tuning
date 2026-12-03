@@ -803,18 +803,25 @@ config_file=/boot/config/plugins/&name;/&name;.cfg;
 # cfg_read, cfg_has and cfg_set, as age_mover reads the config: upgradepkg above installed them
 . "&plugdir;/cfg.sh" || exit 1
 
+# missing, unreadable, empty or nothing (cfg_state); a config the step cannot use is left for the run and the pages to refuse
+config_state=$(cfg_state "$config_file")
+
 # Remove legacy single-line configs if present
-if [[ -f "$config_file" &amp;&amp; $(wc -l &lt; "$config_file") -eq 1 ]]; then
+if [[ -z "$config_state" &amp;&amp; $(wc -l &lt; "$config_file") -eq 1 ]]; then
   rm "$config_file"
+  config_state=missing
 fi
 
-if [[ ! -f "$config_file" ]]; then
+if [[ "$config_state" = missing ]]; then
   echo "Creating file $config_file with default configuration."
   # Create the file with some default values
   echo 'testmode="no"' > $config_file
   echo 'logging="yes"' >> $config_file
   echo 'movenow="yes"' >> $config_file
   echo 'version="&version;"' >> "$config_file"
+  config_state=$(cfg_state "$config_file")
+elif [[ -n "$config_state" ]]; then
+  echo "Error: $config_file $(cfg_why "$config_state"), so it is left as it is and Mover Tuning moves nothing: see its settings page."
 else  
   echo "Updating config file"
   if [ &upgrade; = "major" ]; then
@@ -857,10 +864,11 @@ if version_ge "$UNRAID_VERSION" "7.2.1"; then
     TUNING_CRON_FILE="/boot/config/plugins/&name;/mover.tuning.cron"
     DYNAMIX_CRON_FILE="/boot/config/plugins/dynamix/mover.cron"
 
-    # Only perform migration if mover.tuning.cron does NOT exist
+    # Only perform migration if the cfg holds settings (config_state)
+    # AND mover.tuning.cron does NOT exist
     # AND old dynamix/mover.cron exists
     # AND the cfg has no moverTuneCron yet: the migration and every Apply of the settings page write it
-    if [[ ! -f "$TUNING_CRON_FILE" &amp;&amp; -f "$DYNAMIX_CRON_FILE" ]] &amp;&amp; ! cfg_has "$config_file" moverTuneCron; then
+    if [[ -z "$config_state" &amp;&amp; ! -f "$TUNING_CRON_FILE" &amp;&amp; -f "$DYNAMIX_CRON_FILE" ]] &amp;&amp; ! cfg_has "$config_file" moverTuneCron; then
         # Read value from var.ini (missing while plugins install at boot, before emhttp starts)
         SHARE_MOV_SCHED=$(grep '^shareMoverSchedule=' /var/local/emhttp/var.ini 2>/dev/null | cut -d'"' -f2)
 
@@ -982,7 +990,7 @@ migrateOverrideNo() {
   cfg_set "$config_file" migratedOverrideNo yes ||
     echo "- migratedOverrideNo could not be saved, so the next install changes the share overrides' No settings to Use global again."
 }
-if [[ -f "$config_file" ]] &amp;&amp; ! cfg_locked migrateOverrideNo; then
+if [[ -z "$config_state" ]] &amp;&amp; ! cfg_locked migrateOverrideNo; then
   echo "- The share overrides were not checked for a No that followed the global setting: the next install checks them."
 fi
 

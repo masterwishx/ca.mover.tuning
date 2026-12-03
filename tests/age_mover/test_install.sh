@@ -205,6 +205,49 @@ check "the override: its No keys now Use global" "$(printf '%s\n' 'moverOverride
 log_has "- migratedOverrideNo could not be saved, so the next install changes the share overrides' No settings to Use global again."
 unset SETUP
 
+run_step "a config of one version line, as a bug in 2024 left it, is written anew" '' 'version="2024.07.29.b"'
+cfg_is '' 'logging="yes"' 'movenow="yes"' 'migratedOverrideNo="yes"'
+log_has "Creating file $CFG with default configuration."
+
+# what a crash during a write can leave, or a failing flash, beside an override saved before Use global and Unraid's
+# schedule: the step changes none of them, and the run and the settings page refuse the config
+NO_OVERRIDE_CHANGE=$(printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"')
+# left_alone <bytes, as od -c shows them> <why>: the config, the override and Unraid's schedule as they were, and the line that says so
+left_alone() {
+    check "the config as it was" "$1" "$(od -An -c "$CFG" 2>&1 | tr -s ' \n' ' ')"
+    check "the override as it was" "$NO_OVERRIDE_CHANGE" "$(cat "$OVERRIDE")"
+    check "no retirement marker" absent "$([ -e "${CFG%/*}/retire.unraid.schedule" ] && echo present || echo absent)"
+    log_has "Error: $CFG $2, so it is left as it is and Mover Tuning moves nothing: see its settings page."
+    log_lacks "Updating config file"
+    log_lacks "Creating file"
+    log_lacks "$MIGRATED"
+}
+# crashed: the config as CRASHED leaves it (printf %b text, or nul, or eio), beside the override and Unraid's schedule
+crashed() {
+    old_override && old_schedule || return
+    case $CRASHED in
+    nul) head -c 4096 /dev/zero >"$CFG" ;;
+    eio) rm "$CFG" && ln -s /proc/self/mem "$CFG" ;;
+    *) printf '%b' "$CRASHED" >"$CFG" ;;
+    esac
+}
+SETUP=crashed
+CRASHED='' run_step "an empty config" ''
+left_alone '' 'holds no settings'
+CRASHED=nul run_step "a config of NUL bytes" ''
+left_alone "$(head -c 4096 /dev/zero | od -An -c | tr -s ' \n' ' ')" 'holds no settings'
+CRASHED='\n' run_step "a config of one blank line, which is not one from 2024" ''
+left_alone ' \n ' 'holds no settings'
+CRASHED=eio run_step "a config that cannot be read" ''
+check "the config is still the link" /proc/self/mem "$(readlink "$CFG")"
+check "the override as it was" "$NO_OVERRIDE_CHANGE" "$(cat "$OVERRIDE")"
+check "no retirement marker" absent "$([ -e "${CFG%/*}/retire.unraid.schedule" ] && echo present || echo absent)"
+log_has "Error: $CFG cannot be read, so it is left as it is and Mover Tuning moves nothing: see its settings page."
+log_lacks "Updating config file"
+log_lacks "$MIGRATED"
+unset SETUP
+rm -rf /var/local/emhttp
+
 CASE="the step without cfg.sh"
 rm -rf /boot/config
 mkdir -p "${CFG%/*}"
