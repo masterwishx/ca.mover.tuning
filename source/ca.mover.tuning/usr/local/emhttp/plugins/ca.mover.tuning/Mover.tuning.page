@@ -1395,6 +1395,7 @@ _(Rebalance shares)_:
 <?=mk_option($cfg['rebalanceShares'],"run-once",_('Run once'))?>
 <?=mk_option($cfg['rebalanceShares'],"yes",_('Yes'))?>
 </select>
+<input type='hidden' name='#loaded[rebalanceShares]' value='<?=htmlspecialchars($cfg['rebalanceShares'] ?? '', ENT_QUOTES)?>'>
 
 <blockquote class="inline_help">
 :mover_tune_rebalanceshares_plug:
@@ -1411,6 +1412,7 @@ _(Resynchronize all Primary files to Secondary)_:
 <?=mk_option($cfg['resynchronizeCache'],"yes",_('Yes'))?>
 </select>
 <input type='hidden' name='resynchronizeCache' value='no' disabled>
+<input type='hidden' name='#loaded[resynchronizeCache]' value='<?=htmlspecialchars($cfg['resynchronizeCache'] ?? '', ENT_QUOTES)?>'>
 
 <blockquote class="inline_help">
 :mover_tune_resynchronizecache_plug:

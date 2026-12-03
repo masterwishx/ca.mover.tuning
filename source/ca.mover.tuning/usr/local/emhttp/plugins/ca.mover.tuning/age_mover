@@ -1043,19 +1043,20 @@ getMoverSettings() {
 }
 
 # resetRunOnceMoverSettings: each RUN_ONCE_READ setting still on Run once back to No, so one set during the run waits for
-# the next; the log says what each now reads, or that it could not be written (and why) and so runs again next time
+# the next; the log names each reset, or one that could not be written (and why) and so runs again next time
 resetRunOnceMoverSettings() {
-    local entry config_file key err now
+    local entry config_file key err
     while IFS= read -r entry; do
         config_file=${entry%|*} key=${entry##*|}
-        [ "$(cfg_read "$config_file" "$key")" = run-once ] || continue
-        err=$(cfg_set "$config_file" "$key" no 2>&1)
-        now=$(cfg_read "$config_file" "$key")
-        if [ "$now" = run-once ]; then
-            mvlogger "Could not reset $key from 'run-once' to 'no' in $config_file${err:+ (${err##*: })}, so it runs again next time"
-        else
-            mvlogger "Reset $key from 'run-once' to '$now' in $config_file"
-        fi
+        # 2: no longer Run once, changed since the run read it
+        err=$(cfg_set "$config_file" "$key" no run-once 2>&1)
+        case $? in
+        0) mvlogger "Reset $key from 'run-once' to 'no' in $config_file" ;;
+        1)
+            [ "$(cfg_read "$config_file" "$key")" != run-once ] ||
+                mvlogger "Could not reset $key from 'run-once' to 'no' in $config_file${err:+ (${err##*: })}, so it runs again next time"
+            ;;
+        esac
     done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
 }
 
@@ -3760,15 +3761,29 @@ reset() {
     # Reset to default config file
     echo "mover: Cleaning the configuration file to default values and removing any override configurations."
 
-    # Write the default config beside the old one, then rename it over, so a failed write changes nothing; plain cp,
-    # as cp -a fails on the vfat flash when it cannot keep the source file's owner
-    if ! cp "$MOVERTUNING_DEFAULT_CFGFILE" "$MOVERTUNINGCFGFILE.new" || ! mv -f "$MOVERTUNINGCFGFILE.new" "$MOVERTUNINGCFGFILE"; then
-        rm -f "$MOVERTUNINGCFGFILE.new"
+    # Write the default config beside the old one, then rename it over, so a failed write changes nothing (3); plain cp,
+    # as cp -a fails on the vfat flash when it cannot keep the source file's owner. Then the share overrides go (2: not all)
+    # shellcheck disable=SC2329 # cfg_locked calls it
+    resetConfigs() {
+        if ! cp "$MOVERTUNING_DEFAULT_CFGFILE" "$MOVERTUNINGCFGFILE.new" || ! mv -f "$MOVERTUNINGCFGFILE.new" "$MOVERTUNINGCFGFILE"; then
+            rm -f "$MOVERTUNINGCFGFILE.new"
+            return 3
+        fi
+        rm -rf "$MOVERTUNING_OVERRIDE_CFGFOLDER" || return 2
+    }
+    cfg_locked resetConfigs
+    case $? in
+    0) ;;
+    2) failed=1 ;;
+    3)
         echo "mover: Error: The default configuration could not be written, so nothing was reset."
         exit 1
-    fi
-    # Also delete override configs folder
-    rm -rf "$MOVERTUNING_OVERRIDE_CFGFOLDER" || failed=1
+        ;;
+    *)
+        echo "mover: Error: The configuration could not be locked, so nothing was reset."
+        exit 1
+        ;;
+    esac
     # Remove the schedule files, then write back the ones default.cfg sets; this runs after a failed step too, so the
     # schedules follow whichever settings are left
     rm -f "${MOVERTUNINGCFGFILE%/*}/mover.cron" "${MOVERTUNINGCFGFILE%/*}/mover.tuning.cron" "${MOVERTUNINGCFGFILE%/*}/mover.watchdog.cron" || failed=1

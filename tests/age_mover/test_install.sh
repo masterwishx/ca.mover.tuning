@@ -48,7 +48,7 @@ run_step() {
     (cd "$T/cwd" && bash "${STEP:-$T/post_install.sh}") >"$MOVER_LOG" 2>"$T/err"
     rc=$?
     check "the step exited 0" 0 "$rc"
-    check "stderr held nothing" "" "$(cat "$T/err")"
+    check "stderr held only ERR's lines" "${ERR:-}" "$(cat "$T/err")"
     check "the step ran to its end: php and update_cron were called" \
         "$(printf '%s\n' 'php -q /usr/local/emhttp/plugins/ca.mover.tuning/updateCron.php sync' update_cron)" "$(cat "$T/install.calls" 2>/dev/null)"
 }
@@ -143,8 +143,67 @@ run_step "Unraid's schedule, a spaced blank moverTuneCron" '' 'logging="yes"' ' 
     'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 cfg_is '' 'logging="yes"' ' moverTuneCron = ""' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 log_lacks "$MIGRATED"
+
+# mv_refuses KEY: mv, as on a flash that refuses, fails for a config that would hold KEY
+mv_refuses() {
+    # shellcheck disable=SC2016 # the stand-in expands its own arguments
+    printf '#!/bin/bash\nif [ "${*: -1}" = %q ] && grep -q "^%s=" "${@: -2:1}"; then\n    echo "mv: cannot move: Read-only file system" >&2\n    exit 1\nfi\nexec %q "$@"\n' \
+        "$CFG" "$1" "$(command -v mv)" >"$T/bin/mv" && chmod 755 "$T/bin/mv"
+}
+mv_refuses moverTuneCron
+ERR="mv: cannot move: Read-only file system" run_step "Unraid's schedule, moverTuneCron cannot be saved" '' 'logging="yes"' 'version="2026.01.01"' \
+    'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+rm -f "$T/bin/mv"
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+check "no retirement marker" absent "$([ -e "${CFG%/*}/retire.unraid.schedule" ] && echo present || echo absent)"
+log_has "moverTuneCron could not be saved, so mover.cron stays as it is: the next install or update migrates it again."
+log_lacks "mover.cron becomes mover.cron.old"
 unset SETUP
 rm -rf /var/local/emhttp
+
+run_step "a threshold line from before movingThreshold" '' 'logging="yes"' 'version="2026.01.01"' 'threshold="80"' 'migratedOverrideNo="yes"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'migratedOverrideNo="yes"' 'freeingThreshold="80"'
+log_has "- Updating movingThreshold"
+
+# a share override saved before Use global existed, and a config without the marker that says it was migrated
+old_override() {
+    mkdir -p "${CFG%/*}/shareOverrideConfig" &&
+        printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"' >"${CFG%/*}/shareOverrideConfig/sh.cfg"
+}
+SETUP=old_override
+run_step "an override saved before Use global" '' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"'
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+check "the override: its No keys now Use global, age kept" "$(printf '%s\n' 'moverOverride="yes"' 'sizef=""' 'filelistf=' 'age="no"')" \
+    "$(cat "${CFG%/*}/shareOverrideConfig/sh.cfg")"
+log_has "- Share override sh: sizef filelistf now Use global (was No, which followed the global setting)"
+
+# sed, as on a flash that refuses: fails for the override alone
+OVERRIDE=${CFG%/*}/shareOverrideConfig/sh.cfg
+# shellcheck disable=SC2016 # the stand-in expands its own arguments
+printf '#!/bin/bash\n[ "${*: -1}" != %q ] || { echo "sed: cannot rename %s: Read-only file system" >&2; exit 4; }\nexec %q "$@"\n' \
+    "$OVERRIDE" "$OVERRIDE" "$(command -v sed)" >"$T/bin/sed" && chmod 755 "$T/bin/sed"
+ERR="sed: cannot rename $OVERRIDE: Read-only file system" run_step "an override saved before Use global that cannot be changed" '' \
+    'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"'
+rm -f "$T/bin/sed"
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+check "the override as it was" "$(printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"')" "$(cat "$OVERRIDE")"
+log_has "- Share override sh: sizef filelistf could not be changed to Use global, so they now mean No instead of following the global setting: set Use global on the share's settings to restore that"
+
+NOLOCK="cfg_locked: the config lock $T/none/cfg.lock cannot be opened"
+ERR=$(printf '%s\n' "$NOLOCK" "$NOLOCK") MT_CFG_LOCK=$T/none/cfg.lock run_step "an override saved before Use global, the config lock not opened" '' \
+    'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"'
+check "the config as it was, no marker" "$(printf '%s\n' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"')" "$(cat "$CFG")"
+check "the override as it was" "$(printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"')" "$(cat "$OVERRIDE")"
+log_has "- The share overrides were not checked for a No that followed the global setting: the next install checks them."
+
+mv_refuses migratedOverrideNo
+ERR="mv: cannot move: Read-only file system" run_step "an override saved before Use global, the marker cannot be saved" '' \
+    'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"'
+rm -f "$T/bin/mv"
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"'
+check "the override: its No keys now Use global" "$(printf '%s\n' 'moverOverride="yes"' 'sizef=""' 'filelistf=' 'age="no"')" "$(cat "$OVERRIDE")"
+log_has "- migratedOverrideNo could not be saved, so the next install changes the share overrides' No settings to Use global again."
+unset SETUP
 
 CASE="the step without cfg.sh"
 rm -rf /boot/config

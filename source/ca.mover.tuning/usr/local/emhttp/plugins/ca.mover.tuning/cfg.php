@@ -4,6 +4,8 @@
 
 const MT_DEFAULT_CFG = '/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg';
 const MT_SAVED_CFG = '/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg';
+// cfg.sh's CFG_LOCK_FILE
+const MT_CFG_LOCK = '/var/run/ca.mover.tuning.cfg.lock';
 
 /** One config file's settings, each as cfg_read gives it: [] when the file is not there, false when it cannot be read */
 function mt_cfg_file($file)
@@ -40,6 +42,35 @@ function mt_cfg_file($file)
 function mt_cfg_missing($read, $file)
 {
     return $read === [] && file_exists($file) === false;
+}
+
+/** cfg.sh's config lock, taken: the handle, held until closed or the request ends; false and $error when it is not */
+function mt_cfg_lock(&$error = null)
+{
+    $path = getenv('MT_CFG_LOCK');
+    $path = is_string($path) === true && $path !== '' ? $path : MT_CFG_LOCK;
+    // 'e': a #command update.php starts does not keep it
+    $lock = @fopen($path, 'ce');
+    if ($lock === false) {
+        $error = "the config lock $path cannot be opened";
+        return false;
+    }
+    for ($try = 0; $try < 100; $try++) {
+        if (flock($lock, LOCK_EX | LOCK_NB) === true) {
+            return $lock;
+        }
+        usleep(100000);
+    }
+    fclose($lock);
+    $error = "the config lock $path could not be taken within 10 seconds";
+    return false;
+}
+
+/** Unraid's notification of MT_LOG_MESSAGE, with age_mover's unraid_notify subject, level and link; $docroot: Unraid's */
+function mt_notify($docroot = '/usr/local/emhttp')
+{
+    putenv("MT_NOTIFY=$docroot/webGui/scripts/notify");
+    exec('"$MT_NOTIFY" -s "Mover Tuning Notification" -d "$MT_LOG_MESSAGE" -i warning -l "/Settings/Scheduler"');
 }
 
 /** The saved settings over default.cfg's, as Unraid's parse_plugin_cfg merges them; $saved gets mt_cfg_file's read */

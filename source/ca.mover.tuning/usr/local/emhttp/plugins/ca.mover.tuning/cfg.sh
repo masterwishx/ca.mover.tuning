@@ -58,10 +58,29 @@ cfg_has() {
     grep -qa "$(cfg_line "$2")" "$1"
 }
 
-# cfg_set FILE KEY VALUE: one KEY="VALUE" line at the end replaces every line cfg_read takes as KEY (no piled defaults),
-# put in place by one rename: no reader sees FILE without KEY, and a failed write leaves FILE as it was. A " is stored as \"
+# Held while a plugin config file is changed (cfg_set, Defaults, the plg's edits) or applied (cfgKeys.php, cfg.php MT_CFG_LOCK)
+CFG_LOCK_FILE=/var/run/ca.mover.tuning.cfg.lock
+
+# cfg_locked CMD...: CMD in a subshell holding that lock (MT_CFG_LOCK names another); a cfg_set in CMD does not take it
+# again. A lock it cannot open, or one it cannot take within 10 seconds: the reason on stderr, 1
+cfg_locked() {
+    local lock=${MT_CFG_LOCK:-$CFG_LOCK_FILE}
+    (
+        # shellcheck disable=SC2030 # only CMD, in this subshell, holds the lock
+        CFG_LOCK_HELD=1
+        { exec 9>>"$lock"; } 2>/dev/null || { echo "cfg_locked: the config lock $lock cannot be opened" >&2; exit 1; }
+        flock -w 10 9 || { echo "cfg_locked: the config lock $lock could not be taken within 10 seconds" >&2; exit 1; }
+        "$@"
+    )
+}
+
+# cfg_set FILE KEY VALUE [OLD]: one KEY="VALUE" line at the end for every line cfg_read takes as KEY, by one rename under the
+# config lock (a failed write changes nothing; " is stored as \"). With OLD, only while KEY reads OLD: 2 when it does not
 cfg_set() {
+    # shellcheck disable=SC2031 # set inside cfg_locked's subshell, where this runs again
+    [ "${CFG_LOCK_HELD-}" = 1 ] || { cfg_locked cfg_set "$@"; return; }
     local tmp value=${3//\"/\\\"}
+    [ $# -lt 4 ] || [ "$(cfg_read "$1" "$2")" = "$4" ] || return 2
     tmp=$(mktemp "$1.XXXXXX") || return 1
     if sed "/$(cfg_line "$2")/d" "$1" >"$tmp" && { [ -z "$(tail -c 1 "$tmp")" ] || echo; } >>"$tmp" &&
         echo "$2=\"$value\"" >>"$tmp" && chmod --reference="$1" "$tmp" && mv -f "$tmp" "$1"; then
