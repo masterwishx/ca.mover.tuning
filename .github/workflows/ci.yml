@@ -34,6 +34,9 @@ jobs:
       - name: Test Apply on the settings pages through Unraid's update.php
         run: bash tests/pages/test_apply_keys.sh
 
+      - name: Test mover.php and the settings pages on a plugin config that cannot be read
+        run: bash tests/pages/test_unreadable_cfg.sh
+
       - name: Test mover file leases
         run: |
           bash -n source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning/age_mover

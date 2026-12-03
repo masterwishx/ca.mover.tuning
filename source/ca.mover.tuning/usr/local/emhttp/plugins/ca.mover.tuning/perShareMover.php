@@ -17,8 +17,8 @@
 $docroot = $docroot ?? $_SERVER['DOCUMENT_ROOT'] ?? '';
 $docroot = $docroot === '' ? '/usr/local/emhttp' : $docroot;
 require_once __DIR__ . '/cfg.php';
-/** The share page's settings: each key of default.cfg, empty (Use global) unless the share file saved it. */
-function parse_share_cfg($plugin, $shareName)
+/** The share page's settings: each key of default.cfg, empty (Use global) unless the share file saved it; $share gets its read */
+function parse_share_cfg($plugin, $shareName, &$share = null)
 {
     global $docroot;
     $cfg = mt_cfg_file("$docroot/plugins/$plugin/default.cfg");
@@ -27,12 +27,31 @@ function parse_share_cfg($plugin, $shareName)
     $share = mt_cfg_file("/boot/config/plugins/$plugin/shareOverrideConfig/$shareName.cfg");
     return is_array($share) === false ? $cfg : array_replace_recursive($cfg, $share);
 }
-/** A share override's own Synchronize, read by cfg.sh's cfg_read rules: '' when the override is off or follows the global one */
+/** A share override's own Synchronize, by cfg_read's rules: '' when it follows the global one, null when unreadable */
 function mt_override_sync($overrideFile)
 {
-    // ?? also reads a file that cannot be read (false) as unset, as cfg_read does
     $cfg = mt_cfg_file($overrideFile);
+    // a run leaves such a share out (age_mover's createFilteredFilelist)
+    if ($cfg === false) {
+        return null;
+    }
     return ($cfg['moverOverride'] ?? '') === 'yes' ? ($cfg['synchronizeCache'] ?? '') : '';
+}
+/** A settings page's notice, %s the file: $template when $read, mt_cfg_file's read of $file, is false; $missing when no file */
+function mt_cfg_notice($read, $file, $template, $missing = '')
+{
+    if ($read !== false) {
+        $template = mt_cfg_missing($read, $file) === true ? $missing : '';
+    }
+    if ($template === '') {
+        return '';
+    }
+    return "<p class='notice'>" . sprintf($template, htmlspecialchars($file, ENT_QUOTES | ENT_SUBSTITUTE)) . "</p>";
+}
+/** Apply's attributes: off when $read, mt_cfg_file's read of the form's file, is false; lock stops Unraid turning it on */
+function mt_apply_lock($read)
+{
+    return $read === false ? " class='lock' disabled" : '';
 }
 #---------------------------------------------------------------------------------------------------------------------
 /** Whether a share name from the request names an existing share; rejects anything that could be a path */

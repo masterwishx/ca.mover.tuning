@@ -10,7 +10,7 @@ trim() {
 }
 
 # cfg_read FILE KEY: KEY's value in FILE, without its outer quotes. The last KEY line counts, as on the settings pages.
-# Prints nothing for a key not set, a value of only spaces, or a file it cannot read
+# Prints nothing for a key not set, a value of only spaces, or a file it cannot read (cfg_unreadable tells that apart)
 cfg_read() {
     local line key val value="" bare
     [ -r "$1" ] || return 0
@@ -23,7 +23,7 @@ cfg_read() {
             trim key
         fi
         [ "$key" = "$2" ] && value=$val
-    done <"$1"
+    done 2>/dev/null <"$1"
     # spaces and a CRLF line's \r around the quotes go; inside them the value stays as written, as the pages read it,
     # but a \" is a quote stored escaped, as the settings pages post it (escapeQuotes) and cfg_set writes it
     trim value
@@ -35,6 +35,12 @@ cfg_read() {
     trim bare
     [ -n "$bare" ] || value=""
     echo "$value"
+}
+
+# cfg_unreadable FILE: whether FILE is there but cannot be read to its end (a failing flash), as cfg.php's mt_cfg_file
+# gives false
+cfg_unreadable() {
+    [ -e "$1" ] && ! cat -- "$1" >/dev/null 2>&1
 }
 
 # overrideActive FILE: whether the share override FILE is turned on

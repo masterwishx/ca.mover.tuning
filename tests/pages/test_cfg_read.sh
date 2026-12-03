@@ -10,6 +10,18 @@ T=$(mktemp -d) || exit 2
 trap 'rm -rf "$T"' EXIT
 CHECKS=0 FAILS=0
 GET='require $argv[1]; $c = mt_cfg_file($argv[2]); echo is_array($c) ? ($c["k"] ?? "") : "(cannot be read)";'
+# GET on a settings page: Unraid 7.4.1 evalContent.php:17-33 runs the page's code under this handler (error_log lines
+# left out), with error_reporting as Unraid's php.ini sets it
+PAGE='error_reporting(22517); set_error_handler(function($severity, $message, $file, $line) {
+    if (!(error_reporting() & $severity)) {
+      return true;
+    }
+    $fatalErrors = E_ERROR | E_PARSE | E_CORE_ERROR | E_COMPILE_ERROR | E_USER_ERROR | E_RECOVERABLE_ERROR;
+    if ($severity & $fatalErrors) {
+      throw new ErrorException($message, 0, $severity, $file, $line);
+    }
+    return false;
+  });'"$GET"
 result() {
     CHECKS=$((CHECKS + 1))
     if [ "$2" = "$3" ]; then
@@ -79,10 +91,28 @@ result 'no saved settings: the defaults' "$(php -r "$MERGE" "$PLUGIN/cfg.php" "$
 if [ "$(id -u)" != 0 ]; then
     printf 'k="yes"\n' >"$T/c.cfg" && chmod 000 "$T/c.cfg"
     result 'a file that cannot be read: age_mover' "$(cfg_read "$T/c.cfg" k)" ''
+    result 'a file that cannot be read: age_mover finds it unreadable' "$(cfg_unreadable "$T/c.cfg" && echo unreadable)" unreadable
     result 'a file that cannot be read: page' "$(php -r "$GET" "$PLUGIN/cfg.php" "$T/c.cfg" 2>&1)" '(cannot be read)'
     result 'saved settings that cannot be read: the defaults' \
         "$(php -r "$MERGE" "$PLUGIN/cfg.php" "$T/default.cfg" "$T/c.cfg" 2>&1)" '{"a":"1","b":"2"}'
 fi
+# a failing flash drive: the open works and the read fails (EIO), for root too; reading a folder fails the same way
+mkdir "$T/folder.cfg"
+ln -s /proc/self/mem "$T/eio.cfg"
+for f in eio folder; do
+    if [ "$f" = eio ] && [ ! -e /proc/self/mem ]; then
+        echo "# skipped: a read that fails with EIO needs Linux's /proc/self/mem"
+        continue
+    fi
+    result "a read that fails ($f): age_mover" "$(cfg_read "$T/$f.cfg" k 2>&1)" ''
+    result "a read that fails ($f): age_mover finds it unreadable" "$(cfg_unreadable "$T/$f.cfg" && echo unreadable)" unreadable
+    result "a read that fails ($f): page" "$(php -r "$GET" "$PLUGIN/cfg.php" "$T/$f.cfg" 2>&1)" '(cannot be read)'
+    result "a read that fails ($f): page, under Unraid's page handler" "$(php -r "$PAGE" "$PLUGIN/cfg.php" "$T/$f.cfg" 2>&1)" \
+        '(cannot be read)'
+done
+printf 'k="yes"\n' >"$T/ok.cfg"
+result 'a file that reads: age_mover does not find it unreadable' "$(cfg_unreadable "$T/ok.cfg" || echo readable)" readable
+result 'no file: age_mover does not find it unreadable' "$(cfg_unreadable "$T/none.cfg" || echo readable)" readable
 # the other ini reads are of Unraid's own files; a call has its argument next, or on the next line, so a comment is not counted
 READS=$(grep -nE '(parse_plugin_cfg|parse_ini_(file|string)|my_parse_ini_(file|string))\([[:space:]]*([@$"'"'"']|$)' \
     "$PLUGIN"/*.php "$PLUGIN"/*.page plugins/ca.mover.tuning.plg)

@@ -19,8 +19,9 @@ MOVINGFILE="/var/run/mover.moving"
 LOGFOLDER=$(cfg_read "$CONFIG" loggingFolder)
 LOGFOLDER="${LOGFOLDER:-/tmp}/ca.mover.tuning"
 
-# Get the filelistv from config
+# Get the filelistv from config: one path, as age_mover reads it
 SKIPFILESLIST=$(cfg_read "$CONFIG" filelistv)
+trim SKIPFILESLIST
 
 # Budget, not a file count: a file count gives busy schedules the least history.
 MAXLOGBYTES=$((30 * 1024 * 1024))
@@ -154,18 +155,11 @@ for file in $UNRAID_CRON; do
     fi
 done
 
-# get path from $SKIPFILESLIST and prepare packaging location
-if [ -n "$SKIPFILESLIST" ]; then
-    # get ignore paths from the skipfile list
-    skipfiles=$(echo "$SKIPFILESLIST" | tr ' ' '\n')
-    # save paths inside skipfiles path to variable
-    for skipfile in $skipfiles; do
-        if [ -f "$skipfile" ]; then
-            cat "$skipfile" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
-        else
-            echo "# Warning: Skip file not found: $skipfile" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
-        fi
-    done
+# the skip file list's lines
+if [ -f "$SKIPFILESLIST" ]; then
+    cat "$SKIPFILESLIST" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
+elif [ -n "$SKIPFILESLIST" ]; then
+    echo "# Warning: Skip file not found: $SKIPFILESLIST" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
 fi
 
 # copy all config files from "$OVERRIDE_CFGFOLDER"

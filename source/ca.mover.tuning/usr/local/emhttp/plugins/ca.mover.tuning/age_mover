@@ -1361,6 +1361,12 @@ createFilteredFilelist() {
 
         #Check to see if this share has a mover settings override, if yes set overrideFlag and change settings
         SHARETUNINGFILE="${MOVERTUNING_OVERRIDE_CFGFOLDER}/${SHARENAME}.cfg"
+        # read as no override, it would move the share by the global settings
+        if cfg_unreadable "$SHARETUNINGFILE"; then
+            mvlogger "Error: $(qp "$SHARETUNINGFILE") cannot be read, so the share is not moved."
+            mvlogger "=> Skipping"
+            continue
+        fi
         if overrideActive "$SHARETUNINGFILE"; then
             # Start from the global settings so the previous share's override cannot carry over
             [ $overrideFlag = 1 ] && getMoverSettings "$MOVERTUNINGCFGFILE"
@@ -3507,6 +3513,15 @@ warn_freeing_above_moving() {
     fi
 }
 
+# startRefused CODE: ends a start that a check refused, logged by the caller, without the pid file it wrote or a soft
+# stop sent to it; another run's are kept
+startRefused() {
+    if [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ]; then
+        rm -f "$PIDFILE" "$SOFTSTOPFILE"
+    fi
+    exit "$1"
+}
+
 start() {
 
     # Do not start if already running
@@ -3540,8 +3555,7 @@ start() {
         fi
     else
         mvlogger_t "Fatal error: %s does not exist, check this." "failure" "$UNRAIDCFGFILE"
-        rm $SOFTSTOPFILE
-        exit 2
+        startRefused 2
     fi
 
     mvlogger "Starting Mover tuning plugin ..."
@@ -3560,14 +3574,16 @@ start() {
 
     mvlogger "$(titleLine "Global settings" '-')"
 
-    if [ -f "$MOVERTUNINGCFGFILE" ]; then
-        #Get Mover Tuning Settings
-        getMoverSettings "$MOVERTUNINGCFGFILE"
-    else
+    if [ ! -f "$MOVERTUNINGCFGFILE" ]; then
         mvlogger_t "Fatal error: %s does not exist, check this." "failure" "$MOVERTUNINGCFGFILE"
-        rm $SOFTSTOPFILE
-        exit 3
+        startRefused 3
     fi
+    if cfg_unreadable "$MOVERTUNINGCFGFILE"; then
+        mvlogger_t "Fatal error: %s cannot be read, so nothing is moved." "failure" "$MOVERTUNINGCFGFILE"
+        startRefused 3
+    fi
+    #Get Mover Tuning Settings
+    getMoverSettings "$MOVERTUNINGCFGFILE"
 
     # If $TESTMODE is set to "yes", log a warning message indicating that the test mode is enabled and should be disabled to run the mover.
     if [ "$TESTMODE" = "yes" ]; then
@@ -3579,13 +3595,11 @@ start() {
     # Only start if cache enabled and present
     if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ $(ls /boot/config/pools/*.cfg | wc -l) -lt 2 ]; then
         mvlogger_t "Fatal error: cache not enabled and less than 2 pools set up." "failure"
-        rm $SOFTSTOPFILE
-        exit 4
+        startRefused 4
     fi
     if ! mountpoint -q /mnt/user0 && [ $(ls /boot/config/pools/*.cfg | wc -l) -lt 2 ]; then
         mvlogger_t "Fatal error: cache not present, or only cache present, and less than 2 pools set up." "failure"
-        rm $SOFTSTOPFILE
-        exit 5
+        startRefused 5
     fi
 
     #Delete list files over $LISTFILESAGE days old.
@@ -3992,6 +4006,8 @@ watchdog() {
     # run skips the share; an override with moverOverride="yes" may set its own threshold, as getMoverSettings reads it
     while IFS='|' read -r share pool; do
         [ -d "/mnt/$pool" ] || continue
+        # the run leaves the share out (createFilteredFilelist)
+        cfg_unreadable "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" && continue
         moving=$global
         if overrideActive "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg"; then
             override=$(cfg_read "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" movingThreshold)

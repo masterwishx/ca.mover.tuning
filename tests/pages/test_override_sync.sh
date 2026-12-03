@@ -46,6 +46,22 @@ sync 'a Synchronize key with brackets' 'moverOverride="yes"\nsynchronizeCache[]=
 sync 'lines a PHP ini parser refuses' 'moverOverride="yes"\n[x\nfoo(bar)="x"\nnull=1\nsynchronizeCache="yes"\n' yes
 sync 'a form feed after the value' 'moverOverride="yes"\nsynchronizeCache="yes"\f\n' yes
 sync 'an = in the value' 'moverOverride="yes"\nsynchronizeCache="yes=no"\n' 'yes=no'
+# a file that cannot be read (EIO, Linux only): the run leaves the share out, so the page counts it neither way
+if [ -e /proc/self/mem ]; then
+    ln -sfn /proc/self/mem "$T/sh.cfg"
+    CHECKS=$((CHECKS + 2))
+    for side in "age_mover:$(cfg_unreadable "$T/sh.cfg" && echo 'leaves it out')" \
+        "page:$(php -d short_open_tag=1 -r 'require $argv[1]; var_export(mt_override_sync($argv[2]));' "$PLUGIN/perShareMover.php" "$T/sh.cfg" 2>&1)"; do
+        want=${side%%:*}
+        want=$([ "$want" = page ] && echo NULL || echo 'leaves it out')
+        if [ "${side#*:}" = "$want" ]; then
+            echo "ok - an override that cannot be read: ${side%%:*} reads [$want]"
+        else
+            FAILS=$((FAILS + 1))
+            echo "not ok - an override that cannot be read: ${side%%:*} reads [${side#*:}], wanted [$want]"
+        fi
+    done
+fi
 INCLUDES=$(sed -nE "s#.*(require|include)(_once)?[ (]*['\"]/usr/local/emhttp/plugins/ca.mover.tuning/([^'\"]+)['\"].*#\3#p" "$PLUGIN"/*.page | sort -u)
 [ -n "$INCLUDES" ] || { echo "not ok - no page include found to check"; FAILS=$((FAILS + 1)); }
 for inc in $INCLUDES; do

@@ -29,6 +29,16 @@ check "the skip file list's one line is in the package" 1 "$(grep -vc '^# Warnin
 CASE='a command saved in a setting'
 check "it does not run" no "$([ -e "$T/ran" ] && echo yes || echo no)"
 
-rm -rf /boot/config /boot/logs /mnt/user/logs /mnt/user/skip.txt /usr/local/emhttp/plugins/ca.mover.tuning/debug "$T/zipped" \
+CASE='filelistv = " /mnt/user/My Files/skip.txt ": one path, spaces inside it and around it, as age_mover reads it'
+cp "$PLUGIN/default.cfg" "$CFG"
+sed -i 's|^filelistv=.*|filelistv=" /mnt/user/My Files/skip.txt "|' "$CFG"
+mkdir -p "/mnt/user/My Files"
+echo '/mnt/user/sh/keep.txt' >"/mnt/user/My Files/skip.txt"
+rm -rf "$T/zipped"
+timeout 120 "$PLUGIN/debug_mover" >"$T/debug.out" 2>&1
+check "the skip file list's one line is in the package" 1 "$(grep -vc '^# Warning' "$T/zipped/PLUGIN/mover_ignore.txt" 2>&1)"
+check "no skip file reported missing" 0 "$(grep -c '^# Warning' "$T/zipped/PLUGIN/mover_ignore.txt" 2>&1)"
+
+rm -rf /boot/config /boot/logs /mnt/user/logs /mnt/user/skip.txt "/mnt/user/My Files" /usr/local/emhttp/plugins/ca.mover.tuning/debug "$T/zipped" \
     "$T/bin/zip" "$T/ran"
 finish

@@ -13,10 +13,13 @@ $plugin = 'ca.mover.tuning';
 $config_file = '/boot/config/plugins/' . $plugin . '/' . $plugin . '.cfg';
 $config_default_file = '/usr/local/emhttp/plugins/' . $plugin . '/default.cfg';
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/cfg.php';
-$cfg = mt_cfg();
+$cfg = mt_cfg(MT_DEFAULT_CFG, MT_SAVED_CFG, $savedCfg);
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/logFiles.php';
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/cronSchedule.php';
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/perShareMover.php';
+echo mt_cfg_notice($savedCfg, $config_file,
+  _('Error: %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults.'),
+  _('Error: %s does not exist, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults.'));
 $moverLogFiles = array_keys(moverLogFiles($cfg));
 $advancedSettings =  ($cfg['advancedSettings'] != "yes") ? "no" : "yes";
 $advancedFilters =  ($cfg['advancedFilters'] != "yes") ? "no" : "yes";
@@ -1424,7 +1427,7 @@ _(Resynchronize all Primary files to Secondary)_:
 
 &nbsp;
 : <span class="buttons-spaced">
-    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'>
+    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'<?=mt_apply_lock($savedCfg)?>>
     <input type="button" id="DONE" value="_(Done)_" onclick="done()">
     <input type="button" id="Defaults" value="_(Defaults)_" onclick="resetDefaults()">
 <?if ($showMoverButton):?>

@@ -27,7 +27,12 @@ if (mt_share_exists($shareName) === false) {
 }
 $shareCfgText = is_file("/boot/config/shares/$shareName.cfg") ? (string)file_get_contents("/boot/config/shares/$shareName.cfg") : '';
 $shareCFG = "/boot/config/plugins/$plugin/shareOverrideConfig/$shareName.cfg";
-$cfg = parse_share_cfg($plugin, $shareName);
+$cfg = parse_share_cfg($plugin, $shareName, $shareRead);
+$globalCfg = mt_cfg(MT_DEFAULT_CFG, MT_SAVED_CFG, $savedCfg);
+echo mt_cfg_notice($savedCfg, MT_SAVED_CFG, _('Error: %s cannot be read, so Mover Tuning moves nothing.'),
+  _('Error: %s does not exist, so Mover Tuning moves nothing.'));
+echo mt_cfg_notice($shareRead, $shareCFG,
+  _('Error: %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off.'));
 $overrideEnabled = ($cfg['moverOverride'] != "yes") ? "no" : "yes";
 $ageDisabled  = ($cfg['age']  != "yes") ? "disabled" : "";
 $lockAtime = ($cfg['ctime'] == "yes") ? "disabled" : "";
@@ -38,7 +43,6 @@ $sparsnessfDisabled = ($cfg['sparsnessf'] != "yes") ? "disabled" : "";
 $filetypesfDisabled = ($cfg['filetypesf'] != "yes") ? "disabled" : "";
 $filelistfDisabled = ($cfg['filelistf'] != "yes") ? "disabled" : "";
 $omoverthreshDisabled = ($cfg['omovercfg'] != "yes") ? "disabled" : "";
-$globalCfg = mt_cfg();
 // on Use global (empty) the moving threshold in effect is the global one; the ranges below start from it
 $movingSaved = strlen((string)($cfg['movingThreshold'] ?? '')) > 0 ? (int)$cfg['movingThreshold'] : (int)($globalCfg['movingThreshold'] ?? 0);
 $om = $movingSaved + 5;
@@ -451,7 +455,7 @@ _(Ignore All hidden files and directories)_:
 
 &nbsp;
 : <span class="buttons-spaced">
-    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'>
+    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'<?=mt_apply_lock($shareRead)?>>
     <input type="button" id="DONE" value="_(Done)_" onclick="done()">
   </span>
 
@@ -794,7 +798,7 @@ _(Synchronize Primary files to Secondary)_:
 
 &nbsp;
 : <span class="buttons-spaced">
-    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'>
+    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'<?=mt_apply_lock($shareRead)?>>
     <input type="button" id="DONE" value="_(Done)_" onclick="done()">
   </span>
 
