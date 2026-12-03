@@ -56,12 +56,20 @@ MOVERTUNING_DEFAULT_CFGFILE="/usr/local/emhttp/plugins/ca.mover.tuning/default.c
 # cfg_read and cfg_set, beside the script: the CLI starts it through a link in /usr/local/sbin
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cfg.sh" || exit 1
+# logLevel VAR VALUE: VAR is the level of a log setting's VALUE: yes 1, fileOnly 2, no 0. Any other value is 0 too, as
+# the settings page shows it as No, and returns 1
+logLevel() {
+    case $2 in yes) printf -v "$1" 1 ;; fileOnly) printf -v "$1" 2 ;; no) printf -v "$1" 0 ;; *) printf -v "$1" 0 && return 1 ;; esac
+}
+
 # the log and debug levels, and the log folder setting, before getMoverSettings reads the rest
 getLogSettings() {
-    LOGMODE=$(cfg_read "$MOVERTUNINGCFGFILE" logging)
-    LOGLEVEL=$(case "$LOGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 1 ;; esac)
-    DEBUGMODE=$(cfg_read "$MOVERTUNINGCFGFILE" debuglogging)
-    DEBUGLEVEL=$(case "$DEBUGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 0 ;; esac)
+    local mode
+    # an unset logging is Yes, as getMoverSettings then writes it
+    mode=$(cfg_read "$MOVERTUNINGCFGFILE" logging)
+    logLevel LOGLEVEL "${mode:-yes}"
+    mode=$(cfg_read "$MOVERTUNINGCFGFILE" debuglogging)
+    logLevel DEBUGLEVEL "$mode"
     CONFIGLOGFOLDER=$(cfg_read "$MOVERTUNINGCFGFILE" loggingFolder)
 }
 getLogSettings
@@ -397,6 +405,7 @@ escape_find_path() {
 #   IS_CRON=0 → CLI or GUI button (echo + logger)
 #
 # LOGLEVEL:
+#   0 → nothing
 #   1 → echo + log file
 #   2 → log file only
 #
@@ -940,13 +949,9 @@ getMoverSettings() {
             LOGLEVEL=1
         fi
     else
-        if [ "$(cfg logging)" = "no" ]; then
-            LOGLEVEL=0
-        elif [ "$(cfg logging)" = "yes" ]; then
-            LOGLEVEL=1
-        else
-            LOGLEVEL=2
-        fi
+        # this line at level 1: read as No, the value would leave no sign of why the mover log stays empty
+        logLevel LOGLEVEL "$(cfg logging)" ||
+            LOGLEVEL=1 mvlogger "Logging \"$(cfg logging)\" is not no, yes or fileOnly: read as No"
         mvlogger "Logging: $(cfg logging)"
     fi
 
@@ -957,13 +962,8 @@ getMoverSettings() {
             DEBUGLEVEL=0
         fi
     else
-        if [ "$(cfg debuglogging)" = "no" ]; then
-            DEBUGLEVEL=0
-        elif [ "$(cfg debuglogging)" = "yes" ]; then
-            DEBUGLEVEL=1
-        else
-            DEBUGLEVEL=2
-        fi
+        logLevel DEBUGLEVEL "$(cfg debuglogging)" ||
+            mvlogger "Debug Logging \"$(cfg debuglogging)\" is not no, yes or fileOnly: read as No"
         mvlogger "Debug Logging: $(cfg debuglogging)"
     fi
 

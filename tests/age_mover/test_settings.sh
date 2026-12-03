@@ -231,8 +231,8 @@ switch moveEmptyFolders MOVE_EMPTY_FOLDERS "y es"
 switch synchronizeCache SYNCHRONIZECACHE "y es" sizefSync yes
 switch resynchronizeCache RESYNCHRONIZECACHE "y es" sizefSync yes
 switch sizefSync SYNC_SIZE 0 sizeinMSync 5
-switch debuglogging DEBUGLEVEL 2
-switch logging LOGLEVEL 2
+switch debuglogging DEBUGLEVEL 0
+switch logging LOGLEVEL 0
 
 # keyed <case> <sed script> <AGE>: the case's config, the sed script applied, read again; a key reads as the pages read it:
 # spaces around it, or a BOM before the first one, do not count, and the last one counts
@@ -279,6 +279,38 @@ sed -i 's/^logging=.*/logging=fileOnly/; s/^debuglogging=.*/ debuglogging = "yes
 check "log level, debug level, log folder" "2 1 /mnt/user/logs" \
     "$(getLogSettings 2>&1; echo "$LOGLEVEL $DEBUGLEVEL $CONFIGLOGFOLDER")"
 ENDED=$((ENDED + 1))
+# log_level <logging> <debuglogging> <log level> <debug level> <log lines> [stdout lines]: the two set as given (both
+# empty: removed), read at the start and by getMoverSettings as a run reads them: the same levels from both, and the lines
+# about them in the mover log and on stdout (syslog under cron; the log lines unless given)
+log_level() {
+    local name="logging \"$1\", debuglogging \"$2\""
+    [ -n "$1$2" ] || name="logging and debuglogging removed"
+    STARTED=$((STARTED + 1))
+    begin "$name: the same levels at the start and later"
+    sed -i '/^logging=/d; /^debuglogging=/d' "$T/cfg"
+    [ -z "$1" ] || printf '\nlogging="%s"' "$1" >>"$T/cfg"
+    [ -z "$2" ] || printf '\ndebuglogging="%s"' "$2" >>"$T/cfg"
+    check "log and debug levels at the start" "$3 $4" "$(getLogSettings 2>&1; echo "$LOGLEVEL $DEBUGLEVEL")"
+    getLogSettings
+    : >"$MOVER_LOG"
+    getMoverSettings "$T/cfg" >"$T/stdout" 2>"$T/setting.err"
+    check "log and debug levels from getMoverSettings" "$3 $4" "$LOGLEVEL $DEBUGLEVEL"
+    check "the mover log's lines about logging" "$5" "$(log | grep -F 'Logging')"
+    check "stdout's lines about logging" "${6-$5}" "$(grep -F 'Logging' "$T/stdout")"
+    rm -f "$T/stdout"
+    quiet
+    ENDED=$((ENDED + 1))
+}
+W='is not no, yes or fileOnly: read as No'
+log_level yes yes 1 1 $'Logging: yes\nDebug Logging: yes'
+log_level fileOnly fileOnly 2 2 $'Logging: fileOnly\nDebug Logging: fileOnly' ''
+log_level no no 0 0 ''
+# a value the settings page does not write reads as No, as the page shows it; a line says so (for logging, even though
+# logging is then off)
+log_level Yes Yes 0 0 "Logging \"Yes\" $W"
+log_level "y es" "y es" 0 0 "Logging \"y es\" $W"
+log_level yes Yes 1 0 $'Logging: yes\nDebug Logging "Yes" '"$W"$'\nDebug Logging: Yes'
+log_level "" "" 1 0 $'No Logging argument provided, defaulting to yes\nNo Debug Logging argument provided, defaulting to no'
 
 # the CLI's age_mover, a link in /usr/local/sbin, finds cfg.sh beside the script it links to
 STARTED=$((STARTED + 1))
