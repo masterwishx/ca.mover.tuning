@@ -329,8 +329,11 @@ override() {
     shift
     mkdir -p "$O"
     printf '%s\n' "$@" >"$O/sh.cfg"
-    getMoverSettings "$O/sh.cfg" "$mode" >/dev/null 2>"$T/setting.err" &&
-        getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err" || { echo "override: getMoverSettings failed" >&2; exit 2; }
+    if ! getMoverSettings "$O/sh.cfg" "$mode" >/dev/null 2>"$T/setting.err" ||
+        ! getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"; then
+        echo "override: getMoverSettings failed" >&2
+        exit 2
+    fi
 }
 # sync_dates <override's lastCacheSync lines> <log lines>: a sync from primary on share sh, then the dates it set
 sync_dates() {
@@ -362,6 +365,7 @@ done
 begin "the share loop reads each active override with its share's cache mode: only the cache:yes one gets the sync date" \
     synchronizeCache yes
 # shares on a pool not here: the loop reads their settings, then skips them. overrideFlag as age_mover starts it
+# shellcheck disable=SC2034 # read by createFilteredFilelist
 CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
 mkdir -p "$CFGPATH" "$O"
 printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="nopool"' >"$CFGPATH/sh.cfg"
