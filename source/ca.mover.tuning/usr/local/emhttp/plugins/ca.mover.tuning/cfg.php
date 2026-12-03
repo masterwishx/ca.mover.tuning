@@ -19,6 +19,7 @@ function mt_cfg_file($file)
         $value = trim($pair[1] ?? '', $space);
         $value = substr($value, -1) === '"' ? substr($value, 0, -1) : $value;
         $value = substr($value, 0, 1) === '"' ? substr($value, 1) : $value;
+        $value = str_replace('\\"', '"', $value);
         $cfg[trim(preg_replace('/^\xEF\xBB\xBF/', '', $pair[0]), $space)] = trim($value, $space) === '' ? '' : $value;
     }
     return $cfg;
