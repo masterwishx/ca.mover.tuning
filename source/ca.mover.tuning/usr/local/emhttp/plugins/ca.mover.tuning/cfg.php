@@ -66,6 +66,13 @@ function mt_cfg_lock(&$error = null)
     return false;
 }
 
+/** Unraid's notification of MT_LOG_MESSAGE, with age_mover's unraid_notify subject, level and link; $docroot: Unraid's */
+function mt_notify($docroot = '/usr/local/emhttp')
+{
+    putenv("MT_NOTIFY=$docroot/webGui/scripts/notify");
+    exec('"$MT_NOTIFY" -s "Mover Tuning Notification" -d "$MT_LOG_MESSAGE" -i warning -l "/Settings/Scheduler"');
+}
+
 /** The saved settings over default.cfg's, as Unraid's parse_plugin_cfg merges them; $saved gets mt_cfg_file's read */
 function mt_cfg($defaultFile = MT_DEFAULT_CFG, $savedFile = MT_SAVED_CFG, &$saved = null)
 {
