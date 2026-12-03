@@ -36,7 +36,7 @@ function mt_cfg_file($file)
     return $cfg;
 }
 
-/** Whether $read, mt_cfg_file's read of $file, found no file: the plg's install and Defaults always write the saved one */
+/** Whether $read, mt_cfg_file's read of $file, found no file: the plg's install writes a missing saved one, Defaults too */
 function mt_cfg_missing($read, $file)
 {
     return $read === [] && file_exists($file) === false;

@@ -58,7 +58,7 @@ function refuseUnreadable()
     }
     putenv("MT_LOG_MESSAGE=Error: " . MT_SAVED_CFG . " $why, so no move was started.");
     exec('logger -t move "$MT_LOG_MESSAGE"');
-    // as age_mover's unraid_notify sends it; the notify setting cannot be read either
+    // unraid_notify's subject, level and link (age_mover); the notify setting cannot be read either
     exec('/usr/local/emhttp/webGui/scripts/notify -s "Mover Tuning Notification" -d "$MT_LOG_MESSAGE" -i warning -l "/Settings/Scheduler"');
     if ($bash === true) {
         echo getenv("MT_LOG_MESSAGE") . "\n";

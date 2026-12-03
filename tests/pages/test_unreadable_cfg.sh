@@ -149,9 +149,8 @@ result "Apply: a settings file that cannot be read keeps it off, locked against 
 result 'Apply: a settings file that reads' "$(lock "$P/default.cfg")" ''
 result 'Apply: no settings file' "$(lock "$T/none.cfg")" ''
 
-# render <page> <PHP blocks of its head> <PHP before them>: the page's head as shipped, then its Apply buttons, with paths
-# under $R and Unraid's _() and $var stood in, under Unraid 7.4.1's error_reporting and evalContent.php handler (its
-# error_log left out); blank lines left out
+# render <page> <PHP blocks of its head> <PHP before them>: the head as shipped, then the Apply buttons, paths under $R, under
+# Unraid 7.4.1's error_reporting and evalContent.php handler (no error_log); stand-ins in the PHP before; no blank lines
 render() {
     {
         printf '<?php if (function_exists("_") === false) { function _($s) { return $s; } } error_reporting(22517);
