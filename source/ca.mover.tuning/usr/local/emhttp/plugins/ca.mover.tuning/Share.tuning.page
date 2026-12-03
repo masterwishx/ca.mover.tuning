@@ -29,10 +29,15 @@ $shareCfgText = is_file("/boot/config/shares/$shareName.cfg") ? (string)file_get
 $shareCFG = "/boot/config/plugins/$plugin/shareOverrideConfig/$shareName.cfg";
 $cfg = parse_share_cfg($plugin, $shareName, $shareRead);
 $globalCfg = mt_cfg(MT_DEFAULT_CFG, MT_SAVED_CFG, $savedCfg);
-echo mt_cfg_notice($savedCfg, MT_SAVED_CFG, _('Error: %s cannot be read, so Mover Tuning moves nothing.'),
-  _('Error: %s does not exist, so Mover Tuning moves nothing.'));
-echo mt_cfg_notice($shareRead, $shareCFG,
-  _('Error: %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off.'));
+echo mt_cfg_notice($savedCfg, MT_SAVED_CFG, [
+  'unreadable' => _('Error: %s cannot be read, so Mover Tuning moves nothing.'),
+  'missing' => _('Error: %s does not exist, so Mover Tuning moves nothing.'),
+  'empty' => _('Error: %s holds no settings, so Mover Tuning moves nothing.'),
+]);
+echo mt_cfg_notice($shareRead, $shareCFG, [
+  'unreadable' => _('Error: %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off.'),
+  'empty' => _('Error: %s holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off.'),
+]);
 $overrideEnabled = ($cfg['moverOverride'] != "yes") ? "no" : "yes";
 $ageDisabled  = ($cfg['age']  != "yes") ? "disabled" : "";
 $lockAtime = ($cfg['ctime'] == "yes") ? "disabled" : "";

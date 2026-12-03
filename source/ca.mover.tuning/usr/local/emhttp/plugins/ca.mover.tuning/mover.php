@@ -40,20 +40,17 @@ function logger($string)
 }
 
 /**
- * End a start whose saved settings are missing or cannot be read, as default.cfg's stand in for them in $cfg: the Error
- * goes to syslog and a notification whatever the settings, and to the terminal of a CLI start.
+ * End a start whose saved settings are missing, cannot be read or hold none, as default.cfg's stand in for them in $cfg:
+ * the Error goes to syslog and a notification whatever the settings, and to the terminal of a CLI start.
  *
  * @return void
  */
-function refuseUnreadable()
+function refuseWithoutSettings()
 {
     global $savedCfg, $bash;
 
-    if ($savedCfg === false) {
-        $why = "cannot be read";
-    } elseif (mt_cfg_missing($savedCfg, MT_SAVED_CFG) === true) {
-        $why = "does not exist";
-    } else {
+    $why = MT_CFG_WHY[mt_cfg_state($savedCfg, MT_SAVED_CFG)] ?? '';
+    if ($why === '') {
         return;
     }
     putenv("MT_LOG_MESSAGE=Error: " . MT_SAVED_CFG . " $why, so no move was started.");
@@ -292,7 +289,7 @@ function startMover()
     }
 
     if ($options === "start") {
-        refuseUnreadable();
+        refuseWithoutSettings();
     }
 
     [$niceLevel, $ioLevel] = moverPriority();
@@ -357,9 +354,9 @@ function startMover()
     }
 }
 
-// before the cron gates, which would read default.cfg's moverDisabled and parity in place of settings that cannot be read
+// before the cron gates, which would read default.cfg's moverDisabled and parity in place of the saved settings
 if ($force === true || $share === true || $cron === true) {
-    refuseUnreadable();
+    refuseWithoutSettings();
 }
 
 if ($force === true) {

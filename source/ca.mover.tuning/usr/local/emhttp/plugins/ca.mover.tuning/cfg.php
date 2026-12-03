@@ -6,6 +6,10 @@ const MT_DEFAULT_CFG = '/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg';
 const MT_SAVED_CFG = '/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg';
 // cfg.sh's CFG_LOCK_FILE
 const MT_CFG_LOCK = '/var/run/ca.mover.tuning.cfg.lock';
+// a setting's name; cfg.sh's cfg_state matches the same
+const MT_CFG_NAME = '/\A[A-Za-z0-9_]+\z/';
+// what an Error says of a file in each mt_cfg_state
+const MT_CFG_WHY = ['missing' => 'does not exist', 'unreadable' => 'cannot be read', 'empty' => 'holds no settings'];
 
 /** One config file's settings, each as cfg_read gives it: [] when the file is not there, false when it cannot be read */
 function mt_cfg_file($file)
@@ -28,7 +32,8 @@ function mt_cfg_file($file)
     $space = " \t\n\r\x0B\x0C";
     $cfg = [];
     foreach ($lines as $line) {
-        $pair = explode('=', $line, 2);
+        // NULs go, as bash's read drops them in cfg_read
+        $pair = explode('=', str_replace("\0", '', $line), 2);
         $value = trim($pair[1] ?? '', $space);
         $value = substr($value, -1) === '"' ? substr($value, 0, -1) : $value;
         $value = substr($value, 0, 1) === '"' ? substr($value, 1) : $value;
@@ -38,10 +43,16 @@ function mt_cfg_file($file)
     return $cfg;
 }
 
-/** Whether $read, mt_cfg_file's read of $file, found no file: the plg's install writes a missing saved one, Defaults too */
-function mt_cfg_missing($read, $file)
+/** $file's state by $read, mt_cfg_file's read of it: missing, unreadable, empty (no setting) or '', as cfg.sh's cfg_state */
+function mt_cfg_state($read, $file)
 {
-    return $read === [] && file_exists($file) === false;
+    if ($read === false) {
+        return 'unreadable';
+    }
+    if (preg_grep(MT_CFG_NAME, array_keys($read)) !== []) {
+        return '';
+    }
+    return file_exists($file) === true ? 'empty' : 'missing';
 }
 
 /** cfg.sh's config lock, taken: the handle, held until closed or the request ends; false and $error when it is not */

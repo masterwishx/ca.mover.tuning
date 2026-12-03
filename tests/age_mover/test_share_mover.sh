@@ -404,6 +404,15 @@ log_lacks 'defaulting'
 cache_is sh sh/a.txt
 check 'no pid file' '' "$(cat /var/run/mover.pid 2>/dev/null)"
 
+share 'a plugin config of NUL bytes, as a crash during a write can leave' yes
+rm -f "$CFG" && head -c 4096 /dev/zero >"$CFG"
+mk cache sh/a.txt
+run 3
+log_has "Fatal error: $CFG holds no settings, so nothing is moved."
+log_lacks 'defaulting'
+cache_is sh sh/a.txt
+check 'the config left as it was' '4096 0' "$(wc -c <"$CFG") $(tr -d '\000' <"$CFG" | wc -c)"
+
 share 'turbo on, saved with spaces around the =' yes
 sed -i 's|^enableTurbo=.*|enableTurbo = "yes"|' "$CFG"
 cp "$CFG" "$T/cfg.before"

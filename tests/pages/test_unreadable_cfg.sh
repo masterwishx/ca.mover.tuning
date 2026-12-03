@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # the $ in PHP code and in the stand-ins' text is literal
-# mover.php and the settings pages' helpers on a plugin config that cannot be read or is missing; stand-ins record what
+# mover.php and the settings pages' helpers on a plugin config that cannot be read, is missing or holds no settings; stand-ins record what
 # mover.php starts and logs. A link to /proc/self/mem is a config on a failing flash drive: it opens, its read fails (EIO)
 cd "$(dirname "$0")/../.." || exit 2
 PLUGIN=source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
@@ -27,7 +27,7 @@ mkdir -p "$P" "$R/usr/local/emhttp/plugins/dynamix/include" "$R/usr/local/emhttp
 : >"$R/usr/local/emhttp/plugins/dynamix/include/Wrappers.php"
 # relocated: the paths in a file, or in a page's code, under $R
 relocated() { sed "s#/usr/local/#$R/usr/local/#g; s#/boot/#$R/boot/#g; s#/var/#$R/var/#g" "$@"; }
-for f in mover.php cfg.php perShareMover.php logFiles.php cronSchedule.php; do
+for f in mover.php cfg.php perShareMover.php logFiles.php cronSchedule.php updateCron.php; do
     relocated "$PLUGIN/$f" >"$P/$f" || exit 2
 done
 cp "$PLUGIN/default.cfg" "$P/default.cfg" || exit 2
@@ -115,6 +115,13 @@ rm "$CFG"
 refused 'no config' 'does not exist'
 mover bash stop
 result 'no config, stop: the stop reaches the mover' "$(ran)" 'age_mover stop'
+: >"$CFG"
+refused 'an empty config' 'holds no settings'
+head -c 4096 /dev/zero >"$CFG"
+refused 'a config of NUL bytes, as a crash during a write can leave' 'holds no settings'
+mover bash stop
+result 'a config that holds no settings, stop: the stop reaches the mover' "$(ran)" 'age_mover stop'
+rm "$CFG"
 
 ln -s /proc/self/mem "$CFG"
 refused 'a config that cannot be read' 'cannot be read'
@@ -130,24 +137,57 @@ mover crond start
 result 'a config that cannot be read, a scheduled run during a parity check: the syslog lines' "$(logged)" "$ERR"
 var
 
+# updateCron.php sync, which the plg's install runs at boot: settings it cannot use leave the cron files as they are, as
+# default.cfg's would remove them all
+sync_crons() {
+    rm -f "$T/syslog"
+    (cd "$T" && PATH=$T/bin:$PATH php "$P/updateCron.php" sync >"$T/out" 2>&1)
+    RC=$?
+}
+crons() { (cd "${CFG%/*}" && grep -H '' ./*.cron 2>&1); }
+rm "$CFG" && sed -E 's/^(force|watchdog)=.*/\1="yes"/; s/^cron=.*/cron="0 4 * * *"/; s/^moverTuneCron=.*/moverTuneCron="0 3 * * *"/' \
+    "$P/default.cfg" >"$CFG"
+sync_crons
+CRONS=$(crons)
+result 'updateCron.php sync, settings with schedules: the three cron files' "$(printf '%s\n' "$CRONS" | grep -c '/usr/local/')" 3
+for c in 'empty:holds no settings' 'NUL bytes:holds no settings' 'EIO:cannot be read'; do
+    rm "$CFG"
+    case ${c%%:*} in
+    empty) : >"$CFG" ;;
+    NUL*) head -c 4096 /dev/zero >"$CFG" ;;
+    EIO) ln -s /proc/self/mem "$CFG" ;;
+    esac
+    sync_crons
+    result "updateCron.php sync, a config of ${c%%:*}: the cron files as they were" "$(crons)" "$CRONS"
+    result "updateCron.php sync, a config of ${c%%:*}: the syslog line" "$(logged)" \
+        "-t move Error: $CFG ${c#*:}, so the cron files are left as they are."
+    result "updateCron.php sync, a config of ${c%%:*}: exit status" "$RC" 1
+done
+
 # the settings pages' notice, a path the page shows as text, and their Apply button
-NOTICE='require $argv[1]; echo mt_cfg_notice(mt_cfg_file($argv[2]), $argv[2], "Error: %s cannot be read.", $argv[3]);'
-notice() { php -d short_open_tag=1 -r "$NOTICE" "$PLUGIN/perShareMover.php" "$1" "${2:-}" 2>&1; }
+NOTICE='require $argv[1]; echo mt_cfg_notice(mt_cfg_file($argv[2]), $argv[2], json_decode($argv[3], true));'
+# notice <file> [templates, JSON]: each state's text, all three unless given
+notice() {
+    php -d short_open_tag=1 -r "$NOTICE" "$PLUGIN/perShareMover.php" "$1" \
+        "${2:-{\"unreadable\":\"Error: %s cannot be read.\",\"missing\":\"Error: %s does not exist.\",\"empty\":\"Error: %s holds no settings.\"\}}" 2>&1
+}
 LOCK='require $argv[1]; echo mt_apply_lock(mt_cfg_file($argv[2]));'
 lock() { php -d short_open_tag=1 -r "$LOCK" "$PLUGIN/perShareMover.php" "$1" 2>&1; }
 ln -s /proc/self/mem "$T/a<b&c.cfg"
 result 'notice: a settings file that cannot be read' "$(notice "$T/a<b&c.cfg")" \
     "<p class='notice'>Error: $T/a&lt;b&amp;c.cfg cannot be read.</p>"
 result 'notice: a settings file that reads' "$(notice "$P/default.cfg")" ''
-result 'notice: no settings file, and no text for that' "$(notice "$T/none.cfg")" ''
-result 'notice: no settings file, with a text for that' "$(notice "$T/none.cfg" 'Error: %s does not exist.')" \
+result 'notice: no settings file, and no text for that' "$(notice "$T/none.cfg" '{"unreadable":"x %s","empty":"y %s"}')" ''
+result 'notice: no settings file, with a text for that' "$(notice "$T/none.cfg")" \
     "<p class='notice'>Error: $T/none.cfg does not exist.</p>"
 : >"$T/empty.cfg"
-result 'notice: an empty settings file is no missing one' "$(notice "$T/empty.cfg" 'Error: %s does not exist.')" ''
+result 'notice: an empty settings file' "$(notice "$T/empty.cfg")" "<p class='notice'>Error: $T/empty.cfg holds no settings.</p>"
+result 'notice: an empty settings file, and no text for that' "$(notice "$T/empty.cfg" '{"unreadable":"x %s","missing":"y %s"}')" ''
 result "Apply: a settings file that cannot be read keeps it off, locked against Unraid's change handler" \
     "$(lock "$T/a<b&c.cfg")" " class='lock' disabled"
 result 'Apply: a settings file that reads' "$(lock "$P/default.cfg")" ''
 result 'Apply: no settings file' "$(lock "$T/none.cfg")" ''
+result 'Apply: an empty settings file, as Apply writes its settings' "$(lock "$T/empty.cfg")" ''
 
 # render <page> <PHP blocks of its head> <PHP before them>: the head as shipped, then the Apply buttons, paths under $R, under
 # Unraid 7.4.1's error_reporting and evalContent.php handler (no error_log); stand-ins in the PHP before; no blank lines
@@ -184,12 +224,20 @@ result 'Share.tuning.page, no config: the notice, and Apply on' "$(share_page)" 
 ln -s /proc/self/mem "$CFG"
 result 'Share.tuning.page, a config that cannot be read: the notice, and Apply on for the share override' "$(share_page)" \
     "<p class='notice'>Error: $CFG cannot be read, so Mover Tuning moves nothing.</p>"$'\n'"$APPLY"$'\n'"$APPLY"
+rm "$CFG" && head -c 4096 /dev/zero >"$CFG"
+result 'Mover.tuning.page, a config of NUL bytes: the notice, and Apply on, as it writes the settings' "$(mover_page)" \
+    "<p class='notice'>Error: $CFG holds no settings, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults.</p>"$'\n'"$APPLY"
+result 'Share.tuning.page, a config of NUL bytes: the notice, and Apply on' "$(share_page)" \
+    "<p class='notice'>Error: $CFG holds no settings, so Mover Tuning moves nothing.</p>"$'\n'"$APPLY"$'\n'"$APPLY"
 rm "$CFG" && cp "$P/default.cfg" "$CFG"
 result 'Mover.tuning.page, a config that reads: Apply alone' "$(mover_page)" "$APPLY"
 result 'Share.tuning.page, a config that reads and no share override: Apply alone' "$(share_page)" "$APPLY"$'\n'"$APPLY"
 ln -s /proc/self/mem "$O/sh.cfg"
 result "Share.tuning.page, a share override that cannot be read: its notice, and both Apply buttons off" "$(share_page)" \
     "<p class='notice'>Error: $O/sh.cfg cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off.</p>"$'\n'"$LOCKED"$'\n'"$LOCKED"
+rm "$O/sh.cfg" && : >"$O/sh.cfg"
+result "Share.tuning.page, an empty share override: its notice, and Apply on" "$(share_page)" \
+    "<p class='notice'>Error: $O/sh.cfg holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off.</p>"$'\n'"$APPLY"$'\n'"$APPLY"
 rm "$O/sh.cfg"
 
 echo "# test_unreadable_cfg.sh: $((CHECKS - FAILS)) of $CHECKS checks passed"

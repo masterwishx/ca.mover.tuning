@@ -1339,6 +1339,7 @@ scriptLabel() {
 }
 
 createFilteredFilelist() {
+    local why
     mvlogger "$(titleLine 'FILTERING FILES' '*')"
 
     # create a file containing the list off all shareUseCache yes or prefer whith this format:
@@ -1363,8 +1364,9 @@ createFilteredFilelist() {
         #Check to see if this share has a mover settings override, if yes set overrideFlag and change settings
         SHARETUNINGFILE="${MOVERTUNING_OVERRIDE_CFGFOLDER}/${SHARENAME}.cfg"
         # read as no override, it would move the share by the global settings
-        if cfg_unreadable "$SHARETUNINGFILE"; then
-            mvlogger "Error: $(qp "$SHARETUNINGFILE") cannot be read, so the share is not moved."
+        why=$(overrideUnusable "$SHARETUNINGFILE")
+        if [ -n "$why" ]; then
+            mvlogger "Error: $(qp "$SHARETUNINGFILE") $why, so the share is not moved."
             mvlogger "=> Skipping"
             continue
         fi
@@ -3575,14 +3577,20 @@ start() {
 
     mvlogger "$(titleLine "Global settings" '-')"
 
-    if [ ! -f "$MOVERTUNINGCFGFILE" ]; then
+    case $(cfg_state "$MOVERTUNINGCFGFILE") in
+    missing)
         mvlogger_t "Fatal error: %s does not exist, check this." "failure" "$MOVERTUNINGCFGFILE"
         startRefused 3
-    fi
-    if cfg_unreadable "$MOVERTUNINGCFGFILE"; then
+        ;;
+    unreadable)
         mvlogger_t "Fatal error: %s cannot be read, so nothing is moved." "failure" "$MOVERTUNINGCFGFILE"
         startRefused 3
-    fi
+        ;;
+    empty)
+        mvlogger_t "Fatal error: %s holds no settings, so nothing is moved." "failure" "$MOVERTUNINGCFGFILE"
+        startRefused 3
+        ;;
+    esac
     #Get Mover Tuning Settings
     getMoverSettings "$MOVERTUNINGCFGFILE"
 
@@ -4022,7 +4030,7 @@ watchdog() {
     while IFS='|' read -r share pool; do
         [ -d "/mnt/$pool" ] || continue
         # the run leaves the share out (createFilteredFilelist)
-        cfg_unreadable "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" && continue
+        [ -z "$(overrideUnusable "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg")" ] || continue
         moving=$global
         if overrideActive "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg"; then
             override=$(cfg_read "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" movingThreshold)

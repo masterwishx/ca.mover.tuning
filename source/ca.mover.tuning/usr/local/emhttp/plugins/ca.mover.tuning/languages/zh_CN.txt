@@ -48,6 +48,9 @@ Error %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save th
 Error %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off=错误：无法读取 %s，因此遵循过滤器的运行会跳过此共享，这些设置也无法保存，覆盖显示为关闭。
 Error %s does not exist, so Mover Tuning moves nothing=错误：%s 不存在，因此 Mover Tuning 不会移动任何文件。
 Error %s does not exist, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=错误：%s 不存在，因此在保存这些设置之前 Mover Tuning 不会移动任何文件，下方显示的是默认值。
+Error %s holds no settings, so Mover Tuning moves nothing=错误：%s 不包含任何设置，因此 Mover Tuning 不会移动任何文件。
+Error %s holds no settings, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=错误：%s 不包含任何设置，因此在保存这些设置之前 Mover Tuning 不会移动任何文件，下方显示的是默认值。
+Error %s holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off=错误：%s 不包含任何设置，因此在保存这些设置之前，遵循过滤器的运行会跳过此共享，覆盖显示为关闭。
 Error checking mover status Please refresh the page=检查 Mover 状态时出错，请刷新页面。
 Error Config file %s not found=错误：找不到配置文件“%s”。
 Error Failed to convert CRLF line endings in %s Check file permissions=错误：无法转换 %s 中的 CRLF 换行符，请检查文件权限。
@@ -59,6 +62,7 @@ Failed to reset Mover Tuning Check the logs=重置 Mover Tuning 失败，请查�
 Failed to start Mover Tuning Check the logs=启动 Mover Tuning 失败，请查看日志。
 Fatal error %s cannot be read, so nothing is moved=严重错误：无法读取 %s，因此不会移动任何文件。
 Fatal error %s does not exist, check this=严重错误：%s 不存在，请检查。
+Fatal error %s holds no settings, so nothing is moved=严重错误：%s 不包含任何设置，因此不会移动任何文件。
 Fatal error cache not enabled and less than 2 pools set up=严重错误：未启用缓存，且设置的存储池少于 2 个。
 Fatal error cache not present, or only cache present, and less than 2 pools set up=严重错误：缓存不存在或只有缓存，且设置的存储池少于 2 个。
 File and Syslog=文件（及系统日志）

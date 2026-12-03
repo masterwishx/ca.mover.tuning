@@ -36,6 +36,15 @@ refused 'a plugin config that cannot be read' 3 "Fatal error: $T/cfg cannot be r
 log_lacks 'Using global'
 check "nothing on stderr" "" "$(cat "$T/start.err")"
 
+# what a crash during a write can leave: start writes nothing into it either
+rm -f "$T/cfg" && : >"$T/cfg"
+refused 'an empty plugin config' 3 "Fatal error: $T/cfg holds no settings, so nothing is moved."
+check "the config left empty" 0 "$(wc -c <"$T/cfg")"
+head -c 4096 /dev/zero >"$T/cfg"
+refused 'a plugin config of NUL bytes' 3 "Fatal error: $T/cfg holds no settings, so nothing is moved."
+check "the config left as it was" '4096 0' "$(wc -c <"$T/cfg") $(tr -d '\000' <"$T/cfg" | wc -c)"
+log_lacks 'Using global'
+
 rm -f "$T/cfg"
 refused 'no plugin config' 3 "Fatal error: $T/cfg does not exist, check this."
 

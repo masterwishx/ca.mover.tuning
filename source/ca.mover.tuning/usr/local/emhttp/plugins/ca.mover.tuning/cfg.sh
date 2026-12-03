@@ -10,7 +10,7 @@ trim() {
 }
 
 # cfg_read FILE KEY: KEY's value in FILE, without its outer quotes. The last KEY line counts, as on the settings pages.
-# Prints nothing for a key not set, a value of only spaces, or a file it cannot read (cfg_unreadable tells that apart)
+# Prints nothing for a key not set, a value of only spaces, or a file it cannot read (cfg_state tells that apart)
 cfg_read() {
     local line key val value="" bare
     [ -r "$1" ] || return 0
@@ -37,10 +37,26 @@ cfg_read() {
     echo "$value"
 }
 
-# cfg_unreadable FILE: whether FILE is there but cannot be read to its end (a failing flash), as cfg.php's mt_cfg_file
-# gives false
-cfg_unreadable() {
-    [ -e "$1" ] && ! cat -- "$1" >/dev/null 2>&1
+# cfg_state FILE: missing, unreadable (a failing flash), empty (no line names a setting: a crash during a write can leave
+# nothing or NULs), or nothing when FILE holds settings, as cfg.php's mt_cfg_state
+cfg_state() {
+    if [ ! -e "$1" ]; then
+        echo missing
+    elif ! cat -- "$1" >/dev/null 2>&1; then
+        echo unreadable
+    # NULs dropped, as cfg_read's read drops them; a name as cfg.php's MT_CFG_NAME
+    elif ! tr -d '\000' <"$1" | LC_ALL=C grep -q "$(cfg_line '[A-Za-z0-9_]\+' '\(=\|$\)')"; then
+        echo empty
+    fi
+}
+
+# cfg_why STATE: what an Error says of a file in that cfg_state, as cfg.php's MT_CFG_WHY
+cfg_why() {
+    case $1 in
+    missing) echo 'does not exist' ;;
+    unreadable) echo 'cannot be read' ;;
+    empty) echo 'holds no settings' ;;
+    esac
 }
 
 # overrideActive FILE: whether the share override FILE is turned on
@@ -48,9 +64,17 @@ overrideActive() {
     [ "$(cfg_read "$1" moverOverride)" = yes ]
 }
 
-# cfg_line KEY: the pattern, for grep and sed, of a line cfg_read takes as KEY
+# overrideUnusable FILE: cfg_why of a share override FILE a run leaves its share out for, which reads as off; nothing for a
+# missing one, which is off
+overrideUnusable() {
+    local state
+    state=$(cfg_state "$1")
+    [ "$state" = missing ] || cfg_why "$state"
+}
+
+# cfg_line KEY [END]: the pattern, for grep and sed, of a line cfg_read takes as KEY; END, = unless given, follows the key
 cfg_line() {
-    printf '^\\(\xef\xbb\xbf\\)\\?[[:space:]]*%s[[:space:]]*=' "$1"
+    printf '^\\(\xef\xbb\xbf\\)\\?[[:space:]]*%s[[:space:]]*%s' "$1" "${2-=}"
 }
 
 # cfg_has FILE KEY: whether FILE has a KEY line, blank or not
