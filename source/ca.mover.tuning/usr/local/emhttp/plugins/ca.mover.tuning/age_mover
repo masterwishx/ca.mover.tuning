@@ -100,6 +100,8 @@ LINKEDFILES=0
 SYNCFAILED=0
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once: the end of the run resets only these
 RUN_ONCE_READ=""
+# a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
+SYNC_MARK_READ=""
 COUNT_SECONDARY_FILES=0
 overrideFlag=0
 UNRAID_MOVER_LOGLEVEL=0
@@ -865,10 +867,12 @@ getMoverSettings() {
             cfg_default synchronizeCache no
             SYNCHRONIZECACHE="no"
         fi
+        [ "$SYNCHRONIZECACHE" = yes ] && SYNC_MARK_READ+="$config_file"$'\n'
         LASTCACHESYNC=$(cfg lastCacheSync)
 
     elif [ -n "$(cfg synchronizeCache)" ]; then
         SYNCHRONIZECACHE=$(cfg synchronizeCache)
+        [ "$SYNCHRONIZECACHE" = yes ] && SYNC_MARK_READ+="$config_file"$'\n'
         # the mark goes with the setting: a share without its own keeps the global mark
         LASTCACHESYNC=$(cfg lastCacheSync)
     fi
@@ -3430,19 +3434,14 @@ processTheMoves() {
         awk -F'|' '$11 ~ /^sync / { found = 1; exit } END { exit !found }' "$MOVER_ACTIONLIST"; then
         EPOCH=$(date --date="${NOW:0:4}-${NOW:5:2}-${NOW:8:2} ${NOW:11:2}:${NOW:13:2}:${NOW:15:2}" +%s)
 
-        mvlogger "Set last sync date in config file/s: $EPOCH = $NOW"
-        # Check main config and overrides if last sync date exist, then edit or add it to configs
-        for config_file in "$MOVERTUNINGCFGFILE" "${MOVERTUNING_OVERRIDE_CFGFOLDER}"/*.cfg; do
-            # If config file exist
-            if [[ -f "$config_file" ]]; then
-                # an override is read only while it is active, so an inactive one keeps its mark for when it is enabled again
-                # through cfg, so a Yes written with the spacing cfg accepts moves the mark too
-                if [ "$(cfg synchronizeCache "$config_file")" = yes ] && { [ "$config_file" = "$MOVERTUNINGCFGFILE" ] || overrideActive "$config_file"; }; then
-                    cfg_set "$config_file" lastCacheSync "$EPOCH"
-                    mvDebuglogger "Sync Cache: $SYNCHRONIZECACHE, Previous CacheSync: $LASTCACHESYNC, New CacheSync: $EPOCH, Config File: $config_file" "Set Last Sync Date to Config"
-                fi
+        local config_file err
+        while IFS= read -r config_file; do
+            if err=$(cfg_set "$config_file" lastCacheSync "$EPOCH" 2>&1); then
+                mvlogger "Set last sync date in $config_file: $EPOCH = $NOW"
+            else
+                mvlogger "Could not set last sync date in $config_file${err:+ (${err##*: })}"
             fi
-        done
+        done < <(printf '%s' "$SYNC_MARK_READ" | sort -u)
     fi
 
     restore_turbo

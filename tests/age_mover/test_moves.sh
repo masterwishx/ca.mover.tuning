@@ -1,6 +1,13 @@
 #!/bin/bash
 # What processTheMoves does today with the planner's rows: where the names land, the counters and the log lines.
 . "$(dirname "$0")/lib.sh"
+# getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
+if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
+    echo "test_moves.sh writes /boot/config and /boot is a mount here: start it with tests/age_mover/run.sh" >&2
+    exit 2
+fi
+mkdir -p /boot/config
+printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 
 for tool in rsync move; do
     begin "names with space, |, \$, quotes, a backslash and Unicode ($tool)" movefilesTool "$tool"
@@ -93,7 +100,7 @@ for tool in rsync move; do
     counter REMAINING_UNATTENDED_FILES 0
     counter REMAINING_UNATTENDED_SIZE 0
     log_has 'Synchronizing  "/mnt/cache/./sh/x/f.txt"  to  "/mnt/user0/"'
-    log_has 'Set last sync date in config file/s: 1767323045 = 2026-01-02T030405'
+    log_has "Set last sync date in $T/cfg: 1767323045 = 2026-01-02T030405"
 done
 
 # bash read drops a | that ends the row, which would skip the check on a name like a|
@@ -312,14 +319,69 @@ row 'sync from primary' f sh/y/f.txt | list
 run_moves
 check "the lastCacheSync lines" 'lastCacheSync="1767323045"' "$(grep 'lastCacheSync' "$T/cfg")"
 
-begin 'sync on a share whose override reads moverOverride = "yes" sets its sync date' synchronizeCache yes
-mkdir -p "$MOVERTUNING_OVERRIDE_CFGFOLDER"
-printf '%s\n' 'moverOverride = "yes"' 'synchronizeCache="yes"' >"$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
-mk cache sh/y/f.txt
-row 'sync from primary' f sh/y/f.txt | list
-run_moves
-check "the override's lastCacheSync" 'lastCacheSync="1767323045"' "$(grep 'lastCacheSync' "$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg")"
-rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+O=$MOVERTUNING_OVERRIDE_CFGFOLDER
+G="Set last sync date in $T/cfg: 1767323045 = 2026-01-02T030405"
+S="Set last sync date in $O/sh.cfg: 1767323045 = 2026-01-02T030405"
+# override <cache mode> <line>...: share sh's override with these lines, read as the share loop reads it, then the global
+# settings again, as the run restores them
+override() {
+    local mode=$1
+    shift
+    mkdir -p "$O"
+    printf '%s\n' "$@" >"$O/sh.cfg"
+    getMoverSettings "$O/sh.cfg" "$mode" >/dev/null 2>"$T/setting.err" &&
+        getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err" || { echo "override: getMoverSettings failed" >&2; exit 2; }
+}
+# sync_dates <override's lastCacheSync lines> <log lines>: a sync from primary on share sh, then the dates it set
+sync_dates() {
+    mk cache sh/y/f.txt
+    row 'sync from primary' f sh/y/f.txt | list
+    run_moves
+    check "the override's lastCacheSync" "$1" "$(grep 'lastCacheSync' "$O/sh.cfg" 2>&1)"
+    check "the sync date log lines" "$2" "$(log | grep 'last sync date')"
+}
+
+begin 'sync on a share whose override sets Synchronize to Yes sets its sync date, the global one once' synchronizeCache yes
+override yes 'moverOverride="yes"' 'synchronizeCache="yes"'
+sync_dates 'lastCacheSync="1767323045"' "$G"$'\n'"$S"
+check "the global lastCacheSync" 'lastCacheSync="1767323045"' "$(grep 'lastCacheSync' "$T/cfg")"
+
+begin 'with Synchronize off globally, only the override that syncs gets the sync date'
+override yes 'moverOverride="yes"' 'synchronizeCache="yes"'
+sync_dates 'lastCacheSync="1767323045"' "$S"
+check "the global lastCacheSync" "" "$(grep 'lastCacheSync' "$T/cfg")"
+
+# an override's date moves only when the run reads its own Synchronize as Yes: on a cache:prefer share it reads none
+for c in 'prefer|synchronizeCache="yes"' 'yes|' 'yes|synchronizeCache="no"'; do
+    mode=${c%%|*} own=${c#*|}
+    begin "an override on a cache:$mode share with ${own:-no Synchronize of its own} keeps its sync date" synchronizeCache yes
+    override "$mode" 'moverOverride="yes"' 'lastCacheSync="5"' ${own:+"$own"}
+    sync_dates 'lastCacheSync="5"' "$G"
+done
+
+begin "the share loop reads each active override with its share's cache mode: only the cache:yes one gets the sync date" \
+    synchronizeCache yes
+# shares on a pool not here: the loop reads their settings, then skips them. overrideFlag as age_mover starts it
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH" "$O"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="nopool"' >"$CFGPATH/sh.cfg"
+printf '%s\n' 'shareUseCache="prefer"' 'shareCachePool="nopool"' >"$CFGPATH/sp.cfg"
+# gone: an override whose share has no share config, so the loop never reads it
+for s in sh sp gone; do printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="yes"' 'lastCacheSync="5"' >"$O/$s.cfg"; done
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+rc=$?
+check "the share loop returned 0 with nothing on stderr" "0|" "$rc|$(cat "$T/loop.err")"
+sync_dates 'lastCacheSync="1767323045"' "$G"$'\n'"$S"
+check "the cache:prefer share's override" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/sp.cfg")"
+check "the override with no share config" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/gone.cfg")"
+rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O/sp.cfg" "$O/gone.cfg"
+
+begin 'an override removed during the run: the log says its sync date could not be set' synchronizeCache yes
+override yes 'moverOverride="yes"' 'synchronizeCache="yes"'
+rm "$O/sh.cfg"
+sync_dates "grep: $O/sh.cfg: No such file or directory" "$G"$'\n'"Could not set last sync date in $O/sh.cfg (No such file or directory)"
+check "nothing is written in the override folder" "" "$(ls -A "$O")"
+rm -rf "$O"
 
 begin 'sync with synchronizeCache= "yes" sets the sync date' synchronizeCache yes
 sed -i 's/^synchronizeCache=.*/synchronizeCache= "yes"/' "$T/cfg"
