@@ -150,10 +150,15 @@ if [ ! -w /var/run ]; then
         'false the config lock /var/run/ca.mover.tuning.cfg.lock cannot be opened'
 fi
 result "cfg.sh's lock is cfg.php's" "$CFG_LOCK_FILE" "$(php -r 'require $argv[1]; echo MT_CFG_LOCK;' "$PLUGIN/cfg.php")"
-# the plg's post-install edits of a config (the saved one, an override) in place
-EDITS=$(grep -E 'sed .*(-i|"-i")' plugins/ca.mover.tuning.plg | grep -E '"\$(config_file|f)"')
-result "the plg's in-place config edits take the lock" "$(grep -vcE '^ *(if )?cfg_locked sed ' <<<"$EDITS") of $(wc -l <<<"$EDITS")" \
-    "0 of 3"
+# the plg's post-install edits of a config (the saved one, an override) in place: each a cfg_locked sed, or in a function
+# that runs only as cfg_locked FUNCTION
+PLG=$(cat plugins/ca.mover.tuning.plg)
+while read -r fn; do
+    grep -E "(^|[^A-Za-z])$fn([^A-Za-z(]|\$)" <<<"$PLG" | grep -vq "cfg_locked $fn" || PLG=$(sed "/^$fn() {/,/^}/d" <<<"$PLG")
+done < <(grep -oE 'cfg_locked [A-Za-z]+' <<<"$PLG" | awk '$2 != "sed" { print $2 }' | sort -u)
+EDITS=$(grep -E 'sed .*(-i|"-i")' <<<"$PLG" | grep -E '"\$(config_file|f)"')
+result "the plg's in-place config edits take the lock" "$(grep -vcE '^ *cfg_locked sed ' <<<"$EDITS") of $(wc -l <<<"$EDITS")" \
+    "0 of 2"
 result 'cfgKeys.php and cfg.php raised no PHP warning' "$(grep -E 'cfg(Keys)?\.php' "$T/stderr")" ''
 echo "# test_cfg_lock.sh: $((CHECKS - FAILS)) of $CHECKS checks passed"
 [ "$FAILS" = 0 ]
