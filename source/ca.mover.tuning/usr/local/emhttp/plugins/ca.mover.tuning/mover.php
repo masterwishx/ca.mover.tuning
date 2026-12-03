@@ -1,8 +1,9 @@
 #!/usr/bin/php
 <?PHP
 require_once("/usr/local/emhttp/plugins/dynamix/include/Wrappers.php");
+require_once("/usr/local/emhttp/plugins/ca.mover.tuning/cfg.php");
 
-$cfg = parse_plugin_cfg("ca.mover.tuning");
+$cfg = mt_cfg();
 $vars = @parse_ini_file("/var/local/emhttp/var.ini");
 // a web request (Move button, status check) may have no $argv[1]
 $mode = $argv[1] ?? "";

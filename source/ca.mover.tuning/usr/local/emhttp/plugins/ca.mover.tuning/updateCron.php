@@ -2,8 +2,9 @@
 <?PHP
 require_once("/usr/local/emhttp/plugins/dynamix/include/Wrappers.php");
 require_once("/usr/local/emhttp/plugins/ca.mover.tuning/cronSchedule.php");
+require_once("/usr/local/emhttp/plugins/ca.mover.tuning/cfg.php");
 
-$cfg = parse_plugin_cfg("ca.mover.tuning");
+$cfg = mt_cfg();
 $vars = @parse_ini_file("/var/local/emhttp/var.ini");
 $vars = is_array($vars) === true ? $vars : [];
 // var.ini does not exist yet while plugins install at boot, before emhttp starts; empty when neither file gives it
@@ -118,18 +119,14 @@ function remove_cron_file($file, $why = '')
 	return true;
 }
 
-/** Writes each plugin cron file the saved settings call for when missing or different (an invalid schedule is logged, its file kept), removes the rest; false when the settings file does not parse */
+/** Writes each plugin cron file the saved settings call for when missing or different (an invalid schedule is logged, its file kept), removes the rest; false when the settings file cannot be read */
 function sync_cron_files()
 {
-	// parse_plugin_cfg reads it with my_parse_ini_file from Unraid 6.12.14, parse_ini_file before; a file that does not
-	// parse leaves only default.cfg in $cfg from 7.2.0 (null on 6.9), which would remove every cron file
+	// a saved file that cannot be read leaves only default.cfg's settings in $cfg, which would remove every cron file
 	$cfgFile = "/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg";
-	if (file_exists($cfgFile) === true) {
-		$saved = function_exists('my_parse_ini_file') === true ? @my_parse_ini_file($cfgFile) : @parse_ini_file($cfgFile);
-		if (is_array($saved) === false) {
-			logger("Error: $cfgFile does not parse, so the cron files are left as they are.");
-			return false;
-		}
+	if (mt_cfg_file($cfgFile) === false) {
+		logger("Error: $cfgFile cannot be read, so the cron files are left as they are.");
+		return false;
 	}
 	sync_forced_cron();
 	sync_tune_cron();
