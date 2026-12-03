@@ -1,7 +1,6 @@
 <?php
-// Unraid 7.4.1 /usr/local/emhttp/update.php:59-106 verbatim, after Wrappers.php:25-40 (file_put_contents_atomic);
-// $docroot and $_POST as the web server and a settings form give them: #file, #include, #apply, then NAME VALUE pairs,
-// parsed as PHP parses a form's (#loaded[KEY] is an array)
+// Unraid 7.4.1 update.php:59-106 verbatim, after Wrappers.php:25-40 (file_put_contents_atomic). $docroot, then $_POST as a
+// settings form posts it: #file, #include, #apply, then NAME VALUE pairs, parsed as PHP parses a form's (#loaded[KEY])
 $docroot = $argv[1];
 $posted = [];
 for ($i = 3; $i + 1 < $argc; $i += 2) {
