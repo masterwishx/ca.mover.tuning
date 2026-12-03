@@ -3761,12 +3761,13 @@ reset() {
     # Reset to default config file
     echo "mover: Cleaning the configuration file to default values and removing any override configurations."
 
-    # Write the default config beside the old one, then rename it over, so a failed write changes nothing (1); plain cp,
+    # Write the default config beside the old one, then rename it over, so a failed write changes nothing (3); plain cp,
     # as cp -a fails on the vfat flash when it cannot keep the source file's owner. Then the share overrides go (2: not all)
     # shellcheck disable=SC2329 # cfg_locked calls it
     resetConfigs() {
         if ! cp "$MOVERTUNING_DEFAULT_CFGFILE" "$MOVERTUNINGCFGFILE.new" || ! mv -f "$MOVERTUNINGCFGFILE.new" "$MOVERTUNINGCFGFILE"; then
-            return 1
+            rm -f "$MOVERTUNINGCFGFILE.new"
+            return 3
         fi
         rm -rf "$MOVERTUNING_OVERRIDE_CFGFOLDER" || return 2
     }
@@ -3774,9 +3775,12 @@ reset() {
     case $? in
     0) ;;
     2) failed=1 ;;
-    *)
-        rm -f "$MOVERTUNINGCFGFILE.new"
+    3)
         echo "mover: Error: The default configuration could not be written, so nothing was reset."
+        exit 1
+        ;;
+    *)
+        echo "mover: Error: The configuration could not be locked, so nothing was reset."
         exit 1
         ;;
     esac

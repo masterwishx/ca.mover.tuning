@@ -3,8 +3,7 @@
 # The config lock: an Apply (Unraid's update.php, tests/pages/update.php, with the shipped cfgKeys.php) and cfg_set, as a run
 # writes the config, each wait for the other's write instead of writing over it. Needs php and flock.
 cd "$(dirname "$0")/../.." || exit 2
-DOCROOT=$(pwd -P)/source/ca.mover.tuning/usr/local/emhttp
-PLUGIN=$DOCROOT/plugins/ca.mover.tuning
+PLUGIN=$(pwd -P)/source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
 for c in php flock; do
     command -v "$c" >/dev/null || { echo "test_cfg_lock.sh: $c is missing" >&2; exit 2; }
 done
@@ -25,6 +24,12 @@ result() {
 # the system's logger: records the plugin's syslog lines
 mkdir "$T/bin" || exit 2
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/syslog"\n' "$T" >"$T/bin/logger" && chmod +x "$T/bin/logger" || exit 2
+# update.php's docroot: the shipped cfgKeys.php and cfg.php, and Unraid's notify script, one line per notification
+DOCROOT=$(cd "$T" && pwd -P)/emhttp
+mkdir -p "$DOCROOT/plugins/ca.mover.tuning" "$DOCROOT/webGui/scripts" || exit 2
+cp "$PLUGIN/cfgKeys.php" "$PLUGIN/cfg.php" "$DOCROOT/plugins/ca.mover.tuning/" || exit 2
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/notified"\n' "$T" >"$DOCROOT/webGui/scripts/notify" &&
+    chmod +x "$DOCROOT/webGui/scripts/notify" || exit 2
 # apply [NAME VALUE]...: one Apply of a settings form on $T/c.cfg, posting those
 apply() {
     PATH="$T/bin:$PATH" php -d display_errors=stderr tests/pages/update.php "$DOCROOT" "$T/c.cfg" "$@" 2>>"$T/stderr"
@@ -90,6 +95,7 @@ wait "$APPLY"
 result 'a run'"'"'s cfg_set that has read the config: then the Apply, both changes kept' "$SET_RC $(cat "$T/c.cfg")" \
     "$(printf '0 age="no"\nlastCacheSync="2"')"
 
+result 'an Apply that saves sends no notification' "$(cat "$T/notified" 2>/dev/null)" ''
 printf 'age="yes"\n' >"$T/c.cfg"
 : >"$T/syslog"
 hold
@@ -104,14 +110,19 @@ rm -f "$T/held" "$T/release"
 result 'a lock taken for 10 seconds: the Apply saves nothing, and cfg_set writes nothing' "$(cat "$T/c.cfg")" 'age="yes"'
 result 'a lock taken for 10 seconds: the syslog line' "$(cat "$T/syslog")" \
     "-t move Error: the config lock $MT_CFG_LOCK could not be taken within 10 seconds, so the settings were not saved."
+result 'a lock taken for 10 seconds: the notification' "$(cat "$T/notified")" \
+    "-s Mover Tuning Notification -d Error: the config lock $MT_CFG_LOCK could not be taken within 10 seconds, so the settings were not saved. -i warning -l /Settings/Scheduler"
 result "a lock taken for 10 seconds: cfg_set's status and reason" "$SET_RC $(cat "$T/set.err")" \
     "1 cfg_locked: the config lock $MT_CFG_LOCK could not be taken within 10 seconds"
 
 : >"$T/syslog"
+rm -f "$T/notified"
 MT_CFG_LOCK=$T/none/cfg.lock apply age no
 result 'a lock that cannot be opened: the Apply saves nothing' "$(cat "$T/c.cfg")" 'age="yes"'
 result 'a lock that cannot be opened: the syslog line' "$(cat "$T/syslog")" \
     "-t move Error: the config lock $T/none/cfg.lock cannot be opened, so the settings were not saved."
+result 'a lock that cannot be opened: the notification' "$(cat "$T/notified")" \
+    "-s Mover Tuning Notification -d Error: the config lock $T/none/cfg.lock cannot be opened, so the settings were not saved. -i warning -l /Settings/Scheduler"
 MT_CFG_LOCK=$T/none/cfg.lock cfg_set "$T/c.cfg" age no 2>"$T/set.err"
 result "a lock that cannot be opened: cfg_set's status and reason, and the config" "$? $(cat "$T/set.err") $(cat "$T/c.cfg")" \
     "1 cfg_locked: the config lock $T/none/cfg.lock cannot be opened age=\"yes\""

@@ -74,9 +74,8 @@ cfg_locked() {
     )
 }
 
-# cfg_set FILE KEY VALUE [OLD]: one KEY="VALUE" line at the end replaces every line cfg_read takes as KEY (no piled defaults),
-# put in place by one rename: no reader sees FILE without KEY, and a failed write leaves FILE as it was. A " is stored as \".
-# With OLD, only while cfg_read gives KEY as OLD: 2 when it does not. Holds the config lock (cfg_locked)
+# cfg_set FILE KEY VALUE [OLD]: one KEY="VALUE" line at the end for every line cfg_read takes as KEY, by one rename under the
+# config lock (a failed write changes nothing; " is stored as \"). With OLD, only while KEY reads OLD: 2 when it does not
 cfg_set() {
     # shellcheck disable=SC2031 # set inside cfg_locked's subshell, where this runs again
     [ "${CFG_LOCK_HELD-}" = 1 ] || { cfg_locked cfg_set "$@"; return; }

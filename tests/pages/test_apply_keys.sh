@@ -3,8 +3,7 @@
 # Apply on the settings pages: Unraid's update.php save (7.4.1, tests/pages/update.php) with the shipped cfgKeys.php as its
 # #include, checked by the file it writes. Needs php, and flock for cfg_set.
 cd "$(dirname "$0")/../.." || exit 2
-DOCROOT=$(pwd -P)/source/ca.mover.tuning/usr/local/emhttp
-PLUGIN=$DOCROOT/plugins/ca.mover.tuning
+PLUGIN=$(pwd -P)/source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
 command -v php >/dev/null || { echo "test_apply_keys.sh: php is missing" >&2; exit 2; }
 . "$PLUGIN/cfg.sh" || exit 2
 T=$(mktemp -d) || exit 2
@@ -24,6 +23,12 @@ result() {
 # the system's logger: records the plugin's syslog lines
 mkdir "$T/bin" || exit 2
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/syslog"\n' "$T" >"$T/bin/logger" && chmod +x "$T/bin/logger" || exit 2
+# update.php's docroot: the shipped cfgKeys.php and cfg.php, and Unraid's notify script, one line per notification
+DOCROOT=$(cd "$T" && pwd -P)/emhttp
+mkdir -p "$DOCROOT/plugins/ca.mover.tuning" "$DOCROOT/webGui/scripts" || exit 2
+cp "$PLUGIN/cfgKeys.php" "$PLUGIN/cfg.php" "$DOCROOT/plugins/ca.mover.tuning/" || exit 2
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/notified"\n' "$T" >"$DOCROOT/webGui/scripts/notify" &&
+    chmod +x "$DOCROOT/webGui/scripts/notify" || exit 2
 # apply [KEY VALUE]...: one Apply of a settings form on $T/c.cfg, posting those keys
 apply() {
     PATH="$T/bin:$PATH" php -d display_errors=stderr tests/pages/update.php "$DOCROOT" "$T/c.cfg" "$@" 2>>"$T/stderr"
@@ -104,6 +109,8 @@ if [ "$(id -u)" != 0 ]; then
     result 'a settings file that cannot be read is not rewritten' "$(cat "$T/c.cfg")" "$(printf 'a="1"\nb="2"')"
     result 'a settings file that cannot be read: the syslog line' "$(cat "$T/syslog" 2>/dev/null)" \
         "-t move Error: $T/c.cfg cannot be read, so the settings were not saved."
+    result 'a settings file that cannot be read: the notification' "$(cat "$T/notified" 2>/dev/null)" \
+        "-s Mover Tuning Notification -d Error: $T/c.cfg cannot be read, so the settings were not saved. -i warning -l /Settings/Scheduler"
 fi
 result 'cfgKeys.php and cfg.php raised no PHP warning' "$(grep -E 'cfg(Keys)?\.php' "$T/stderr")" ''
 result 'cfgKeys.php starts at <? (php-fpm prints anything before it)' "$(head -c 2 "$PLUGIN/cfgKeys.php")" '<?'

@@ -503,6 +503,23 @@ rm -f /usr/bin/php "$T"/reset.* "$T/php.calls"
 ENDED=$((ENDED + 1))
 
 STARTED=$((STARTED + 1))
+begin "Defaults: the config lock taken for 10 seconds"
+printf '%s\n' 'age="yes"' >"$T/cfg"
+# the copy another Defaults wrote while it holds the lock
+printf '%s\n' 'age="no"' >"$T/cfg.new"
+hold busy
+(reset) >"$T/reset.out" 2>&1
+RC=$?
+touch "$T/busy.release"
+wait
+check "reset's status and output" "1 mover: Cleaning the configuration file to default values and removing any override configurations.
+cfg_locked: the config lock $MT_CFG_LOCK could not be taken within 10 seconds
+mover: Error: The configuration could not be locked, so nothing was reset." "$RC $(cat "$T/reset.out")"
+check "the config, and the other Defaults' copy" "age=\"yes\" age=\"no\"" "$(cat "$T/cfg") $(cat "$T/cfg.new")"
+rm -f "$T/cfg.new" "$T"/reset.* "$T"/busy.*
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
 begin "Defaults: default.cfg cannot be copied"
 mkdir -p "$T/shareOverrideConfig"
 printf '%s\n' 'moverOverride="yes"' >"$T/shareOverrideConfig/sh.cfg"

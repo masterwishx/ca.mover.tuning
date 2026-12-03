@@ -12,6 +12,9 @@ if ($mtSaved === false) {
     $mtWhy = $mtCfgLock === false ? $mtLockError : "$file cannot be read";
     putenv("MT_LOG_MESSAGE=Error: $mtWhy, so the settings were not saved.");
     exec('logger -t move "$MT_LOG_MESSAGE"');
+    // and mover.php's notification: the page reloaded after Apply does not show a lock failure
+    exec(escapeshellarg("$docroot/webGui/scripts/notify")
+        . ' -s "Mover Tuning Notification" -d "$MT_LOG_MESSAGE" -i warning -l "/Settings/Scheduler"');
 } else {
     // a setting's name: not a blank, # or [section line
     $mtName = '/\A[A-Za-z0-9_]+\z/';
