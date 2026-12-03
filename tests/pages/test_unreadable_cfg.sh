@@ -150,18 +150,20 @@ rm "$CFG" && sed -E 's/^(force|watchdog)=.*/\1="yes"/; s/^cron=.*/cron="0 4 * * 
 sync_crons
 CRONS=$(crons)
 result 'updateCron.php sync, settings with schedules: the three cron files' "$(printf '%s\n' "$CRONS" | grep -c '/usr/local/')" 3
-for c in 'empty:holds no settings' 'NUL bytes:holds no settings' 'EIO:cannot be read'; do
-    rm "$CFG"
+# the last case leaves the config that cannot be read, for the pages below
+for c in 'no config, as when the install could not write one:does not exist' 'an empty config:holds no settings' \
+    'a config of NUL bytes:holds no settings' 'a config that cannot be read:cannot be read'; do
+    rm -f "$CFG"
     case ${c%%:*} in
-    empty) : >"$CFG" ;;
-    NUL*) head -c 4096 /dev/zero >"$CFG" ;;
-    EIO) ln -s /proc/self/mem "$CFG" ;;
+    *empty*) : >"$CFG" ;;
+    *NUL*) head -c 4096 /dev/zero >"$CFG" ;;
+    *'cannot be read') ln -s /proc/self/mem "$CFG" ;;
     esac
     sync_crons
-    result "updateCron.php sync, a config of ${c%%:*}: the cron files as they were" "$(crons)" "$CRONS"
-    result "updateCron.php sync, a config of ${c%%:*}: the syslog line" "$(logged)" \
+    result "updateCron.php sync, ${c%%:*}: the cron files as they were" "$(crons)" "$CRONS"
+    result "updateCron.php sync, ${c%%:*}: the syslog line" "$(logged)" \
         "-t move Error: $CFG ${c#*:}, so the cron files are left as they are."
-    result "updateCron.php sync, a config of ${c%%:*}: exit status" "$RC" 1
+    result "updateCron.php sync, ${c%%:*}: exit status" "$RC" 1
 done
 
 # the settings pages' notice, a path the page shows as text, and their Apply button

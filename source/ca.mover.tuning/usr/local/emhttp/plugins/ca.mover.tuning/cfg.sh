@@ -40,12 +40,12 @@ cfg_read() {
 # cfg_state FILE: missing, unreadable (a failing flash), empty (no line names a setting: a crash during a write can leave
 # nothing or NULs), or nothing when FILE holds settings, as cfg.php's mt_cfg_state
 cfg_state() {
-    if [ ! -e "$1" ]; then
-        echo missing
-    elif ! cat -- "$1" >/dev/null 2>&1; then
-        echo unreadable
-    # NULs dropped, as cfg_read's read drops them; a name as cfg.php's MT_CFG_NAME
-    elif ! tr -d '\000' <"$1" | LC_ALL=C grep -q "$(cfg_line '[A-Za-z0-9_]\+' '\(=\|$\)')"; then
+    local text
+    # one read, NULs dropped as cfg_read's read drops them: a file removed during it is missing, not empty
+    if ! text=$(set -o pipefail; cat -- "$1" 2>/dev/null | tr -d '\000'); then
+        if [ -e "$1" ]; then echo unreadable; else echo missing; fi
+    # a name as cfg.php's MT_CFG_NAME
+    elif ! LC_ALL=C grep -q "$(cfg_line '[A-Za-z0-9_]\+' '\(=\|$\)')" <<<"$text"; then
         echo empty
     fi
 }

@@ -42,6 +42,7 @@ run_step() {
     local eol=$2 rc
     shift 2
     rm -rf /boot/config "$T/install.calls"
+    cp "$PLUGIN/default.cfg" /usr/local/emhttp/plugins/ca.mover.tuning/default.cfg
     mkdir -p "${CFG%/*}"
     printf "%s$eol\n" "$@" >"$CFG"
     [ -z "${SETUP:-}" ] || "$SETUP"
@@ -61,11 +62,18 @@ cfg_is() {
     check "version is the plg's" "version=\"$VERSION\"" "$(grep '^version=' "$CFG" | tr -d '\r')"
 }
 REMOVING="- Removing the old filename check's settings"
+# default_stamped: default.cfg, which Defaults and an Apply on a config without settings save, has the plg's version
+default_stamped() {
+    local d=/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg
+    check "default.cfg's version is the plg's" "version=\"$VERSION\"" "$(grep '^version=' "$d")"
+    check "default.cfg is otherwise as shipped" "$(grep -v '^version=' "$PLUGIN/default.cfg")" "$(grep -v '^version=' "$d")"
+}
 
 run_step "both keys among other keys" '' 'logging="yes"' 'validateFilenames="yes"' 'movenow="yes"' \
     'invalidFileChars="$ / < > : \" | ? *"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 cfg_is '' 'logging="yes"' 'movenow="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
 log_has "$REMOVING"
+default_stamped
 
 run_step "a CRLF file" '\r' 'logging="yes"' 'invalidFileChars="*"' 'movenow="yes"' 'validateFilenames="no"' 'version="2026.01.01"' \
     'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
@@ -190,11 +198,12 @@ check "the override as it was" "$(printf '%s\n' 'moverOverride="yes"' 'sizef="no
 log_has "- Share override sh: sizef filelistf could not be changed to Use global, so they now mean No instead of following the global setting: set Use global on the share's settings to restore that"
 
 NOLOCK="cfg_locked: the config lock $T/none/cfg.lock cannot be opened"
-ERR=$(printf '%s\n' "$NOLOCK" "$NOLOCK") MT_CFG_LOCK=$T/none/cfg.lock run_step "an override saved before Use global, the config lock not opened" '' \
+ERR=$(printf '%s\n' "$NOLOCK" "$NOLOCK" "$NOLOCK") MT_CFG_LOCK=$T/none/cfg.lock run_step "an override saved before Use global, the config lock not opened" '' \
     'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"'
 check "the config as it was, no marker" "$(printf '%s\n' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"')" "$(cat "$CFG")"
 check "the override as it was" "$(printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"')" "$(cat "$OVERRIDE")"
 log_has "- The share overrides were not checked for a No that followed the global setting: the next install checks them."
+log_has "Error: /usr/local/emhttp/plugins/ca.mover.tuning/default.cfg could not be given version $VERSION, so Defaults saves an older one."
 
 mv_refuses migratedOverrideNo
 ERR="mv: cannot move: Read-only file system" run_step "an override saved before Use global, the marker cannot be saved" '' \
@@ -234,6 +243,7 @@ crashed() {
 SETUP=crashed
 CRASHED='' run_step "an empty config" ''
 left_alone '' 'holds no settings'
+default_stamped
 CRASHED=nul run_step "a config of NUL bytes" ''
 left_alone "$(head -c 4096 /dev/zero | od -An -c | tr -s ' \n' ' ')" 'holds no settings'
 CRASHED='\n' run_step "a config of one blank line, which is not one from 2024" ''
