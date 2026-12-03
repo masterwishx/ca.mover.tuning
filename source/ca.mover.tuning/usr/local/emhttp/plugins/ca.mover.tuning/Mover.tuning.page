@@ -569,6 +569,7 @@ if (localStorage.getItem(newYearSeasonKey) === 'yes') {
 <div class='moverUpdate'></div>
 <form markdown="1" method="POST" action="/update.php" target="progressFrame" onsubmit="mtDefaultLogFolder(this);mtEscapeQuotes(this);">
 <input type="hidden" name="#file" value="<?=$plugin?>/<?=$plugin?>.cfg">
+<input type="hidden" name="#include" value="plugins/ca.mover.tuning/cfgKeys.php">
 <!-- update.php runs this once it has saved the settings, so updateCron.php reads the saved values -->
 <input type="hidden" name="#command" value="/plugins/<?=$plugin?>/updateCron.php">
 <input type="hidden" name="#arg[1]" value="apply">

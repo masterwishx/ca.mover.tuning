@@ -31,6 +31,9 @@ jobs:
       - name: Test the PHP read of the plugin config against age_mover's
         run: bash tests/pages/test_cfg_read.sh
 
+      - name: Test Apply on the settings pages through Unraid's update.php
+        run: bash tests/pages/test_apply_keys.sh
+
       - name: Test mover file leases
         run: |
           bash -n source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning/age_mover

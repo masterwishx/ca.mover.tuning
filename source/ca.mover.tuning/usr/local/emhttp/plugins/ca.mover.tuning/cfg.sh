@@ -24,10 +24,12 @@ cfg_read() {
         fi
         [ "$key" = "$2" ] && value=$val
     done <"$1"
-    # spaces and a CRLF line's \r around the quotes go; inside them the value stays as written, as the pages read it
+    # spaces and a CRLF line's \r around the quotes go; inside them the value stays as written, as the pages read it,
+    # but a \" is a quote stored escaped, as the settings pages post it (escapeQuotes) and cfg_set writes it
     trim value
     value=${value%\"}
     value=${value#\"}
+    value=${value//\\\"/\"}
     # a value of only spaces reads as unset, as the unquoted reads took it
     bare=$value
     trim bare
@@ -51,12 +53,12 @@ cfg_has() {
 }
 
 # cfg_set FILE KEY VALUE: one KEY="VALUE" line at the end replaces every line cfg_read takes as KEY (no piled defaults),
-# put in place by one rename: no reader sees FILE without KEY, and a failed write leaves FILE as it was
+# put in place by one rename: no reader sees FILE without KEY, and a failed write leaves FILE as it was. A " is stored as \"
 cfg_set() {
-    local tmp
+    local tmp value=${3//\"/\\\"}
     tmp=$(mktemp "$1.XXXXXX") || return 1
     if sed "/$(cfg_line "$2")/d" "$1" >"$tmp" && { [ -z "$(tail -c 1 "$tmp")" ] || echo; } >>"$tmp" &&
-        echo "$2=\"$3\"" >>"$tmp" && chmod --reference="$1" "$tmp" && mv -f "$tmp" "$1"; then
+        echo "$2=\"$value\"" >>"$tmp" && chmod --reference="$1" "$tmp" && mv -f "$tmp" "$1"; then
         return 0
     fi
     rm -f "$tmp"

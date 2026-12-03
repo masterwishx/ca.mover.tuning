@@ -215,6 +215,7 @@ function mtEscapeQuotes(form) {
 
 <form markdown="1" method="POST" action="/update.php" target="progressFrame" onsubmit="mtEscapeQuotes(this);">
 <input type="hidden" name="#file" value="<?=htmlspecialchars($shareCFG, ENT_QUOTES | ENT_SUBSTITUTE)?>">
+<input type="hidden" name="#include" value="plugins/ca.mover.tuning/cfgKeys.php">
 
 <? if ($shareName != ""): ?>
 
