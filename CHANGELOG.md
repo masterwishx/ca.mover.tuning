@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.03a (beta)
 
 - feat: The cache watchdog retries early when a backing-off pool is nearly full, at most once an hour. (PilaScat, chodeus)
 - fix: A file hardlinked before its move starts waits for the next run instead of being stored twice. (stuhby, chodeus)
