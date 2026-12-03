@@ -330,7 +330,7 @@ _(Move files based on size)_:
 
 :end
 
-_(Only move files larger than this (in MB))_:
+_(Only move files larger than this (in MiB))_:
 : <select name="sizeinM" size="1" class='mysizef' <?= $sizefDisabled ?>>
   <?= mk_option($cfg['sizeinM'], '', _('Use global')) ?>
   <?= mk_option($cfg['sizeinM'], 1, "1") ?>
@@ -351,7 +351,7 @@ _(Only move files larger than this (in MB))_:
 
 :mover_tune_sizeinm_plug:
 
-> Select the minimum size a file has to be to get moved (in **Megabytes**).
+> Select the minimum size a file has to be to get moved (in **MiB**).
 
 :end
 
@@ -586,7 +586,7 @@ _(Move files based on size)_:
 
 :end
 
-_(Only move files larger than this (in MB))_:
+_(Only move files larger than this (in MiB))_:
 : <select name="sizeinM" size="1" class='mysizef' <?= $sizefDisabled ?>>
   <?= mk_option($cfg['sizeinM'], '', _('Use global')) ?>
   <?= mk_option($cfg['sizeinM'], 1, "1") ?>
@@ -607,7 +607,7 @@ _(Only move files larger than this (in MB))_:
 
 :mover_tune_sizeinm_plug:
 
-> Select the minimum size a file has to be to get moved (in **Megabytes**).
+> Select the minimum size a file has to be to get moved (in **MiB**).
 
 :end
 
@@ -620,11 +620,11 @@ _(Sync files based on maximum size)_?
 
 :mover_tune_sizefsync_plug:
 
-> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
+> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
 
 :end
 
-_(Sync files that are smaller than this size (In MB))_.
+_(Sync files that are smaller than this size (In MiB))_.
 : <select name="sizeinMSync" size="1" class='mysizefSync' <?=$sizefSyncDisabled?>>
 	<?=mk_option($cfg['sizeinMSync'], '', _('Use global'))?>
 	<?=mk_option($cfg['sizeinMSync'], 1, "1")?>
@@ -645,7 +645,7 @@ _(Sync files that are smaller than this size (In MB))_.
 
 :mover_tune_sizeinmsync_plug:
 
-> Select the maximum size a file has to be to get synched (in **Megabytes**).
+> Select the maximum size a file has to be to get synched (in **MiB**).
 
 :end
 

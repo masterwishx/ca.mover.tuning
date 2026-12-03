@@ -195,6 +195,7 @@ notices() { check "notices" "$1" "$(cat "$NOTIFY_LOG" 2>/dev/null)"; }
 
 # age_mover runs its command on load, so only its functions and its top-level start values are taken
 awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) \{/,/^\}/' "$AM" >"$T/funcs.sh"
+. "$PLUGIN/cfg.sh"
 . "$T/funcs.sh"
 grep -E '^[A-Z_]+=(-?[0-9]+|"")$' "$AM" >"$T/globals.sh"
 if ! declare -F processTheMoves getMoverSettings >/dev/null; then
@@ -203,7 +204,7 @@ if ! declare -F processTheMoves getMoverSettings >/dev/null; then
 fi
 LOGFOLDER=$T MOVER_LOG=$T/log MOVER_DEBUG_LOG=$T/dlog
 MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTSTOPFILE=$T/softstop SOFTSTOP_ACK=false
-PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/overrides
+PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
 export TZ=UTC # NOW turns into the sync date in local time
 DEBUGLOGGING=no
@@ -211,7 +212,7 @@ DEBUGLOGGING=no
 HDR='PRIMARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|FILESIZE|POOLSUM|THRESHOLD|PROJECTED|NBLINKS|INODE|ACTION|FROM|TO|FILETYPE|FILEPATH'
 FAILS=0 CHECKS=0
 
-# setting [key value]...: the shipped defaults with these keys changed, as getMoverSettings reads them
+# setting [key value]...: the shipped defaults with these keys changed, as getMoverSettings reads them; its stderr in $T/setting.err
 setting() {
     cp "$PLUGIN/default.cfg" "$T/cfg"
     while [ $# -ge 2 ]; do
@@ -219,7 +220,7 @@ setting() {
         sed -i "s|^$1=.*|$1=\"$2\"|" "$T/cfg"
         shift 2
     done
-    getMoverSettings "$T/cfg" >/dev/null 2>&1 || { echo "setting: getMoverSettings failed on $T/cfg" >&2; exit 2; }
+    getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err" || { echo "setting: getMoverSettings failed on $T/cfg" >&2; exit 2; }
     MOVER_PROGRESS=yes
 }
 

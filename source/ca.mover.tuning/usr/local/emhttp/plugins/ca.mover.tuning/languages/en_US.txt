@@ -19,7 +19,9 @@ Allow force mover schedule to run during a parity checkrebuild=Allow force mover
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted.
 Array → Cache=
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=A total of %s files and %s folders representing %s were successfully moved/synced by Mover Tuning plugin. Elapsed time: %s
-Backing off %s still %s after last run Next try %s, or at %s=Backing off: %s still %s after last run. Next try %s, or at %s.
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=Backing off: %s still %s after last run. Next try %s, or from %s once it holds %s more.
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=Backing off: %s still %s after last run. Next try %s, or sooner once it holds %s more.
+Backing off %s still %s after last run Next try %s=Backing off: %s still %s after last run. Next try %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Before proceeding, click on an option or press F1 to read detailed descriptions of all settings.
 by=
 Cache disk not enabled=Cache disk not enabled!
@@ -103,7 +105,7 @@ Move files off Primary cache based on age=Move files off Primary (<em>cache</em>
 Move files that are greater than this many days old=
 Move files that are greater than this sparseness=
 Move files that are in use=
-Move files that are larger than this size In MB=Move files that are larger than this size (In MB)
+Move files that are larger than this size In MiB=Move files that are larger than this size (In MiB)
 Move files tool=
 Move files to Primary cache based on age=Move files to Primary (<em>cache</em>) based on age
 Move now=
@@ -130,7 +132,7 @@ Not a valid cron schedule it is not applied=Not a valid cron schedule: it is not
 Notify Mover Tuning plugin actions=
 not mounted stop writes to the share, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=not mounted: stop writes to the share, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there: keep both copies and compare them
 Oldest first=
-Only move files larger than this in MB=Only move files larger than this (in MB)
+Only move files larger than this in MiB=Only move files larger than this (in MiB)
 Only move files that are older than this in days=Only move files that are older than this (in days)
 Only move if above this threshold of used Primary cache space=Only move if above this threshold of used Primary (<em>cache</em>) space
 Open=
@@ -164,7 +166,7 @@ Starting with Unraid 721, Mover Tuning plugin behavior has changed=Starting with
 Start Mover Tuning=
 Summary=
 Sync files based on maximum size=
-Sync files that are smaller than this size In MB=Sync files that are smaller than this size (In MB)
+Sync files that are smaller than this size In MiB=Sync files that are smaller than this size (In MiB)
 Synchronize Primary files to Secondary=
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Test Mode - no files will be moved/synced by Mover Tuning (the original Mover can still run, see help).
 TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=TEST MODE: A total of %s files and %s folders representing %s would be moved/synced by Mover Tuning plugin. Elapsed time: %s
@@ -228,7 +230,8 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :mover_tune_watchdog_plug:
 <p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool, with one notification. It also runs during a parity check or disk rebuild.</p>
 <p>It is a safety net, so keep the schedule on.</p>
-<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. It resets once the pool drops below the trigger level.</p>
+<p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. The wait resets once the pool drops below the trigger level.</p>
+<p>If the pool keeps filling during the wait, the watchdog runs sooner: once new files take up half of the space its last run left free, or 5% of the pool if that is less, but not within an hour of that run. The status under <strong>Watchdog trigger level</strong> shows how much more must arrive first.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:
@@ -363,19 +366,19 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_sizef_plug:
-> Select <strong>yes</strong> if you want to move files based on their size in <strong>MB</strong>.
+> Select <strong>yes</strong> if you want to move files based on their size in <strong>MiB</strong>.
 :end
 
 :mover_tune_sizeinm_plug:
-> Select the minimum size a file has to be to get moved (in **Megabytes**).
+> Select the minimum size a file has to be to get moved (in **MiB**).
 :end
 
 :mover_tune_sizefsync_plug:
-> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
+> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
 :end
 
 :mover_tune_sizeinmsync_plug:
-> Select the maximum size a file has to be to get synched (in **Megabytes**).
+> Select the maximum size a file has to be to get synched (in **MiB**).
 :end
 
 :mover_tune_sparsnessf_plug:

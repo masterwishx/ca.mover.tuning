@@ -17,7 +17,9 @@ Allow force mover schedule to run during a parity checkrebuild=Autoriser l’ex�
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Tous les paramètres du plugin reviennent à leurs valeurs par défaut, y compris la planification Mover Tuning, l’horaire du déplacement forcé et la surveillance du cache, et les paramètres remplacés de chaque part sont supprimés.
 Array → Cache=Array → Cache
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Un total de %s fichiers et %s dossiers représentant %s ont été déplacés/synchronisés avec succès par le plugin Mover Tuning. Temps écoulé : %s
-Backing off %s still %s after last run Next try %s, or at %s=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou à %s.
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou à partir de %s dès qu’il contient %s de plus.
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou plus tôt dès qu’il contient %s de plus.
+Backing off %s still %s after last run Next try %s=En attente : %s encore à %s après la dernière exécution. Prochain essai %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Avant de continuer, cliquez sur une option ou appuyez sur F1 pour lire les descriptions détaillées de tous les paramètres.
 by=par
 Cache disk not enabled=Disque cache non activé !
@@ -101,7 +103,7 @@ Move files off Primary cache based on age=Déplacer les fichiers hors du cache p
 Move files that are greater than this many days old=Déplacer les fichiers plus anciens que ce nombre de jours
 Move files that are greater than this sparseness=Déplacer les fichiers dont la parcimonie dépasse cette valeur
 Move files that are in use=Déplacer les fichiers en cours d’utilisation
-Move files that are larger than this size In MB=Déplacer les fichiers plus grands que cette taille (en Mo)
+Move files that are larger than this size In MiB=Déplacer les fichiers plus grands que cette taille (en Mio)
 Move files tool=Outil de déplacement des fichiers
 Move files to Primary cache based on age=Déplacer les fichiers vers le cache primaire selon leur âge
 Move now=Déplacer maintenant
@@ -128,7 +130,7 @@ Not a valid cron schedule it is not applied=Planification cron invalide : elle n
 Notify Mover Tuning plugin actions=Notifier les actions du plugin Mover Tuning
 not mounted stop writes to the share, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=non monté : arrêtez les écritures sur le partage, mettez de côté tout ce qui est dans %s, lancez zfs mount %s, puis remettez le tout dans %s sans remplacer un fichier déjà présent : gardez les deux copies et comparez-les
 Oldest first=Les plus anciens d’abord
-Only move files larger than this in MB=Déplacer uniquement les fichiers plus grands que cette taille (en Mo)
+Only move files larger than this in MiB=Déplacer uniquement les fichiers plus grands que cette taille (en Mio)
 Only move files that are older than this in days=Déplacer uniquement les fichiers plus anciens que ce nombre de jours
 Only move if above this threshold of used Primary cache space=Déplacer uniquement si ce seuil d’utilisation du cache primaire est dépassé
 Open=Ouvrir
@@ -162,7 +164,7 @@ Starting with Unraid 721, Mover Tuning plugin behavior has changed=À partir d�
 Start Mover Tuning=Démarrer Mover Tuning
 Summary=Résumé
 Sync files based on maximum size=Synchroniser les fichiers selon une taille maximale
-Sync files that are smaller than this size In MB=Synchroniser les fichiers plus petits que cette taille (en Mo)
+Sync files that are smaller than this size In MiB=Synchroniser les fichiers plus petits que cette taille (en Mio)
 Synchronize Primary files to Secondary=Synchroniser les fichiers du primaire vers le secondaire
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Mode test — aucun fichier ne sera déplacé/synchronisé par Mover Tuning (le mover original peut quand même s’exécuter, voir l’aide).
 TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=MODE TEST : un total de %s fichiers et %s dossiers représentant %s seraient déplacés/synchronisés par le plugin Mover Tuning. Temps écoulé : %s
@@ -226,7 +228,8 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :mover_tune_watchdog_plug:
 <p>Vérifie toutes les 5 minutes le pool primaire (<em>cache</em>) de chaque partage cache:<strong>yes</strong>. Au <strong>seuil de déclenchement de la surveillance</strong>, elle lance une exécution normale de Mover Tuning, au plus une fois par heure et par pool, avec une notification. Elle s’exécute aussi pendant une vérification de parité ou une reconstruction de disque.</p>
 <p>C’est un filet de sécurité, gardez donc la planification activée.</p>
-<p>Si une exécution ne peut pas ramener le pool sous le seuil de déclenchement, la surveillance attend plus longtemps avant la suivante : 2 h, puis 4 h, 8 h … jusqu’à 24 h. Cela se réinitialise dès que le pool repasse sous le seuil de déclenchement.</p>
+<p>Si une exécution ne peut pas ramener le pool sous le seuil de déclenchement, la surveillance attend plus longtemps avant la suivante : 2 h, puis 4 h, 8 h … jusqu’à 24 h. L’attente se réinitialise dès que le pool repasse sous le seuil de déclenchement.</p>
+<p>Si le pool continue de se remplir pendant l’attente, la surveillance s’exécute plus tôt : dès que de nouveaux fichiers occupent la moitié de l’espace que sa dernière exécution a laissé libre, ou 5 % du pool si c’est moins, mais pas dans l’heure qui suit cette exécution. L’état sous <strong>Seuil de déclenchement de la surveillance</strong> indique combien doit encore arriver avant cela.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:
@@ -369,20 +372,20 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_sizef_plug:
-> Déplacer les fichiers selon leur taille (en Mo).
+> Déplacer les fichiers selon leur taille (en Mio).
 :end
 
 :mover_tune_sizeinm_plug:
-> Taille minimale (en Mo) pour déplacer un fichier.
+> Taille minimale (en Mio) pour déplacer un fichier.
 :end
 
 :mover_tune_sizefsync_plug:
-> Synchroniser uniquement les fichiers plus petits que la taille ci-dessous (en Mo), parmi les fichiers conservés sur le primaire des parts cache:yes.  
+> Synchroniser uniquement les fichiers plus petits que la taille ci-dessous (en Mio), parmi les fichiers conservés sur le primaire des parts cache:yes.  
 > S’applique tant que <strong>Synchroniser les fichiers du primaire vers le secondaire</strong> est sur <strong>Oui</strong>, resynchronisations comprises. Les fichiers ramenés sur les parts cache:prefer et les fichiers rééquilibrés ne sont pas limités.
 :end
 
 :mover_tune_sizeinmsync_plug:
-> Taille maximale (en Mo) pour synchroniser un fichier.
+> Taille maximale (en Mio) pour synchroniser un fichier.
 :end
 
 :mover_tune_sparsnessf_plug:

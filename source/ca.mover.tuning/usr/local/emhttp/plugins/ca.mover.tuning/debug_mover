@@ -12,14 +12,15 @@ PIDFILE="/var/run/mover.pid"
 SOFTSTOPFILE="/var/run/moversoft.stop"
 PAUSEFILE="/var/run/mover.pause"
 MOVINGFILE="/var/run/mover.moving"
+# shellcheck source=cfg.sh source-path=SCRIPTDIR
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cfg.sh" || exit 1
 
 # Get parent Logs Folder from config, if blank set to default /tmp
-# First match only: duplicate keys in the cfg must never produce a multi-line path
-LOGFOLDER=$(grep -m1 "^loggingFolder=" "$CONFIG" | cut -d '"' -f 2)
+LOGFOLDER=$(cfg_read "$CONFIG" loggingFolder)
 LOGFOLDER="${LOGFOLDER:-/tmp}/ca.mover.tuning"
 
 # Get the filelistv from config
-SKIPFILESLIST=$(grep "filelistv=" "$CONFIG" | cut -d '"' -f 2)
+SKIPFILESLIST=$(cfg_read "$CONFIG" filelistv)
 
 # Budget, not a file count: a file count gives busy schedules the least history.
 MAXLOGBYTES=$((30 * 1024 * 1024))
@@ -129,9 +130,6 @@ rm -rf $DEBUGROOT 2>&1
 mkdir -p $BOOT_LOGS 2>&1
 mkdir -p $DEBUGROOT 2>&1
 mkdir -p $DEBUGROOT/PLUGIN 2>&1
-
-# read and prepare configuration file
-[ -e "$CONFIG" ] && source "$CONFIG" 2>&1
 
 # copy relevant files to packaging location
 [ -f $CONFIG ] && cp -f $CONFIG $DEBUGROOT/PLUGIN/ca.mover.tuning.cfg.txt 2>&1
