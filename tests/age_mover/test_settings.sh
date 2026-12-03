@@ -445,7 +445,7 @@ quiet
 rm -rf "$T/shareOverrideConfig"
 ENDED=$((ENDED + 1))
 
-# hold NAME: another process takes the config lock and keeps it until $T/NAME.release is there
+# hold NAME: another process, HOLD_PID, takes the config lock and keeps it until $T/NAME.release is there
 hold() {
     local i
     (
@@ -455,6 +455,7 @@ hold() {
             sleep 0.1
         done
     ) &
+    HOLD_PID=$!
     for ((i = 0; i < 100; i++)); do
         [ -e "$T/$1.held" ] && return
         sleep 0.1
@@ -470,7 +471,7 @@ RUN_ONCE_READ="$T/ro.cfg|rebalanceShares"$'\n'"$T/ro.cfg|resynchronizeCache"$'\n
 : >"$MOVER_LOG"
 resetRunOnceMoverSettings >/dev/null 2>>"$T/setting.err"
 touch "$T/ro.release"
-wait $!
+wait "$HOLD_PID"
 check "the config is unchanged" "" "$(cmp "$T/ro.want" "$T/ro.cfg" 2>&1)"
 check "log lines naming run-once" \
     "Could not reset rebalanceShares from 'run-once' to 'no' $R (the config lock $MT_CFG_LOCK could not be taken within 10 seconds), so it runs again next time" \

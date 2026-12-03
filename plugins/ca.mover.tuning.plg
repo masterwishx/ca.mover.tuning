@@ -971,7 +971,11 @@ if [[ -f "$config_file" ]] &amp;&amp; ! grep -q '^migratedOverrideNo=' "$config_
     [[ -f "$f" ]] || continue
     changed=$(grep -oE "^($keys)=(\"no\"|no)"$'\r'"?\$" "$f" | cut -d= -f1 | tr '\n' ' ')
     [[ -n "$changed" ]] || continue
-    cfg_locked sed -i -E "s/^($keys)=\"no\"(\r?)\$/\1=\"\"\2/; s/^($keys)=no(\r?)\$/\1=\2/" "$f" &amp;&amp; echo "- Share override $(basename "$f" .cfg): ${changed% } now Use global (was No, which followed the global setting)"
+    if cfg_locked sed -i -E "s/^($keys)=\"no\"(\r?)\$/\1=\"\"\2/; s/^($keys)=no(\r?)\$/\1=\2/" "$f"; then
+      echo "- Share override $(basename "$f" .cfg): ${changed% } now Use global (was No, which followed the global setting)"
+    else
+      echo "- Share override $(basename "$f" .cfg): ${changed% } could not be changed to Use global, so they now mean No instead of following the global setting: set Use global on the share's settings to restore that"
+    fi
   done
   cfg_set "$config_file" migratedOverrideNo yes
 fi

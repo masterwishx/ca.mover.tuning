@@ -48,7 +48,7 @@ run_step() {
     (cd "$T/cwd" && bash "${STEP:-$T/post_install.sh}") >"$MOVER_LOG" 2>"$T/err"
     rc=$?
     check "the step exited 0" 0 "$rc"
-    check "stderr held nothing" "" "$(cat "$T/err")"
+    check "stderr held only ERR's lines" "${ERR:-}" "$(cat "$T/err")"
     check "the step ran to its end: php and update_cron were called" \
         "$(printf '%s\n' 'php -q /usr/local/emhttp/plugins/ca.mover.tuning/updateCron.php sync' update_cron)" "$(cat "$T/install.calls" 2>/dev/null)"
 }
@@ -161,6 +161,18 @@ cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migrat
 check "the override: its No keys now Use global, age kept" "$(printf '%s\n' 'moverOverride="yes"' 'sizef=""' 'filelistf=' 'age="no"')" \
     "$(cat "${CFG%/*}/shareOverrideConfig/sh.cfg")"
 log_has "- Share override sh: sizef filelistf now Use global (was No, which followed the global setting)"
+
+# sed, as on a flash that refuses: fails for the override alone
+OVERRIDE=${CFG%/*}/shareOverrideConfig/sh.cfg
+# shellcheck disable=SC2016 # the stand-in expands its own arguments
+printf '#!/bin/bash\n[ "${*: -1}" != %q ] || { echo "sed: cannot rename %s: Read-only file system" >&2; exit 4; }\nexec %q "$@"\n' \
+    "$OVERRIDE" "$OVERRIDE" "$(command -v sed)" >"$T/bin/sed" && chmod 755 "$T/bin/sed"
+ERR="sed: cannot rename $OVERRIDE: Read-only file system" PATH=$T/bin:$PATH run_step "an override saved before Use global that cannot be changed" '' \
+    'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"'
+rm -f "$T/bin/sed"
+cfg_is '' 'logging="yes"' 'movingThreshold="80"' 'freeingThreshold="70"' 'migratedOverrideNo="yes"'
+check "the override as it was" "$(printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"')" "$(cat "$OVERRIDE")"
+log_has "- Share override sh: sizef filelistf could not be changed to Use global, so they now mean No instead of following the global setting: set Use global on the share's settings to restore that"
 unset SETUP
 
 CASE="the step without cfg.sh"

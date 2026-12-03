@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC1091,SC2016 # cfg.sh is the plugin's own; the $ in PHP code and in the cases' config text is literal
-# Apply on the settings pages: Unraid's update.php save (7.4.1, tests/pages/update.php) with the shipped cfgKeys.php as its
+# Apply on the settings pages: Unraid's update.php save (7.4.1, tests/pages/update.sh) with the shipped cfgKeys.php as its
 # #include, checked by the file it writes. Needs php, and flock for cfg_set.
 cd "$(dirname "$0")/../.." || exit 2
 PLUGIN=$(pwd -P)/source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
@@ -31,7 +31,7 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/notified"\n' "$T" >"$DOCROOT/webGu
     chmod +x "$DOCROOT/webGui/scripts/notify" || exit 2
 # apply [KEY VALUE]...: one Apply of a settings form on $T/c.cfg, posting those keys
 apply() {
-    PATH="$T/bin:$PATH" php -d display_errors=stderr tests/pages/update.php "$DOCROOT" "$T/c.cfg" "$@" 2>>"$T/stderr"
+    PATH="$T/bin:$PATH" bash tests/pages/update.sh "$DOCROOT" "$T/c.cfg" "$@" 2>>"$T/stderr"
 }
 # page_value KEY: what the settings page shows for KEY after the Apply
 page_value() {
@@ -90,6 +90,11 @@ result 'a #loaded that is no list: the posted value is saved' "$(cat "$T/c.cfg")
 printf 'a="1"\n' >"$T/c.cfg"
 apply x-y 2 '#loaded[x-y]' 2
 result 'a #loaded name that is no setting name: the posted value is saved' "$(cat "$T/c.cfg")" "$(printf 'a="1"\nx-y="2"')"
+# a new config, which the plg writes without the Run once settings: the page shows default.cfg's No
+printf 'a="1"\n' >"$T/c.cfg"
+apply rebalanceShares no '#loaded[rebalanceShares]' no
+result 'a #loaded setting the file does not have: the posted value is saved' "$(cat "$T/c.cfg")" \
+    "$(printf 'a="1"\nrebalanceShares="no"')"
 # the settings age_mover resets after a run (RUN_ONCE_READ) against the page's #loaded inputs, each with its select's value
 RESET=$(grep -oE 'RUN_ONCE_READ\+="\$config_file\|[A-Za-z]+"' "$PLUGIN/age_mover" | sed 's/.*|//; s/"$//' | sort | tr '\n' ' ')
 LOADED=$(grep -oE "name='#loaded\[[A-Za-z]+\]' value='<\?=htmlspecialchars\(\\\$cfg\['[A-Za-z]+'\]" "$PLUGIN/Mover.tuning.page" |

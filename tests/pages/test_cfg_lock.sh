@@ -1,6 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC1091,SC2016 # cfg.sh is the plugin's own; the $ in PHP code is literal
-# The config lock: an Apply (Unraid's update.php, tests/pages/update.php, with the shipped cfgKeys.php) and cfg_set, as a run
+# The config lock: an Apply (Unraid's update.php, tests/pages/update.sh, with the shipped cfgKeys.php) and cfg_set, as a run
 # writes the config, each wait for the other's write instead of writing over it. Needs php and flock.
 cd "$(dirname "$0")/../.." || exit 2
 PLUGIN=$(pwd -P)/source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
@@ -32,7 +32,7 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/notified"\n' "$T" >"$DOCROOT/webGu
     chmod +x "$DOCROOT/webGui/scripts/notify" || exit 2
 # apply [NAME VALUE]...: one Apply of a settings form on $T/c.cfg, posting those
 apply() {
-    PATH="$T/bin:$PATH" php -d display_errors=stderr tests/pages/update.php "$DOCROOT" "$T/c.cfg" "$@" 2>>"$T/stderr"
+    PATH="$T/bin:$PATH" bash tests/pages/update.sh "$DOCROOT" "$T/c.cfg" "$@" 2>>"$T/stderr"
 }
 # wait_for FILE: until FILE is there, 10 seconds at most
 wait_for() {
@@ -140,10 +140,19 @@ php -r 'require $argv[1]; $l = mt_cfg_lock(); echo $l === false ? "not taken" : 
 flock -n "$MT_CFG_LOCK" true && FREE=free || FREE=held
 result 'a process started under the PHP lock does not keep it' "$(cat "$T/php.out") $FREE" 'taken free'
 
+# MT_CFG_LOCK unset: each side opens /var/run's lock, which a plain user cannot
+if [ ! -w /var/run ]; then
+    (unset MT_CFG_LOCK && cfg_locked true) 2>"$T/set.err"
+    result "MT_CFG_LOCK unset: cfg.sh's lock" "$? $(cat "$T/set.err")" \
+        '1 cfg_locked: the config lock /var/run/ca.mover.tuning.cfg.lock cannot be opened'
+    result "MT_CFG_LOCK unset: cfg.php's lock" \
+        "$(env -u MT_CFG_LOCK php -r 'require $argv[1]; var_export(mt_cfg_lock($e)); echo " $e";' "$PLUGIN/cfg.php")" \
+        'false the config lock /var/run/ca.mover.tuning.cfg.lock cannot be opened'
+fi
 result "cfg.sh's lock is cfg.php's" "$CFG_LOCK_FILE" "$(php -r 'require $argv[1]; echo MT_CFG_LOCK;' "$PLUGIN/cfg.php")"
 # the plg's post-install edits of a config (the saved one, an override) in place
 EDITS=$(grep -E 'sed .*(-i|"-i")' plugins/ca.mover.tuning.plg | grep -E '"\$(config_file|f)"')
-result "the plg's in-place config edits take the lock" "$(grep -vc '^ *cfg_locked sed ' <<<"$EDITS") of $(wc -l <<<"$EDITS")" \
+result "the plg's in-place config edits take the lock" "$(grep -vcE '^ *(if )?cfg_locked sed ' <<<"$EDITS") of $(wc -l <<<"$EDITS")" \
     "0 of 3"
 result 'cfgKeys.php and cfg.php raised no PHP warning' "$(grep -E 'cfg(Keys)?\.php' "$T/stderr")" ''
 echo "# test_cfg_lock.sh: $((CHECKS - FAILS)) of $CHECKS checks passed"

@@ -1,3 +1,7 @@
+#!/bin/bash
+# update.sh DOCROOT FILE [NAME VALUE]...: one Apply through the copy of Unraid's update.php below; a heredoc, not a .php file,
+# so Codacy does not lint Unraid's code as the plugin's
+exec php -d display_errors=stderr -- "$@" <<'EOF'
 <?php
 // Unraid 7.4.1 update.php:59-106 verbatim, after Wrappers.php:25-40 (file_put_contents_atomic). $docroot, then $_POST as a
 // settings form posts it: #file, #include, #apply, then NAME VALUE pairs, parsed as PHP parses a form's (#loaded[KEY])
@@ -82,3 +86,4 @@ if (isset($_POST['#file'])) {
     file_put_contents_atomic($file,$text);
   }
 }
+EOF
