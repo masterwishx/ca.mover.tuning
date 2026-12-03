@@ -394,6 +394,25 @@ log_has "Fatal error: $CFG does not exist, check this."
 log_lacks 'Plugin version'
 cache_is sh sh/a.txt
 
+share 'a plugin config that cannot be read' yes
+# a failing flash drive: the config opens and its read fails (EIO)
+ln -sfn /proc/self/mem "$CFG"
+mk cache sh/a.txt
+run 3
+log_has "Fatal error: $CFG cannot be read, so nothing is moved."
+log_lacks 'defaulting'
+cache_is sh sh/a.txt
+check 'no pid file' '' "$(cat /var/run/mover.pid 2>/dev/null)"
+
+share 'turbo on, saved with spaces around the =' yes
+sed -i 's|^enableTurbo=.*|enableTurbo = "yes"|' "$CFG"
+cp "$CFG" "$T/cfg.before"
+mk cache sh/a.txt
+run 0
+mdcmd_calls 'set md_write_method 1' 'set md_write_method auto'
+check 'the plugin config is as it was' "$(cat "$T/cfg.before")" "$(cat "$CFG")"
+array_is sh sh/a.txt
+
 for pools in 1 0; do
     share "$pools pool config(s), and no /mnt/user0 mount" yes
     rm /boot/config/pools/fast.cfg
@@ -404,5 +423,5 @@ for pools in 1 0; do
     cache_is sh sh/a.txt
 done
 
-rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid /usr/local/sbin/mdcmd
+rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid /usr/local/sbin/mdcmd "$T/cfg.before"
 finish

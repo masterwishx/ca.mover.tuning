@@ -290,6 +290,18 @@ check_watchdog
 check "a run at 75%" 1 "$(runs)"
 rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
 
+watchdog_case "a share whose override cannot be read does not count, as the run leaves it out"
+share_on cache
+mkdir -p "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+ln -sfn /proc/self/mem "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+pool_at cache 950
+check_watchdog
+check "no run at 95%" 0 "$(runs)"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$T/shares/sh.cfg"
+check_watchdog
+check "a share beside it on the pool still counts: a run at 95%" 1 "$(runs)"
+rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+
 watchdog_case 'a test-mode dry run with a spaced testmode = "yes" does not double the cooldown'
 sed -i 's/^testmode=.*/testmode = "yes"/' "$T/cfg"
 share_on cache

@@ -40,23 +40,9 @@ function titleLine() {
 getMoverSettings() {
     #Use the config file instead of input variables (ease execution from command line)
     local config_file="$1"
-    cfg() {
-        local param="$1"
-        local value
-        while IFS='=' read -r key val; do
-            [ "$key" == "$param" ] && {
-                value="$val"
-                break
-            }
-        done <"$config_file"
-        echo "${value//\"/}" # Print value or empty string if not found, without quotes
-    }
-    # mirrors age_mover's cfg_default: one KEY="VALUE" line replaces every KEY line
-    cfg_default() {
-        sed -i "/^$1=/d" "$config_file"
-        [ -n "$(tail -c 1 "$config_file")" ] && echo >>"$config_file"
-        echo "$1=\"$2\"" >>"$config_file"
-    }
+    # as age_mover reads and writes its settings
+    cfg() { cfg_read "$config_file" "$1"; }
+    cfg_default() { cfg_set "$config_file" "$1" "$2"; }
 
     if [[ ! -f "$config_file" ]]; then
         mvlogger "Error: Config file '$config_file' not found."
@@ -127,14 +113,17 @@ else
     mvlogger "Fatal error: $UNRAIDCFGFILE does not exist, check this."
     exit 2
 fi
-if [ -f $MOVERTUNINGCFGFILE ]; then
-    #Get Mover Tuning Settings
-    mvlogger "$(titleLine "Global settings" '-')"
-    getMoverSettings $MOVERTUNINGCFGFILE
-else
+if [ ! -f $MOVERTUNINGCFGFILE ]; then
     mvlogger "Fatal error: $MOVERTUNINGCFGFILE does not exist, check this."
     exit 3
 fi
+if cfg_unreadable "$MOVERTUNINGCFGFILE"; then
+    mvlogger "Fatal error: $MOVERTUNINGCFGFILE cannot be read, so nothing is moved."
+    exit 3
+fi
+#Get Mover Tuning Settings
+mvlogger "$(titleLine "Global settings" '-')"
+getMoverSettings $MOVERTUNINGCFGFILE
 
 shopt -s nullglob
 POOLCFGS=(/boot/config/pools/*.cfg)

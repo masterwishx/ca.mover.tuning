@@ -380,6 +380,20 @@ check "the cache:prefer share's override" 'lastCacheSync="5"' "$(grep 'lastCache
 check "the override with no share config" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/gone.cfg")"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O/sp.cfg" "$O/gone.cfg"
 
+begin "a share whose override cannot be read is left out of the share loop, beside one that is listed"
+# shellcheck disable=SC2034 # read by createFilteredFilelist
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH" "$O"
+for s in sh su; do printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/$s.cfg"; done
+mk cache sh/a.txt su/b.txt
+# a failing flash drive: the override opens and its read fails (EIO)
+ln -sfn /proc/self/mem "$O/su.cfg"
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+check "nothing on stderr" "" "$(cat "$T/loop.err")"
+check "the listed files" /mnt/cache/sh/a.txt "$(awk -F'|' 'NR > 1 { print $NF }' "$T/filtered")"
+log_has "Error: \"$O/su.cfg\" cannot be read, so the share is not moved."
+rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O"
+
 begin 'an override removed during the run: the log says its sync date could not be set' synchronizeCache yes
 override yes 'moverOverride="yes"' 'synchronizeCache="yes"'
 rm "$O/sh.cfg"
