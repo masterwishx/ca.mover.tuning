@@ -140,7 +140,20 @@ global movingThreshold " 80" MOVINGPCTTHRESHOLD 85 "$MOV" \
     $'Moving threshold " 80" is not a whole number from 0 to 100: ignored\nUsing global (cache:yes) moving threshold: 85 %'
 global filelistv " /mnt/user/skip.txt " SKIPFILESLIST /mnt/user/skip.txt '^Skip file list' \
     'Skip file list: /mnt/user/skip.txt' filelistf yes
-check "the config holds the trimmed path" 'filelistv="/mnt/user/skip.txt"' "$(grep '^filelistv=' "$T/cfg")"
+check "the config keeps the path as written" 'filelistv=" /mnt/user/skip.txt "' "$(grep '^filelistv=' "$T/cfg")"
+STARTED=$((STARTED + 1))
+begin 'filelistv = " /mnt/user/a&b|[c].txt " (spaced key, sed characters): the path read trimmed, the config untouched' \
+    filelistf yes
+sed -i '/^filelistv=/d' "$T/cfg"
+printf '\n%s\n' 'filelistv = " /mnt/user/a&b|[c].txt "' >>"$T/cfg"
+cp "$T/cfg" "$T/cfg.want"
+unset SKIPFILESLIST
+getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"
+counter SKIPFILESLIST '/mnt/user/a&b|[c].txt'
+check "the config is as it was" "" "$(cmp "$T/cfg.want" "$T/cfg" 2>&1)"
+rm -f "$T/cfg.want"
+quiet
+ENDED=$((ENDED + 1))
 STARTED=$((STARTED + 1))
 begin 'spaces around the quotes: age= "yes" ' daysold 30
 sed -i '/^age=/d' "$T/cfg"
