@@ -38,7 +38,7 @@ $sparsnessfDisabled = ($cfg['sparsnessf'] != "yes") ? "disabled" : "";
 $filetypesfDisabled = ($cfg['filetypesf'] != "yes") ? "disabled" : "";
 $filelistfDisabled = ($cfg['filelistf'] != "yes") ? "disabled" : "";
 $omoverthreshDisabled = ($cfg['omovercfg'] != "yes") ? "disabled" : "";
-$globalCfg = parse_plugin_cfg($plugin);
+$globalCfg = mt_cfg();
 // on Use global (empty) the moving threshold in effect is the global one; the ranges below start from it
 $movingSaved = strlen((string)($cfg['movingThreshold'] ?? '')) > 0 ? (int)$cfg['movingThreshold'] : (int)($globalCfg['movingThreshold'] ?? 0);
 $om = $movingSaved + 5;

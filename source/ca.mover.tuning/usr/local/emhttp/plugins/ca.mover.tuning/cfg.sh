@@ -12,10 +12,12 @@ trim() {
 # cfg_read FILE KEY: KEY's value in FILE, without its outer quotes. The last KEY line counts, as on the settings pages.
 # Prints nothing for a key not set, a value of only spaces, or a file it cannot read
 cfg_read() {
-    local key val value="" bare
+    local line key val value="" bare
     [ -r "$1" ] || return 0
-    # || [ -n "$key" ]: a last line without its newline counts too
-    while IFS='=' read -r key val || [ -n "$key" ]; do
+    # || [ -n "$line" ]: a last line without its newline counts too. Split here: IFS='=' read drops one trailing =
+    while IFS= read -r line || [ -n "$line" ]; do
+        key=${line%%=*}
+        val=${line#"$key"} val=${val#=}
         if [ "$key" != "$2" ] && [[ $key == $'\xef\xbb\xbf'* || $key == *[[:space:]]* ]]; then
             key=${key#$'\xef\xbb\xbf'}
             trim key

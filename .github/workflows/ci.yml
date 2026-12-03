@@ -28,6 +28,9 @@ jobs:
       - name: Test the settings pages' share override read and includes
         run: bash tests/pages/test_override_sync.sh
 
+      - name: Test the PHP read of the plugin config against age_mover's
+        run: bash tests/pages/test_cfg_read.sh
+
       - name: Test mover file leases
         run: |
           bash -n source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning/age_mover
