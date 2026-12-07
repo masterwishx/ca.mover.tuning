@@ -315,7 +315,7 @@ row() {
     local from to p m i n s
     case "$1" in
     "keep on primary") from=/mnt/cache to=none ;;
-    *"from primary" | "sync unattended to secondary") from=/mnt/cache to=/mnt/user0 ;;
+    *"from primary") from=/mnt/cache to=/mnt/user0 ;;
     *"from secondary") from=/mnt/disk1 to=/mnt/cache; [ -e "/mnt/disk2/$3" ] && from=/mnt/disk2 ;;
     "move unattended to primary") from=/mnt/other to=/mnt/cache ;;
     *) from=/mnt/other to=/mnt/user0 ;;
@@ -332,21 +332,19 @@ list() {
         echo "list: awk or the write of the action list failed" >>"$T/row_error"
 }
 
-# run_moves [stderr]: processTheMoves after the totals the planner counts per direction (a staged move to the primary is
-# counted by its sync row); stderr must be exactly the given text, nothing by default. START_AT dates the run's start
+# run_moves [stderr]: processTheMoves after the totals the planner counts per direction; stderr must be exactly the given
+# text, nothing by default. START_AT dates the run's start
 run_moves() {
     read -r TOTALPRIMARYFILES TOTALPRIMARYFOLDERS TOTALPRIMARYSIZE TOTALSECONDARYFILES TOTALSECONDARYFOLDERS TOTALSECONDARYSIZE \
         TOTALUNATTENDEDFILES TOTALUNATTENDEDFOLDERS TOTALUNATTENDEDSIZE < <(awk -F'|' '
-        function path(  p, i) { p = $15; for (i = 16; i <= NF; i++) p = p "|" $i; return p }
-        NR == FNR { if ($11 == "sync unattended to secondary") staged[path()] = 1; next }
-        FNR == 1 { next }
+        NR == 1 { next }
         { d = "" }
         $11 == "move from primary" || $11 == "sync from primary" || $11 == "sync unrecorded from primary" { d = "p" }
-        $11 == "move from secondary" || $11 == "sync from secondary" { d = "s" }
-        $11 ~ /unattended/ && !($11 == "move unattended to primary" && (path() in staged)) { d = "u" }
+        $11 == "move from secondary" { d = "s" }
+        $11 ~ /unattended/ { d = "u" }
         d != "" { n[d ($14 == "d" ? "d" : "f")]++; sz[d] += $5 }
         END { print n["pf"] + 0, n["pd"] + 0, sz["p"] + 0, n["sf"] + 0, n["sd"] + 0, sz["s"] + 0, n["uf"] + 0, n["ud"] + 0, sz["u"] + 0 }
-    ' "$MOVER_ACTIONLIST" "$MOVER_ACTIONLIST")
+    ' "$MOVER_ACTIONLIST")
     TOTALFILES=$((TOTALPRIMARYFILES + TOTALSECONDARYFILES + TOTALUNATTENDEDFILES))
     TOTALFOLDERS=$((TOTALPRIMARYFOLDERS + TOTALSECONDARYFOLDERS + TOTALUNATTENDEDFOLDERS))
     START_TIME=${START_AT:-$EPOCHSECONDS}

@@ -93,18 +93,6 @@ for tool in rsync move; do
     log_has 'Moving "/mnt/disk1/./sh/p/f.txt"  to  "/mnt/cache/"'
     log_has '0 files remaining from array to caches'
 
-    begin "unattended file staged to the primary, then synced ($tool)" movefilesTool "$tool" synchronizeCache yes
-    mk other sh/x/f.txt
-    { row 'move unattended to primary' f sh/x/f.txt; row 'sync unattended to secondary' f sh/x/f.txt; } | list
-    run_moves
-    cache_is sh sh/x sh/x/f.txt
-    array_is sh sh/x sh/x/f.txt
-    counter MOVEDFILES 1
-    counter REMAINING_UNATTENDED_FILES 0
-    counter REMAINING_UNATTENDED_SIZE 0
-    log_has 'Synchronizing  "/mnt/cache/./sh/x/f.txt"  to  "/mnt/user0/"'
-    log_has "Set last sync date in $T/cfg: 1767323045 = 2026-01-02T030405"
-
     begin "test mode counts an unattended file it would move to the primary ($tool)" movefilesTool "$tool" testmode yes
     mk other sh/x/f.txt
     row 'move unattended to primary' f sh/x/f.txt | list
@@ -208,22 +196,21 @@ for tool in rsync move; do
     counter NOTMOVEDFILES 0
     counter REMAINING_ARRAY_FILES 0
 
-    begin "a different file on the primary is replaced by no move from unattended storage, staged or not ($tool)" movefilesTool "$tool" synchronizeCache yes
-    mk other sh/x/f.txt sh/y/f.txt
-    { row 'move unattended to primary' f sh/x/f.txt; row 'sync unattended to secondary' f sh/x/f.txt; row 'move unattended to primary' f sh/y/f.txt; } | list
-    mkdir -p /mnt/cache/sh/x /mnt/cache/sh/y
-    printf 'newer edit\n' | tee /mnt/cache/sh/x/f.txt >/mnt/cache/sh/y/f.txt
+    begin "a different file on the primary is replaced by no move from unattended storage, nor holds the sync date ($tool)" movefilesTool "$tool" synchronizeCache yes
+    mk other sh/y/f.txt
+    mk cache sh/s.txt
+    { row 'move unattended to primary' f sh/y/f.txt; row 'sync from primary' f sh/s.txt; } | list
+    mkdir -p /mnt/cache/sh/y
+    printf 'newer edit\n' >/mnt/cache/sh/y/f.txt
     run_moves
-    content_is /mnt/cache/sh/x/f.txt "newer edit"
     content_is /mnt/cache/sh/y/f.txt "newer edit"
-    holds other sh sh/x sh/x/f.txt sh/y sh/y/f.txt
-    array_is
-    log_count 2 'Left where it is:'
-    log_lacks 'Not syncing'
-    counter PRIMARYCONFLICTFILES 2
+    holds other sh sh/y sh/y/f.txt
+    array_is sh sh/s.txt
+    log_has 'Left where it is: "/mnt/other/sh/y/f.txt" differs from what is already at "/mnt/cache/sh/y/f.txt", which the share shows; remove the copy you do not want'
+    counter PRIMARYCONFLICTFILES 1
     counter NOTMOVEDFILES 0
-    counter SYNCFAILED 0
     counter REMAINING_UNATTENDED_FILES 0
+    log_has "Set last sync date in $T/cfg: 1767323045 = 2026-01-02T030405"
 done
 
 begin "a copy on the primary the same as the secondary's lets its move finish, and a folder row is never held for its folder there"
@@ -339,21 +326,6 @@ for tool in rsync move; do
     counter MOVEDFILES 0
     counter LINKEDFILES 1
     log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/disk1/./sh/p/f.txt\""
-
-    begin "a staged file hardlinked after planning holds its whole chain ($tool)" movefilesTool "$tool" synchronizeCache yes
-    mk other sh/x/f.txt
-    { row 'move unattended to primary' f sh/x/f.txt; row 'sync unattended to secondary' f sh/x/f.txt; } | list
-    ln /mnt/other/sh/x/f.txt /mnt/other/sh/x/g.txt
-    run_moves
-    cache_is
-    array_is
-    holds other sh sh/x sh/x/f.txt sh/x/g.txt
-    counter MOVEDFILES 0
-    counter LINKEDFILES 1
-    counter INUSEFILES 0
-    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/other/./sh/x/f.txt\""
-    log_lacks 'files were in use'
-    log_lacks 'Set last sync date'
 
     begin "the skipped file moves with all its names on the next run ($tool)" movefilesTool "$tool"
     mk cache sh/h/a.txt

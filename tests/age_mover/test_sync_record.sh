@@ -469,37 +469,6 @@ run_moves
 array_is sh sh/m.txt
 recorded user0/sh/kept.txt
 
-begin "a file synced or moved to the secondary storage from unattended storage is recorded, or taken out" synchronizeCache yes
-mk other sh/s.txt sh/o.txt
-mkdir -p "$T/record"
-printf '%s\n' '2|1.0|1.0|user0/sh/o.txt' >"$SYNC_RECORD"
-SYNC_RECORD_OK=yes
-# s.txt as the planner stages it: to the primary, then synced from there
-{ row 'move unattended to primary' f sh/s.txt; row 'sync unattended to secondary' f sh/s.txt; row 'move unattended to secondary' f sh/o.txt; } | list
-run_moves
-cache_is sh sh/s.txt
-array_is sh sh/o.txt sh/s.txt
-recorded user0/sh/s.txt
-
-# the stand-in changes the group's file once a.txt has left the source, so b.txt stays with no error
-begin "a staged link group records the name that left the unattended storage, not the one that changed and stayed" synchronizeCache yes
-mk other sh/a.txt
-ln /mnt/other/sh/a.txt /mnt/other/sh/b.txt
-mkdir -p "$T/record"
-# only this stand-in goes afterwards: $T/bin holds the shared ones, first on PATH
-printf '#!/bin/bash\n/bin/rm "$@" || exit\ncase " $* " in *" /mnt/other/sh/a.txt "*) printf "more\\n" >>/mnt/other/sh/b.txt ;; esac\n' >"$T/bin/rm"
-chmod 755 "$T/bin/rm"
-hash -r
-for r in 'move unattended to primary' 'sync unattended to secondary'; do row "$r" f sh/a.txt; row "$r" f sh/b.txt; done | list
-SYNC_RECORD_OK=yes
-run_moves
-rm -f "$T/bin/rm"
-hash -r
-holds other sh sh/b.txt
-array_is sh sh/a.txt sh/b.txt
-recorded user0/sh/a.txt
-counter NOTMOVEDFILES 1
-
 begin "test mode records none of its own syncs" synchronizeCache yes testmode yes
 mk cache sh/t.txt
 plan sh/t.txt
