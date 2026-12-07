@@ -218,6 +218,14 @@ run_step "a config of one version line, as a bug in 2024 left it, is written ane
 cfg_is '' 'logging="yes"' 'movenow="yes"' 'migratedOverrideNo="yes"'
 log_has "Creating file $CFG with default configuration."
 
+# a first install has no config: cfg_state's missing, not set by the step as above, has it write one
+first_install() { rm "$CFG"; }
+SETUP=first_install run_step "no config, as on a first install, is written" ''
+cfg_is '' 'logging="yes"' 'movenow="yes"' 'migratedOverrideNo="yes"'
+check "testmode is off" 'testmode="no"' "$(grep '^testmode=' "$CFG")"
+log_has "Creating file $CFG with default configuration."
+log_lacks "Error: $CFG"
+
 # what a crash during a write can leave, or a failing flash, beside an override saved before Use global and Unraid's
 # schedule: the step changes none of them, and the run and the settings page refuse the config
 NO_OVERRIDE_CHANGE=$(printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"')
