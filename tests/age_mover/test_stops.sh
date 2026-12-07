@@ -232,6 +232,50 @@ for now in 'auto Auto (read/modify/write)' ' Read/modify/write'; do
     array_is sh sh/s sh/s/1.txt
 done
 
+# within_5s <command>...: the command succeeds within 5 s, tried every 0.1 s
+within_5s() {
+    local i
+    for ((i = 0; i < 50; i++)); do
+        "$@" && return 0
+        sleep 0.1
+    done
+    return 1
+}
+# copy_is <T|on>: the stand-in copy is stopped (T), or there and not stopped (on: R before it waits again, then S)
+copy_is() {
+    local s
+    s=$(ps -o stat= -p "$copy" | cut -c1)
+    case $1 in T) [ "$s" = T ] ;; on) [ -n "$s" ] && [ "$s" != T ] ;; esac
+}
+log_shows() { log | grep -qF -- "$1"; }
+
+# a watcher whose wait never ends before its stop holds nothing, so a Pause would not reach the copy
+begin "a pause during an rsync copy holds the copy within the watcher's seconds, and its stop lets the copy go on"
+# the watchers of runs a case above stopped: their $$ is this shell, which lives on, so they would hold this copy too
+pkill -TERM -P 1 -f "$0"
+for ((i = 0; i < 50; i++)); do pgrep -P 1 -f "$0" >/dev/null || break; sleep 0.1; done
+check "no watcher left by an earlier case" "" "$(pgrep -P 1 -f "$0")"
+mkdir -p "$T/copy"
+printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
+"$T/copy/rsync" >/dev/null 2>&1 &
+copy=$!
+echo $$ >"$PAUSEFILE"
+copyWatchStart rsync 2>"$T/err"
+within_5s copy_is T
+check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
+# the watcher stops the copy, then logs it
+within_5s log_shows "Paused: the copy waits for Resume"
+log_has "Paused: the copy waits for Resume"
+copyWatchStop 2>>"$T/err"
+within_5s copy_is on
+check "the stop let the copy go on" yes "$(copy_is on && echo yes || echo no)"
+check "the watcher and its stop printed nothing" "" "$(cat "$T/err")"
+# KILL, its sleep first: a copy still held would keep a TERM pending, and the wait would never end
+pkill -KILL -P "$copy"
+kill -KILL "$copy" 2>/dev/null
+wait "$copy" 2>/dev/null
+rm -rf "$T/copy"
+
 # a process pgrep lists can end before its TERM, or between its TERM and CONT: a pid no process can have stands for the
 # first, so no real one is signalled, and a kill that waits after each TERM until its process has gone for the second
 begin "the plugin's stop, listed processes that end before or between its signals"
@@ -264,5 +308,24 @@ hash -r
 check "the stop said only that it stopped" 'mover: stopped' "$(cat "$T/stop.out")"
 check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
 rm -f "$T/stop.out"
+
+# the watcher a row's rsync starts: a child of it that a stop reaches before the child runs its command runs the
+# watcher's traps, and bash prints "wait_for: No record of process" on the run's stderr, which a scheduled run logs
+begin "the copy watcher waits with no process of its own, and its stop prints nothing"
+copyWatchStart rsync 2>"$T/err"
+w=$COPY_WATCH
+sleep 1.5
+check "the watcher still runs after its first second" yes "$(kill -0 "$w" 2>/dev/null && echo yes || echo no)"
+check "the watcher has no child process while it waits" "" "$(pgrep -P "$w")"
+copyWatchStop 2>>"$T/err"
+check "the stop ended the watcher" no "$(kill -0 "$w" 2>/dev/null && echo yes || echo no)"
+check "the watcher and its stop printed nothing" "" "$(cat "$T/err")"
+
+# fd 10 and up are past the limit, so the run cannot open the watcher's pipe
+begin "a copy whose watcher's pipe cannot be opened goes on without a watcher, and the log says why"
+# with logging on, as here, mvlogger echoes its line too, so only the echo below reaches the check
+check "the row goes on with no watcher" "rc=0 watcher=" \
+    "$( (ulimit -n 10; copyWatchStart rsync >/dev/null; echo "rc=$? watcher=$COPY_WATCH"; copyWatchStop) 2>/dev/null)"
+log_has "Cannot watch this copy: its progress is not shown, and a Pause waits for it to end"
 
 finish
