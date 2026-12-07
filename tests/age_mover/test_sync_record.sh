@@ -58,6 +58,8 @@ flash_holds() {
 }
 # on_flash: the copy's folder on the flash drive, which a run makes with its first copy
 on_flash() { mkdir -p "${SYNC_RECORD_FLASH%/*}"; }
+# marked yes|no: whether the record's folder is marked as found untrusted
+marked() { check "the folder's mark is there: $1" "$1" "$([ -e "$SYNC_RECORD_UNTRUSTED" ] && echo yes || echo no)"; }
 # a stand-in rm that cannot remove the copy, as on a flash drive gone read-only
 mkdir -p "$T/keepflash"
 printf '#!/bin/sh\ncase "$*" in *%s*) exit 1 ;; esac\nexec %q "$@"\n' "$SYNC_RECORD_FLASH" "$(command -v rm)" >"$T/keepflash/rm"
@@ -74,6 +76,14 @@ esac
 exec -a stat $(printf %q "$(command -v stat)") "\$@"
 EOF
 chmod 755 "$T/eiostat/stat"
+# a stand-in stat that, as Unraid's /mnt/user0, tells no birth time
+mkdir -p "$T/fusestat"
+cat >"$T/fusestat/stat" <<EOF
+#!/bin/bash
+case "\$*" in "-c %.9W -- /mnt/user0/"*) echo 0.000000000; exit ;; esac
+exec -a stat $(printf %q "$(command -v stat)") "\$@"
+EOF
+chmod 755 "$T/fusestat/stat"
 # the pools as Unraid configures them: the shares' primary and two others
 mkdir -p "$PRUNE_POOLS" && touch "$PRUNE_POOLS"/cache.cfg "$PRUNE_POOLS"/other.cfg "$PRUNE_POOLS"/other2.cfg
 
@@ -802,6 +812,48 @@ plan
 log_has "Warning: cannot read or update the sync record \"$SYNC_RECORD\""
 counter SYNC_RECORD_OK no
 check "nothing written into it" "" "$(ls -A "$T/record")"
+marked yes
+
+begin "a record found in a folder others could write to goes once the folder is put right, and the record comes back from the flash drive" synchronizeCache yes
+mkdir -p "$T/record"
+printf '%s\n' '2|1.000000000|1.000000000|user0/sh/planted.txt' >"$SYNC_RECORD"
+printf '%s\n' '+2|1.000000000|1.000000000|user0/sh/planted2.txt' >"$SYNC_RECORD.changes"
+on_flash
+printf '%s\n' '2|1.000000000|1.000000000|user0/sh/f.txt' | gzip >"$SYNC_RECORD_FLASH"
+chmod 777 "$T/record"
+plan
+log_lacks 'removed the sync record'
+chmod 700 "$T/record"
+plan
+counter SYNC_RECORD_OK yes
+recorded user0/sh/f.txt
+check "its changes are gone" no "$([ -e "$SYNC_RECORD.changes" ] && echo yes || echo no)"
+marked no
+log_has "Warning: removed the sync record \"$SYNC_RECORD\", found in a folder the mover did not trust before: the record starts again as after a restart"
+
+begin "a mark with no record in the folder goes, and the run says nothing of it" synchronizeCache yes
+mkdir -m 700 "$T/record"
+: >"$SYNC_RECORD_UNTRUSTED"
+plan
+counter SYNC_RECORD_OK yes
+marked no
+log_lacks 'sync record'
+
+begin "a record whose folder's mark cannot be removed is not read" synchronizeCache yes
+mkdir -m 700 "$T/record" "$SYNC_RECORD_UNTRUSTED"
+printf '%s\n' '2|1.000000000|1.000000000|user0/sh/planted.txt' >"$SYNC_RECORD"
+plan
+counter SYNC_RECORD_OK no
+log_has "Warning: cannot read or update the sync record \"$SYNC_RECORD\""
+
+begin "a record in a marked folder that cannot be removed is not read, and the mark stays" synchronizeCache yes
+mkdir -m 700 "$T/record"
+mkdir "$SYNC_RECORD"
+: >"$SYNC_RECORD_UNTRUSTED"
+plan
+counter SYNC_RECORD_OK no
+marked yes
+log_lacks 'removed the sync record'
 
 begin "a synced folder is not recorded" synchronizeCache yes
 mkdir -p /mnt/cache/sh/e "$T/record"
@@ -1121,6 +1173,32 @@ SYNC_RECORD_OK=no
 run_moves
 check "the record through the link stays" yes "$([ -e "$T/elsewhere/${SYNC_RECORD##*/}" ] && echo yes || echo no)"
 log_lacks "cannot note this run's moves"
+marked yes
+
+begin "a pipe named as the record in a folder not the mover's does not hold up a run that moves a file" synchronizeCache yes
+mk cache sh/n.txt
+mkdir -m 777 "$T/record"
+mkfifo "$SYNC_RECORD"
+row 'move from primary' f sh/n.txt | list
+SYNC_RECORD_OK=no
+# opens the pipe after 3 s, which lets a run waiting on it go on
+(sleep 3; exec 3<>"$SYNC_RECORD"; sleep 1) &
+began=$SECONDS
+run_moves
+check "the run did not wait on the pipe" yes "$([ $((SECONDS - began)) -lt 3 ] && echo yes || echo no)"
+array_is sh sh/n.txt
+wait $!
+
+begin "a record in a folder not the mover's that cannot be marked holds the run's moves" synchronizeCache yes
+mk cache sh/n.txt
+mkdir -p "$T/elsewhere" "$SYNC_RECORD_UNTRUSTED"
+printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' >"$T/elsewhere/${SYNC_RECORD##*/}"
+ln -s "$T/elsewhere" "${SYNC_RECORD%/*}"
+row 'move from primary' f sh/n.txt | list
+SYNC_RECORD_OK=no
+run_moves
+cache_is sh sh/n.txt
+log_has "Warning: cannot mark the sync record's folder \"${SYNC_RECORD%/*}\" as one the mover does not trust (\"$SYNC_RECORD_UNTRUSTED\"): this run moves no file, as a record there would be read again once the folder is put right"
 
 begin "a run that cannot note a move before the record's first line says nothing of removing a record" synchronizeCache yes
 mk cache sh/m.txt
@@ -1355,9 +1433,44 @@ array_is sh sh/changed.txt sh/keep.txt sh/ln sh/real sh/real/f.txt
 recorded user0/sh/keep.txt
 counter STALEREMOVED 0
 for f in changed.txt ln/f.txt; do
-    log_has "Kept \"/mnt/user0/sh/$f\", though its file is gone from \"/mnt/cache/sh\": it changed since its sync, or a link leads to it"
+    log_has "Kept \"/mnt/user0/sh/$f\", though its file is gone from \"/mnt/cache/sh\": it changed since its sync or was put there after it, or a link leads to it"
 done
 log_lacks gone.txt
+
+begin "a copy made after its sync, as one Unraid's move puts back where the copy was lost, stays and leaves the record" synchronizeCache yes
+kept sh/keep.txt
+stale sh/back.txt
+mk user0 sh/odd.txt
+# a ctime no stat prints, which the check must never evaluate; begin leaves $T/ran
+rm -f "$T/ran"
+# shellcheck disable=SC2016 # the line holds the $( ) itself
+printf '%s|x[$(touch %s)]|user0/sh/odd.txt\n' "$(stat -c '%s|%.9Y' /mnt/user0/sh/odd.txt)" "$T/ran" >>"$SYNC_RECORD"
+cp -p /mnt/user0/sh/back.txt "$T/back.txt" && rm /mnt/user0/sh/back.txt
+# past the clock's tick, which file times keep
+sleep 0.05
+cp -p "$T/back.txt" /mnt/user0/sh/back.txt
+: | list
+prune
+array_is sh sh/back.txt sh/keep.txt
+recorded user0/sh/keep.txt
+counter STALEREMOVED 1
+log_has 'Kept "/mnt/user0/sh/back.txt", though its file is gone from "/mnt/cache/sh": it changed since its sync or was put there after it, or a link leads to it'
+check "the odd ctime ran nothing" no "$([ -e "$T/ran" ] && echo yes || echo no)"
+
+begin "/mnt/user0 tells no birth time, so a copy's is read on the array disks: one made there after its sync stays" synchronizeCache yes
+kept sh/keep.txt
+mk disk1 sh/old.txt
+stale sh/old.txt sh/back.txt
+sleep 0.05
+mk disk2 sh/back.txt
+# not an array disk, though its name starts as one's
+mkdir -p /mnt/disk1-old/sh && printf 'x\n' >/mnt/disk1-old/sh/old.txt
+: | list
+PATH=$T/fusestat:$PATH prune
+array_is sh sh/back.txt sh/keep.txt
+recorded user0/sh/keep.txt
+counter STALEREMOVED 1
+rm -rf /mnt/disk1-old
 
 begin "a copy whose ctime alone changed since its sync goes, as do both names of a hardlinked copy" synchronizeCache yes
 kept sh/keep.txt

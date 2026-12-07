@@ -440,7 +440,9 @@ done
 # forgetrecord first, on the sync record at age_mover's own paths
 RECORD=$(sed -n 's/^SYNC_RECORD="\(.*\)"$/\1/p' "${WS%/*}/age_mover")
 FLASH=$(sed -n 's/^SYNC_RECORD_FLASH="\(.*\)"$/\1/p' "${WS%/*}/age_mover")
-[ -n "$RECORD" ] && [ -n "$FLASH" ] || { echo "test_share_mover.sh: no SYNC_RECORD or SYNC_RECORD_FLASH read from ${WS%/*}/age_mover" >&2; exit 2; }
+UNTRUSTED=$(sed -n 's/^SYNC_RECORD_UNTRUSTED="\(.*\)"$/\1/p' "${WS%/*}/age_mover")
+[ -n "$RECORD" ] && [ -n "$FLASH" ] && [ -n "$UNTRUSTED" ] ||
+    { echo "test_share_mover.sh: no SYNC_RECORD, SYNC_RECORD_FLASH or SYNC_RECORD_UNTRUSTED read from ${WS%/*}/age_mover" >&2; exit 2; }
 echo 'version="7.2.0"' >/etc/unraid-version
 cat >"$T/bin/logger" <<EOF
 #!/bin/bash
@@ -479,7 +481,7 @@ EOF
 # wrapped <case> [key value]...: share, with no sync record, syslog line, notice, script run or stand-in
 wrapped() {
     share "$@"
-    rm -rf "${RECORD%/*}" "${FLASH%/*}" "$T/syslog" "$NOTIFY_LOG" "$T/scripts/ran" "$T"/stuck/* "$T/second"
+    rm -rf "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" "$T/syslog" "$NOTIFY_LOG" "$T/scripts/ran" "$T"/stuck/* "$T/second"
 }
 # lost <case> [key value]...: wrapped, then on share sh: keep.txt synchronized, d.txt synchronized and then deleted from
 # the pool, x.txt's copy on the array lost since its sync. The record holds keep.txt's and d.txt's lines and one of a
@@ -499,9 +501,9 @@ lost() {
 }
 # next_run: the next Mover Tuning run's prune of share sh, with the record it loads (after a restart, the flash drive's copy)
 next_run() {
-    local SYNC_RECORD=$RECORD SYNC_RECORD_FLASH=$FLASH
+    local SYNC_RECORD=$RECORD SYNC_RECORD_FLASH=$FLASH SYNC_RECORD_UNTRUSTED=$UNTRUSTED
     fresh synchronizeCache yes
-    syncRecordLoad
+    syncRecordLoad >/dev/null
     PRUNE_SHARES='cache|user0|sh'
     : | list
     run_moves
@@ -654,8 +656,28 @@ for left in "$RECORD" "$RECORD.changes"; do
     notices "warning|${NOT_STARTED/\%s/$left}"
 done
 
-lost "with_scripts: a record in a folder the mover does not trust, which a run reads once the folder is put right, so nothing runs" yes
+lost "with_scripts: a record in a folder the mover does not trust is marked, so the move runs, and the run that trusts the folder again removes it first" yes
 chmod 777 "${RECORD%/*}"
+WRAP=1 run 0
+there "$RECORD"
+there "$UNTRUSTED"
+# a restart would bring back x.txt's key from it
+gone "$FLASH"
+cache_is sh sh/keep.txt
+array_is sh sh/d.txt sh/keep.txt sh/x.txt
+scripts_ran before after
+syslog_is "${SCRIPTS_LOG[@]}"
+notices ''
+chmod 700 "${RECORD%/*}"
+next_run
+gone "$UNTRUSTED"
+# the record went unread: its d.txt key would remove that copy. The x.txt the move put there stays
+array_is sh sh/d.txt sh/keep.txt sh/x.txt
+counter STALEREMOVED 0
+
+lost "with_scripts: a record in a folder the mover does not trust, which cannot be marked, so nothing runs" yes
+chmod 777 "${RECORD%/*}"
+mkdir "$UNTRUSTED"
 WRAP=1 run 1
 there "$RECORD"
 there "$RECORD.changes"
@@ -671,11 +693,12 @@ wrapped 'with_scripts: a folder the mover does not trust, with no record in it: 
 mk cache sh/a.txt
 mkdir -m 777 "${RECORD%/*}"
 WRAP=1 run 0
+there "$UNTRUSTED"
 array_is sh sh/a.txt
 scripts_ran before after
 syslog_is "${SCRIPTS_LOG[@]}"
 notices ''
 
 rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid /usr/local/sbin/mdcmd "$T/cfg.before" /etc/unraid-version "${RECORD%/*}" \
-    "${FLASH%/*}" "$T/bin/logger"
+    "${FLASH%/*}" "$UNTRUSTED" "$T/bin/logger"
 finish

@@ -20,8 +20,10 @@ done
 # the sync record's paths, as age_mover names them
 RECORD=$(sed -n 's/^SYNC_RECORD="\(.*\)"$/\1/p' "$AM")
 FLASH=$(sed -n 's/^SYNC_RECORD_FLASH="\(.*\)"$/\1/p' "$AM")
-[ -n "$RECORD" ] && [ -n "$FLASH" ] || { echo "test_install.sh: no SYNC_RECORD or SYNC_RECORD_FLASH read from $AM" >&2; exit 2; }
-trap 'rm -rf /boot/config /usr/local/emhttp/plugins/ca.mover.tuning /usr/local/sbin/age_mover /etc/unraid-version "${STANDINS[@]}" "${RECORD%/*}" "${FLASH%/*}"' EXIT
+UNTRUSTED=$(sed -n 's/^SYNC_RECORD_UNTRUSTED="\(.*\)"$/\1/p' "$AM")
+[ -n "$RECORD" ] && [ -n "$FLASH" ] && [ -n "$UNTRUSTED" ] ||
+    { echo "test_install.sh: no SYNC_RECORD, SYNC_RECORD_FLASH or SYNC_RECORD_UNTRUSTED read from $AM" >&2; exit 2; }
+trap 'rm -rf /boot/config /usr/local/emhttp/plugins/ca.mover.tuning /usr/local/sbin/age_mover /etc/unraid-version "${STANDINS[@]}" "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED"' EXIT
 
 xmllint --noent --xpath 'string(//comment()[contains(., "The '\''post-install'\'' script")]/following-sibling::FILE[1]/INLINE)' "$PLG" \
     >"$T/post_install.sh"
@@ -304,10 +306,11 @@ run_remove() {
 rm -rf /boot/config "${RECORD%/*}" "${FLASH%/*}"
 mkdir -p "${CFG%/*}" "${RECORD%/*}" "${FLASH%/*}"
 printf 'logging="yes"\n' >"$CFG"
-for f in "$RECORD" "$RECORD.changes" "$FLASH" "$FLASH.tmp" "$FLASH.bad"; do : >"$f"; done
+for f in "$RECORD" "$RECORD.changes" "$FLASH" "$FLASH.tmp" "$FLASH.bad" "$UNTRUSTED"; do : >"$f"; done
 run_remove "the remove step deletes the sync record, its copies on the flash drive and both their folders, and keeps the settings"
 check "the settings are all that stays in the config folder" "${CFG##*/}" "$(ls -A "${CFG%/*}")"
 check "the record's folder is gone" no "$([ -e "${RECORD%/*}" ] && echo yes || echo no)"
+check "the folder's mark is gone" no "$([ -e "$UNTRUSTED" ] && echo yes || echo no)"
 check "the copies' folder is gone" no "$([ -e "${FLASH%/*}" ] && echo yes || echo no)"
 
 mkdir -p "${FLASH%/*}"
@@ -328,7 +331,9 @@ rm -rf "${RECORD%/*}" "$T/elsewhere"
 mkdir -m 700 "${RECORD%/*}"
 : >"$RECORD"
 chown 4242 "${RECORD%/*}"
-run_remove "the remove step keeps a record folder someone else made"
+: >"$UNTRUSTED"
+run_remove "the remove step keeps a record folder someone else made, and removes its mark"
 check "the folder and its file stay" "${RECORD##*/}" "$(ls -A "${RECORD%/*}")"
+check "the folder's mark is gone" no "$([ -e "$UNTRUSTED" ] && echo yes || echo no)"
 
 finish
