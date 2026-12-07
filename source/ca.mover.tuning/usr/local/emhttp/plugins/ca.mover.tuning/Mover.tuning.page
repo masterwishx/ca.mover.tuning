@@ -1438,6 +1438,7 @@ _(Remove stale copies on Secondary)_:
 <?=mk_option($cfg['removeStaleCopies'],"run-once",_('Run once'))?>
 <?=mk_option($cfg['removeStaleCopies'],"yes",_('Yes'))?>
 </select>
+<input type='hidden' name='#loaded[removeStaleCopies]' value='<?=htmlspecialchars($cfg['removeStaleCopies'] ?? '', ENT_QUOTES)?>'>
 
 <blockquote class="inline_help">
 :mover_tune_removestalecopies_plug:
