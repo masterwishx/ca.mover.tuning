@@ -232,6 +232,23 @@ for now in 'auto Auto (read/modify/write)' ' Read/modify/write'; do
     array_is sh sh/s sh/s/1.txt
 done
 
+# within_5s <command>...: the command succeeds within 5 s, tried every 0.1 s
+within_5s() {
+    local i
+    for ((i = 0; i < 50; i++)); do
+        "$@" && return 0
+        sleep 0.1
+    done
+    return 1
+}
+# copy_is <T|on>: the stand-in copy is stopped (T), or there and not stopped (on: R before it waits again, then S)
+copy_is() {
+    local s
+    s=$(ps -o stat= -p "$copy" | cut -c1)
+    case $1 in T) [ "$s" = T ] ;; on) [ -n "$s" ] && [ "$s" != T ] ;; esac
+}
+log_shows() { log | grep -qF -- "$1"; }
+
 # a watcher whose wait never ends before its stop holds nothing, so a Pause would not reach the copy
 begin "a pause during an rsync copy holds the copy within the watcher's seconds, and its stop lets the copy go on"
 # the watchers of runs a case above stopped: their $$ is this shell, which lives on, so they would hold this copy too
@@ -244,14 +261,14 @@ printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
 copy=$!
 echo $$ >"$PAUSEFILE"
 copyWatchStart rsync 2>"$T/err"
-for ((i = 0; i < 50; i++)); do
-    [ "$(ps -o stat= -p "$copy" | cut -c1)" = T ] && break
-    sleep 0.1
-done
-check "the copy is held within 5 s" T "$(ps -o stat= -p "$copy" | cut -c1)"
+within_5s copy_is T
+check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
+# the watcher stops the copy, then logs it
+within_5s log_shows "Paused: the copy waits for Resume"
 log_has "Paused: the copy waits for Resume"
 copyWatchStop 2>>"$T/err"
-check "the stop let the copy go on" S "$(ps -o stat= -p "$copy" | cut -c1)"
+within_5s copy_is on
+check "the stop let the copy go on" yes "$(copy_is on && echo yes || echo no)"
 check "the watcher and its stop printed nothing" "" "$(cat "$T/err")"
 # KILL: a copy still held would keep a TERM pending, and the wait would never end
 kill -KILL "$copy" 2>/dev/null
