@@ -11,8 +11,6 @@
 - fix: A hand-edited size, threshold or age the mover cannot use is logged and left out instead of ending the run. (chodeus)
 - fix: A skip file list path holding & or | no longer damages the config. (chodeus)
 - fix: The Mover Tuning Debug Package no longer runs the plugin config as a script. (chodeus)
-- Bring the test-build gate's run-name judging from beta (2de5e86)
-- Bring the test-build label gate and the README corrections from beta (d1e3489)
 
 ## 2026.12.03a (beta)
 
