@@ -232,6 +232,32 @@ for now in 'auto Auto (read/modify/write)' ' Read/modify/write'; do
     array_is sh sh/s sh/s/1.txt
 done
 
+# a watcher whose wait never ends before its stop holds nothing, so a Pause would not reach the copy
+begin "a pause during an rsync copy holds the copy within the watcher's seconds, and its stop lets the copy go on"
+# the watchers of runs a case above stopped: their $$ is this shell, which lives on, so they would hold this copy too
+pkill -TERM -P 1 -f "$0"
+for ((i = 0; i < 50; i++)); do pgrep -P 1 -f "$0" >/dev/null || break; sleep 0.1; done
+check "no watcher left by an earlier case" "" "$(pgrep -P 1 -f "$0")"
+mkdir -p "$T/copy"
+printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
+"$T/copy/rsync" &
+copy=$!
+echo $$ >"$PAUSEFILE"
+copyWatchStart rsync 2>"$T/err"
+for ((i = 0; i < 50; i++)); do
+    [ "$(ps -o stat= -p "$copy" | cut -c1)" = T ] && break
+    sleep 0.1
+done
+check "the copy is held within 5 s" T "$(ps -o stat= -p "$copy" | cut -c1)"
+log_has "Paused: the copy waits for Resume"
+copyWatchStop 2>>"$T/err"
+check "the stop let the copy go on" S "$(ps -o stat= -p "$copy" | cut -c1)"
+check "the watcher and its stop printed nothing" "" "$(cat "$T/err")"
+# KILL: a copy still held would keep a TERM pending, and the wait would never end
+kill -KILL "$copy" 2>/dev/null
+wait "$copy" 2>/dev/null
+rm -rf "$T/copy"
+
 # a process pgrep lists can end before its TERM, or between its TERM and CONT: a pid no process can have stands for the
 # first, so no real one is signalled, and a kill that waits after each TERM until its process has gone for the second
 begin "the plugin's stop, listed processes that end before or between its signals"
