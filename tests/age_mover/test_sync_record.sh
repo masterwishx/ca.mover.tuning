@@ -2312,5 +2312,17 @@ check "the shares listed" "cache|user0|yes" "$(printf '%s' "$PRUNE_SHARES")"
 setting synchronizeCache no
 CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered createFilteredFilelist >/dev/null 2>&1
 check "the shares listed with Synchronize off" "" "$(printf '%s' "$PRUNE_SHARES")"
+rm -f "$T/shares/yes.cfg" "$T/shares/pre.cfg"
+
+begin "the share loop lists no cache:yes share whose pool holds no folder of it, which Rebalance still walks" synchronizeCache yes \
+    rebalanceShares yes
+mkdir -p "$T/shares" "$POOLCFG_DIR"
+touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/other.cfg"
+mk other yes/f.txt
+printf 'shareUseCache="yes"\nshareCachePool="cache"\n' >"$T/shares/yes.cfg"
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered createFilteredFilelist >/dev/null 2>&1
+check "the shares listed" "" "$(printf '%s' "$PRUNE_SHARES")"
+check "the files listed" /mnt/other/yes/f.txt "$(awk -F'|' 'NR > 1 { print $13 }' "$T/filtered")"
+rm -rf "$T/shares/yes.cfg" "$POOLCFG_DIR"
 
 finish

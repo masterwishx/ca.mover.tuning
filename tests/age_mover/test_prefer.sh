@@ -26,16 +26,164 @@ for tool in rsync move; do
     counter NOTMOVEDFILES 0
 done
 
-begin "Rebalance moves a cache:prefer share's file on another pool to its pool and copies nothing to the array, with Synchronize on" \
+begin "Rebalance moves a cache:prefer share's file on another pool to its pool, the array holding no folder of the share, and copies nothing to the array, with Synchronize on" \
     rebalanceShares yes synchronizeCache yes
-# a cache:prefer share with no folder on the array is skipped before Rebalance looks further
-mkdir -p /mnt/cache/sh /mnt/disk1/sh
+mkdir -p /mnt/cache/sh
 mk other sh/f.txt
 planned "$prefer" "move unattended to primary|/mnt/other|/mnt/cache|sh/f.txt"
 content_is /mnt/cache/sh/f.txt x
 holds other sh
 holds user0
 counter MOVEDFILES 1
+
+begin "Rebalance moves a cache:prefer share's file on another pool to its pool, its secondary pool holding no folder of the share" \
+    rebalanceShares yes
+mkdir -p /mnt/cache/sh
+mk other sh/f.txt
+planned "$prefer"'\nshareCachePool2="fast"' "move unattended to primary|/mnt/other|/mnt/cache|sh/f.txt"
+content_is /mnt/cache/sh/f.txt x
+holds other sh
+plan_log_lacks 'Created'
+
+# with no folder to walk, find would list the folder it runs in
+for second in array pool; do
+    begin "a cache:prefer share with no folder on its secondary $second nor on another pool is skipped, with Rebalance on" rebalanceShares yes
+    mkdir -p /mnt/cache/sh
+    if [ $second = array ]; then
+        planned "$prefer" ""
+        plan_log_has 'Nothing to bring back: this cache:prefer share has no files on the array (no "sh" folder on any array disk).'
+    else
+        planned "$prefer"'\nshareCachePool2="fast"' ""
+        plan_log_has 'Nothing to bring back: this cache:prefer share has no files on secondary storage ("/mnt/fast/sh" does not exist).'
+    fi
+    check "the list holds no file" 1 "$(wc -l <"$T/filtered")"
+done
+
+# the share's folder, which Clean folders or Clean datasets can take once the share's files leave the pool
+for fs in xfs zfs; do
+    made='"/mnt/cache/sh" for the files that come to it'
+    begin "a cache:prefer share whose pool holds no folder of it gets one there$([ $fs = zfs ] && echo ', a dataset on a ZFS pool,') owned as its array folder, and its file moves in"
+    [ $fs = xfs ] || printf '/mnt/cache\n' >"$T/zfs"
+    mk disk1 sh/f.txt
+    chown 99:100 /mnt/disk1/sh && chmod 777 /mnt/disk1/sh
+    planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/f.txt"
+    content_is /mnt/cache/sh/f.txt x
+    holds disk1 sh
+    check "the folder's owner and mode" "99:100 777" "$(stat -c '%u:%g %a' /mnt/cache/sh)"
+    if [ $fs = zfs ]; then
+        plan_log_has "Created ${made/ for/ as ZFS dataset [cache/sh] for}"
+        check "zfs create ran once" 1 "$(grep -cx 'zfs create cache/sh' "$T/zfs.calls")"
+    else
+        plan_log_has "Created $made"
+    fi
+done
+
+begin "a cache:prefer share's rows for its hidden and skipped files name its pool, where they are" ignoreHidden yes filetypesf yes \
+    filetypesv iso
+mk cache sh/a.iso sh/.h
+mk disk1 sh/f.txt
+planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/f.txt"$'\n'"keep on primary|/mnt/cache|none|sh/ hidden files"$'\n'"keep on primary|/mnt/cache|none|sh/**/*.iso"
+check "the rows' names" "/mnt/cache/sh/ hidden files"$'\n'"/mnt/cache/sh/**/*.iso" "$(awk -F'|' '$4 == "skipped" { print $13 }' "$T/filtered")"
+
+begin "in test mode, a cache:prefer share whose pool holds no folder of it only says it would make one, and counts no hidden or skipped file there" \
+    testmode yes ignoreHidden yes filetypesf yes filetypesv iso
+mk disk1 sh/f.txt
+planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/f.txt"$'\n'"keep on primary|/mnt/cache|none|sh/ hidden files"
+check "the hidden files' size" 0 "$(awk -F'|' '$15 == "sh/ hidden files" { print $5 }' "$MOVER_ACTIONLIST")"
+holds cache
+holds disk1 sh sh/f.txt
+plan_log_has 'TEST MODE: Would create "/mnt/cache/sh" for the files that come to it'
+plan_log_lacks 'Error calculating size'
+
+begin "in test mode, a cache:prefer share whose pool holds its folder says nothing of making one" testmode yes
+mk disk1 sh/f.txt
+mkdir -p /mnt/cache/sh
+planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/f.txt"
+plan_log_lacks 'Would create'
+
+# chown: the stand-in fails on the new folder
+for fail in zfs unmounted unlisted mkdir chown pool-unmounted; do
+    begin "a cache:prefer share whose folder cannot be made on its pool ($fail) is skipped with a warning, its file left on the array"
+    mk disk1 sh/f.txt
+    printf '/mnt/cache\n' >"$T/zfs"
+    case $fail in
+    zfs)
+        echo create >"$T/zfs.fail" && echo 'permission denied' >"$T/zfs.reason"
+        why="zfs: permission denied"
+        ;;
+    unmounted)
+        : >"$T/zfs.unmounted"
+        why="ZFS dataset [cache/sh] is not mounted there"
+        ;;
+    # the pool is mounted and read as ZFS, but findmnt finds no dataset mounted at it
+    unlisted)
+        : >"$T/zfs"
+        # shellcheck disable=SC2034 # read by is_zfs_pool
+        POOL_FSTYPE_CACHE[cache]=zfs
+        why="no ZFS dataset is mounted at /mnt/cache"
+        ;;
+    mkdir)
+        : >"$T/zfs"
+        : >/mnt/cache/sh
+        why="mkdir: cannot create directory '/mnt/cache/sh': File exists"
+        ;;
+    chown)
+        : >"$T/zfs"
+        # shellcheck disable=SC2016 # the stand-in expands its own $* and $@
+        printf '#!/bin/bash\ncase "$*" in *" -- /mnt/cache/sh") echo "chown: changing ownership of %s: Operation not permitted" >&2; exit 1 ;; esac\nexec %q "$@"\n' \
+            "'/mnt/cache/sh'" "$(PATH=${PATH#"$T/bin:"} command -v chown)" >"$T/bin/chown" && chmod 755 "$T/bin/chown" && hash -r
+        why="chown: changing ownership of '/mnt/cache/sh': Operation not permitted"
+        ;;
+    pool-unmounted)
+        : >"$T/mounts"
+        why="/mnt/cache is not mounted"
+        ;;
+    esac
+    planned "$prefer" ""
+    rm -f "$T/bin/chown" && hash -r
+    unset 'POOL_FSTYPE_CACHE[cache]'
+    holds disk1 sh sh/f.txt
+    notices "warning|Share sh was skipped: its folder /mnt/cache/sh on the primary storage was missing, and creating it failed ($why). Its files stay where they are."
+done
+
+for fs in xfs zfs; do
+    begin "a cache:prefer share whose folder another process makes on its $fs pool as the mover tries goes on, and its file moves in"
+    mk disk1 sh/f.txt
+    if [ $fs = zfs ]; then
+        printf '/mnt/cache\n' >"$T/zfs"
+        printf 'mkdir /mnt/cache/sh && printf "/mnt/cache/sh\\tcache/sh\\n" >>%q\n' "$T/zfs" >"$T/zfs.on_create"
+        echo create >"$T/zfs.fail" && echo 'dataset already exists' >"$T/zfs.reason"
+    else
+        # shellcheck disable=SC2016 # the stand-in expands its own $* and $@
+        printf '#!/bin/bash\n[ "$*" != "-- /mnt/cache/sh" ] || { %q "$@"; echo "mkdir: cannot create directory %s: File exists" >&2; exit 1; }\nexec %q "$@"\n' \
+            "$(PATH=${PATH#"$T/bin:"} command -v mkdir)" "'/mnt/cache/sh'" "$(PATH=${PATH#"$T/bin:"} command -v mkdir)" >"$T/bin/mkdir"
+        chmod 755 "$T/bin/mkdir" && hash -r
+    fi
+    planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/f.txt"
+    rm -f "$T/bin/mkdir" && hash -r
+    content_is /mnt/cache/sh/f.txt x
+    plan_log_lacks 'Created'
+    notices ""
+done
+
+for name in "Movies 4K" "Movies_4K-x.y"; do
+    made="a plain folder"
+    [ "$name" = "Movies 4K" ] || made="a dataset"
+    begin "a share named \"$name\" gets $made on a ZFS pool, with its array folder's owner and mode"
+    printf '/mnt/cache\n' >"$T/zfs"
+    mkdir -p "/mnt/disk1/$name" && chown 99:100 "/mnt/disk1/$name" && chmod 777 "/mnt/disk1/$name"
+    # first the folder itself, as a cache:only share's call; with no move after, the owner and mode are makeShareFolder's
+    PRIMARYSTORAGENAME=cache SHARENAME=$name makeShareFolder "/mnt/cache/$name" "/mnt/cache/$name" "/mnt/disk1/$name" >/dev/null 2>"$T/err"
+    check "makeShareFolder wrote nothing on stderr" "" "$(cat "$T/err")"
+    check "the folder's owner and mode" "99:100 777" "$(stat -c '%u:%g %a' "/mnt/cache/$name" 2>&1)"
+    if [ "$made" = "a dataset" ]; then
+        check "zfs create's calls" "zfs create cache/$name" "$(grep '^zfs create' "$T/zfs.calls" 2>&1)"
+    else
+        check "zfs create's calls" "" "$(grep '^zfs create' "$T/zfs.calls" 2>/dev/null)"
+    fi
+    log_has "Created \"/mnt/cache/$name\""
+    notices ""
+done
 
 for mode in no yes; do
     begin "Unraid's move tool $([ $mode = yes ] && echo 'would remove, in test mode,' || echo removes) the array copy of a file already on the pool" \

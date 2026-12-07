@@ -570,4 +570,23 @@ for helper in shipped 'not compiling'; do
     log_lacks 'could not be checked for use'
 done
 
+begin "a file whose in-use check gives no answer stays, counted apart from the files in use"
+mk cache sh/u/a.txt
+row 'move from primary' f sh/u/a.txt | list
+for c in perl fuser; do
+    printf '#!/bin/bash\ncase " $* " in *" /mnt/cache/"*) exit 2 ;; esac\nexec %q "$@"\n' "$(PATH=${PATH#"$T/bin:"} command -v "$c")" >"$T/bin/$c"
+    chmod 755 "$T/bin/$c"
+done
+hash -r
+run_moves
+rm -f "$T/bin/perl" "$T/bin/fuser"
+hash -r
+cache_is sh sh/u sh/u/a.txt
+counter UNCHECKEDFILES 1
+counter INUSEFILES 0
+log_has 'Could not be checked for use, left for a later run: "/mnt/cache/./sh/u/a.txt"'
+log_has '1 files could not be checked for use and stay on the source until a later run'
+log_lacks 'In use, left for a later run'
+log_lacks 'were in use'
+
 finish
