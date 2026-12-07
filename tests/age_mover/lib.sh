@@ -6,7 +6,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PLUGIN=$HERE/../../source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
 AM=${AM:-$PLUGIN/age_mover}
 T=${T:-/tmp/age_mover_test} # test_folders.sh runs its plain-user half with its own T
-ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other /mnt/other2)
+ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other /mnt/other2 /mnt/none)
 
 # a mount at or under /mnt or /tmp (the test folders, and the sync record's) would put the host's files under the wipe,
 # and one at a stand-in's path or above it the host's own under the stand-in; an unreadable mount table refuses too
@@ -221,7 +221,7 @@ LOGFOLDER=$T MOVER_LOG=$T/log MOVER_DEBUG_LOG=$T/dlog
 MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTSTOPFILE=$T/softstop SOFTSTOP_ACK=false
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
-SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz PRUNE_POOLS=$T/pools
+SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz POOLCFG_DIR=$T/pools
 SYNC_RECORD_UNTRUSTED=$T/untrusted
 eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time

@@ -90,7 +90,7 @@ exec -a stat $(printf %q "$(command -v stat)") "\$@"
 EOF
 chmod 755 "$T/fusestat/stat"
 # the pools as Unraid configures them: the shares' primary and two others
-mkdir -p "$PRUNE_POOLS" && touch "$PRUNE_POOLS"/cache.cfg "$PRUNE_POOLS"/other.cfg "$PRUNE_POOLS"/other2.cfg
+mkdir -p "$POOLCFG_DIR" && touch "$POOLCFG_DIR"/cache.cfg "$POOLCFG_DIR"/other.cfg "$POOLCFG_DIR"/other2.cfg
 
 begin "a file renamed after its sync is synced under its new name" synchronizeCache yes
 mk cache sh/r/new.txt

@@ -70,8 +70,8 @@ PRUNE_SHARES=""
 # a share with more stale copies than PRUNE_MAX, or than PRUNE_FLOOR and a tenth of its recorded ones, removes none
 PRUNE_MAX=100
 PRUNE_FLOOR=10
-# the pools Unraid configures, one <name>.cfg each: a stale copy whose file is still on another pool of its share stays
-PRUNE_POOLS="/boot/config/pools"
+# the pools Unraid configures, one <name>.cfg each
+POOLCFG_DIR="/boot/config/pools"
 # set once syncRecordPruneUnsave cannot remove the record's copy on the flash drive: the prune changes nothing more
 PRUNE_STUCK=""
 # a run's log names at most this many files left for a different file in their place, and as many stale copies kept
@@ -1424,6 +1424,14 @@ removeStaleTemp() {
     fi
 }
 
+# notifies each run while /mnt/none, a folder in RAM and not a mount, holds anything
+warnRamFolder() {
+    [ -d /mnt/none ] && ! mountpoint -q /mnt/none || return 0
+    # an error from find counts as found: only an empty folder stays quiet
+    [ -n "$(find /mnt/none -mindepth 1 -maxdepth 1 -print -quit 2>&1)" ] || return 0
+    mvlogger_t "Mover Tuning found %s, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now." "failure" "/mnt/none"
+}
+
 # prints 1 when the list holds modified times, as it does unless the CTIME or ATIME setting in force is on
 listsMtime() { [ "$CTIME" = yes ] || [ "$ATIME" = yes ] || echo 1; }
 
@@ -1483,9 +1491,9 @@ createFilteredFilelist() {
         # decideMoveActions takes each share's Synchronize setting, mark and list time kind from here
         SHARE_SYNC_SETTINGS+="$SYNCHRONIZECACHE|$LASTCACHESYNC|$(listsMtime)|$SHARENAME"$'\n'
 
-        # Determine primary storage
+        # Determine primary storage: a cache:no share's is the array, whatever pool its settings kept
         PRIMARYSTORAGENAME=$(grep "shareCachePool=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
-        if [ -z "$PRIMARYSTORAGENAME" ]; then
+        if [ -z "$PRIMARYSTORAGENAME" ] || [ "$SHAREUSECACHE" = "no" ]; then
             PRIMARYSTORAGENAME="user0"
         fi
         # Check if the storage exists
@@ -1497,14 +1505,12 @@ createFilteredFilelist() {
             continue # Move to the next iteration of the loop
         fi
 
-        # Determine secondary storage
+        # Determine secondary storage: a cache:only or cache:no share has none, whatever pool its settings kept
         SECONDARYSTORAGENAME=$(grep "shareCachePool2=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
-        if [ -z "$SECONDARYSTORAGENAME" ]; then
-            if [ "$SHAREUSECACHE" = "only" ] || [ "$SHAREUSECACHE" = "no" ]; then
-                SECONDARYSTORAGENAME="none"
-            else
-                SECONDARYSTORAGENAME="user0"
-            fi
+        if [ "$SHAREUSECACHE" = "only" ] || [ "$SHAREUSECACHE" = "no" ]; then
+            SECONDARYSTORAGENAME="none"
+        elif [ -z "$SECONDARYSTORAGENAME" ]; then
+            SECONDARYSTORAGENAME="user0"
         fi
 
         pool_usage "$PRIMARYSTORAGENAME"
@@ -1523,22 +1529,19 @@ createFilteredFilelist() {
         mvlogger "Primary storage: $PRIMARYSTORAGENAME (${POOLFSTYPE:-unknown}) - size: $(bytes_to_human $POOLSIZE) - used: $POOLPCTUSED % ($(bytes_to_human $POOLBYTEUSED))"
         mvlogger "Secondary storage: $SECONDARYSTORAGENAME"
 
-        # Find unattended storage for a share when rebalancing shares
+        # Find unattended storage for a share when rebalancing shares: its folder on another pool and, for a share
+        # without the array, on an array disk; never on a mount such as Unassigned Devices' that only shares its name
+        UNATTENDEDSTORAGE=""
         if [ "$REBALANCESHARES" = "yes" ]; then
-            if [ "$PRIMARYSTORAGENAME" = "user0" ] || [ "$SECONDARYSTORAGENAME" = "user0" ]; then
-                UNATTENDEDSTORAGE=$(find /mnt -type d -name "$SHARENAME" \
-                    -not -path "/mnt/$PRIMARYSTORAGENAME/*" \
-                    -not -path "/mnt/$SECONDARYSTORAGENAME/*" \
-                    -not -path "/mnt/user*" \
-                    -not -path "/mnt/disk[0-9]/*" -not -path "/mnt/disk[0-9][0-9]/*" \
-                    -maxdepth 2 | cut -d'/' -f3 | tr '\n' ' ')
-            else
-                UNATTENDEDSTORAGE=$(find /mnt -type d -name "$SHARENAME" \
-                    -not -path "/mnt/$PRIMARYSTORAGENAME/*" \
-                    -not -path "/mnt/$SECONDARYSTORAGENAME/*" \
-                    -not -path "/mnt/user*" \
-                    -maxdepth 2 | cut -d'/' -f3 | tr '\n' ' ')
-            fi
+            local store
+            local -a stores=("$POOLCFG_DIR"/*.cfg)
+            stores=("${stores[@]##*/}") && stores=("${stores[@]%.cfg}")
+            [ "$PRIMARYSTORAGENAME" = "user0" ] || [ "$SECONDARYSTORAGENAME" = "user0" ] ||
+                stores+=(disk{0..9} disk{1..9}{0..9})
+            for store in "${stores[@]}"; do
+                [ "$store" != "$PRIMARYSTORAGENAME" ] && [ "$store" != "$SECONDARYSTORAGENAME" ] &&
+                    [ -d "/mnt/$store/$SHARENAME" ] && UNATTENDEDSTORAGE+="$store "
+            done
         fi
 
         if [[ "$REBALANCESHARES" == "yes" && -n "$UNATTENDEDSTORAGE" ]]; then
@@ -1548,7 +1551,8 @@ createFilteredFilelist() {
         # Determine sharepath
         SHAREPATH="/mnt/$PRIMARYSTORAGENAME/$SHARENAME"
 
-        if [ ! -d "$SHAREPATH" ]; then # && [ $SHAREUSECACHE != "no" ]
+        # a rebalance moves a cache:no share's files on pools to the array, which need not hold its folder yet
+        if [ ! -d "$SHAREPATH" ] && ! [[ "$SHAREUSECACHE" = no && "$REBALANCESHARES" = yes && -n "$UNATTENDEDSTORAGE" ]]; then
             # Check if share mount point is ZFS
             if is_zfs_pool "$PRIMARYSTORAGENAME"; then
                 # Do not process this pool if path does not exist
@@ -2505,7 +2509,7 @@ syncRecordPrune() {
     local pool secondary share from root entries left kept born was other entry path target n said store
     local mounted at x zfs_pools unread
     local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
-    local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
+    local -a stale gone stores pools=("$POOLCFG_DIR"/*.cfg)
     local -a hidden shown moved
     local -A origin=() roots=()
     [ -s "$SYNC_RECORD" ] || shares=""
@@ -2979,8 +2983,9 @@ decideMoveActions() {
                 } else {
                     # a move size left to the planner keeps smaller misplaced files where they are, as find left them out before
                     if (REBALANCESHARES == "yes" && $4 != "skipped" && !held && !small($3, file_size)) {
-                        action = ($4 == "only" || ($4 == "prefer" && remaining_bytes_used[$1] <= $6)) ? "move unattended to primary" : "move unattended to secondary"
-                        if (action == "move unattended to primary" && SYNCHRONIZECACHE == "yes" && $4 != "only" ) {
+                        # a cache:only or cache:no share keeps all its files on its primary
+                        action = ($4 == "only" || $4 == "no" || ($4 == "prefer" && remaining_bytes_used[$1] <= $6)) ? "move unattended to primary" : "move unattended to secondary"
+                        if (action == "move unattended to primary" && SYNCHRONIZECACHE == "yes" && $4 == "prefer") {
                             source = storage_path
                             destination = "/mnt/" $1
                             # the follow-up is a sync, which keeps the file on the primary
@@ -3279,9 +3284,11 @@ leftForDiffer() {
     remaining_done "$NBFILES" "$FILESIZE"
 }
 
-# a row onto the primary, which must not replace a different file there: the share shows that one
+# a row onto a pool primary, which must not replace a different file there: the share shows that one. Onto the array
+# (a cache:no rebalance) it is a plain move, as from a cache:yes pool: there the share shows the pool copy
 towardPrimary() {
-    [[ "$ACTION" = "move from secondary" || "$ACTION" = "sync from secondary" || "$ACTION" = "move unattended to primary" ]]
+    [[ "$ACTION" = "move from secondary" || "$ACTION" = "sync from secondary" || "$ACTION" = "move unattended to primary" ]] &&
+        [ "$DESTINATION" != /mnt/user0 ]
 }
 
 # its file rows; installNoReplace moves them with rsync
@@ -4873,6 +4880,7 @@ start() {
     moverStep "Calculating"
 
     # Proceed with filter and create filtered filelist and action filelist
+    warnRamFolder
     [ ! -e $SOFTSTOPFILE ] && createFilteredFilelist
     [ ! -e $SOFTSTOPFILE ] && [ "$MOVE_IN_USE" != "yes" ] && holdOpenFiles
     [ ! -e $SOFTSTOPFILE ] && holdPartialHardlinks
