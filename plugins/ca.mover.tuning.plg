@@ -804,7 +804,7 @@ config_file=/boot/config/plugins/&name;/&name;.cfg;
 . "&plugdir;/cfg.sh" || exit 1
 # Defaults, and an Apply on a config without settings, save default.cfg's version: make it this install's
 cfg_set "&plugdir;/default.cfg" version "&version;" ||
-  echo "Error: &plugdir;/default.cfg could not be given version &version;, so Defaults saves an older one."
+  echo "Error: &plugdir;/default.cfg could not be given version &version;, so Defaults, and an Apply on a config without settings, save an older one."
 
 # missing, unreadable, empty or nothing (cfg_state); a config the step cannot use is left as it is: the runs refuse it, the pages say why
 config_state=$(cfg_state "$config_file")

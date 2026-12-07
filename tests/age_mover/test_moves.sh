@@ -375,6 +375,8 @@ for s in sh sp gone; do printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="y
 createFilteredFilelist >/dev/null 2>"$T/loop.err"
 rc=$?
 check "the share loop returned 0 with nothing on stderr" "0|" "$rc|$(cat "$T/loop.err")"
+# no share left out, so no notification of one
+notices ''
 sync_dates 'lastCacheSync="1767323045"' "$G"$'\n'"$S"
 check "the cache:prefer share's override" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/sp.cfg")"
 check "the override with no share config" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/gone.cfg")"

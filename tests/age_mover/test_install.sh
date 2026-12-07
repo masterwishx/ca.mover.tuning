@@ -203,7 +203,7 @@ ERR=$(printf '%s\n' "$NOLOCK" "$NOLOCK" "$NOLOCK") MT_CFG_LOCK=$T/none/cfg.lock 
 check "the config as it was, no marker" "$(printf '%s\n' 'logging="yes"' 'version="2026.01.01"' 'movingThreshold="80"' 'freeingThreshold="70"')" "$(cat "$CFG")"
 check "the override as it was" "$(printf '%s\n' 'moverOverride="yes"' 'sizef="no"' 'filelistf=no' 'age="no"')" "$(cat "$OVERRIDE")"
 log_has "- The share overrides were not checked for a No that followed the global setting: the next install checks them."
-log_has "Error: /usr/local/emhttp/plugins/ca.mover.tuning/default.cfg could not be given version $VERSION, so Defaults saves an older one."
+log_has "Error: /usr/local/emhttp/plugins/ca.mover.tuning/default.cfg could not be given version $VERSION, so Defaults, and an Apply on a config without settings, save an older one."
 
 mv_refuses migratedOverrideNo
 ERR="mv: cannot move: Read-only file system" run_step "an override saved before Use global, the marker cannot be saved" '' \
