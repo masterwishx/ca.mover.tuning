@@ -312,7 +312,8 @@ check "the copies' folder is gone" no "$([ -e "${FLASH%/*}" ] && echo yes || ech
 
 mkdir -p "${FLASH%/*}"
 : >"${FLASH%/*}/other"
-run_remove "the remove step keeps the copies' folder on the flash drive when it holds another file"
+: >"$FLASH"
+run_remove "the remove step deletes the copy on the flash drive and keeps its folder when it holds another file"
 check "the other file stays" other "$(ls -A "${FLASH%/*}")"
 rm -rf "${FLASH%/*}"
 

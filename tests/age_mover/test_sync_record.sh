@@ -628,9 +628,12 @@ mkdir -p "$T/record"
 on_flash
 : | gzip >"$SYNC_RECORD_FLASH"
 touch -d '22 hours ago' "$SYNC_RECORD_FLASH"
+KEPT=$(stat -c %.9Y "$SYNC_RECORD_FLASH")
 plan sh/a.txt
 run_moves
 recorded user0/sh/a.txt
+check "the copy keeps its date" "$KEPT" "$(stat -c %.9Y "$SYNC_RECORD_FLASH" 2>&1)"
+check "the copy still decompresses" yes "$(gzip -t "$SYNC_RECORD_FLASH" 2>/dev/null && echo yes || echo no)"
 flash_holds
 touch -d '23 hours ago' "$SYNC_RECORD_FLASH"
 fresh synchronizeCache yes
@@ -780,7 +783,7 @@ cache_is sh sh/p.txt
 recorded user0/sh/k.txt
 flash_holds user0/sh/k.txt
 
-begin "a run that could not read the record removes the copy on the flash drive when it moves any file" synchronizeCache yes
+begin "a run that could not read the record removes the copy on the flash drive when it moves any file, and moves it" synchronizeCache yes
 mk cache sh/n.txt
 mkdir -p "$T/record"
 printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' >"$SYNC_RECORD"
@@ -790,6 +793,8 @@ row 'move from primary' f sh/n.txt | list
 SYNC_RECORD_OK=no
 run_moves
 check "no copy on the flash drive" no "$([ -e "$SYNC_RECORD_FLASH" ] && echo yes || echo no)"
+array_is sh sh/n.txt
+cache_is sh
 
 begin "test mode keeps the copy on the flash drive when it moves a file" synchronizeCache yes testmode yes
 mk cache sh/m.txt

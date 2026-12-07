@@ -802,12 +802,13 @@ standin rsync "case \"\$*\" in *.ca.mover.tuning.*) p=\$PPID
     echo $$ >'$PAUSEFILE'
     ( printf helper >/proc/self/comm; until grep -qF 'Paused: the copy waits for Resume' '$MOVER_LOG'; do [ \$SECONDS -lt 15 ] || exit; sleep 0.1; done; kill -TERM \$p ) </dev/null >/dev/null 2>&1 &
     sleep 10 2>/dev/null ;; esac"
-# lifts the pause, so a run that waits for its copy still ends; the kill below leaves its sleep, which must not hold a pipe
-( sleep 15; rm -f "$PAUSEFILE" ) </dev/null >/dev/null 2>&1 &
+# lifts the pause and marks that it did, so a run that waits for its copy still ends; the kill below leaves its sleep,
+# which must not hold a pipe
+rm -f "$T/released"
+( sleep 15; : >"$T/released"; rm -f "$PAUSEFILE" ) </dev/null >/dev/null 2>&1 &
 watchdog=$!
-t0=$SECONDS
 run_moves 'processTheMoves did not return'
-check "the run ended within 6 s of its start" yes "$([ $((SECONDS - t0)) -le 6 ] && echo yes || echo no)"
+check "the run ended before the pause was lifted" no "$([ -e "$T/released" ] && echo yes || echo no)"
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
 rm -f "$PAUSEFILE"
