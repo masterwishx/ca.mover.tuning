@@ -62,6 +62,15 @@ SYNC_RECORD_FLASH="/boot/ca.mover.tuning/sync.record.gz"
 # a record line less its first three fields is its key, storage/share/path
 SYNC_RECORD_KEY="^([^|]*[|]){3}"
 SYNC_RECORD_OK=""
+# "pool|secondary|share" of each share that synchronizes this run, whose stale copies syncRecordPrune removes
+PRUNE_SHARES=""
+# a share with more stale copies than PRUNE_MAX, or than PRUNE_FLOOR and a tenth of its recorded ones, removes none
+PRUNE_MAX=100
+PRUNE_FLOOR=10
+# the pools Unraid configures, one <name>.cfg each: a stale copy whose file is still on another pool of its share stays
+PRUNE_POOLS="/boot/config/pools"
+# set once syncRecordPruneUnsave cannot remove the record's copy on the flash drive: the prune changes nothing more
+PRUNE_STUCK=""
 # a run's log names at most this many files left for a different file in their place
 DIFFER_LIST_MAX=100
 # cfg_read and cfg_set, beside the script: the CLI starts it through a link in /usr/local/sbin
@@ -117,6 +126,8 @@ VANISHEDFOLDERS=0
 INUSEFILES=0
 SYNCCONFLICTFILES=0
 PRIMARYCONFLICTFILES=0
+STALEREMOVED=0
+STALENOTREMOVED=0
 DIFFERNAMES=0
 LINKEDFILES=0
 SYNCFAILED=0
@@ -1392,6 +1403,7 @@ createFilteredFilelist() {
     # create a file containing the list off all shareUseCache yes or prefer whith this format:
     echo "PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|SPARSENESS|NBLINKS|INODE|FILETYPE|FILEPATH" >"$FILTERED_FILELIST"
     SHARE_SYNC_SETTINGS=""
+    PRUNE_SHARES=""
 
     for SHARECFG in "$CFGPATH"/*.cfg; do
         if [ -e $SOFTSTOPFILE ]; then
@@ -1518,6 +1530,8 @@ createFilteredFilelist() {
             fi
             continue # Move to the next iteration of the loop
         fi
+        [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] &&
+            PRUNE_SHARES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME"$'\n'
 
         # Alterate SHAREPATH when RebalanceShare=true
         UNATTENDED_ROOTS=()
@@ -2170,6 +2184,7 @@ syncRecordUnsave() {
         END { exit !found }' "$SYNC_RECORD" "$MOVER_ACTIONLIST" 2>/dev/null
     [ $? != 1 ] || return 0
     syncRecordDrop && return
+    # after a restart, a moved file's record line would make its only copy read as stale (syncRecordPrune)
     mvlogger "Warning: cannot remove the sync record's copy $(qp "$SYNC_RECORD_FLASH"): this run moves no file, as a restart would bring back their records; it still synchronizes"
     return 1
 }
@@ -2250,6 +2265,158 @@ syncRecordForget() {
         mvlogger "Warning: the sync record $(qp "$SYNC_RECORD") cannot note this run's moves: it is removed, and the next run starts as after a restart"
     else
         mvlogger "Warning: cannot remove the sync record $(qp "$SYNC_RECORD") or its changes $(qp "$SYNC_RECORD.changes"), which cannot note this run's moves: delete them before the next run"
+    fi
+}
+
+# 0 while $1's size and date are still those of $2, the copy a sync recorded, and no link below storage $3 leads to it;
+# 2, with stat's error in the caller's said, when stat cannot read it
+syncRecordCopyIs() {
+    local dir=${1%/*}
+    while [[ "$dir" == "$3"/* ]]; do
+        [ ! -L "$dir" ] || return 1
+        dir=${dir%/*}
+    done
+    # not its ctime: removing another name of a hardlinked copy, chmod or a hash tool's xattr changes it
+    said=$(LC_ALL=C stat -c '%s|%.9Y' -- "$1" 2>&1) || return 2
+    [ "$said" = "${2%|*}" ]
+}
+
+# 0 when name $1 is in none of the folders $2...; 2, with stat's error in the caller's said, when one cannot check it.
+# stat's error, not a test, tells a deleted file from one a failing pool cannot read
+syncRecordGone() {
+    local rel=$1 dir
+    shift
+    for dir; do
+        said=$(LC_ALL=C stat -c %i -- "$dir/$rel" 2>&1)
+        case $said in
+        *": No such file or directory" | *": Not a directory") ;;
+        *[!0-9]*) return 2 ;;
+        *) return 1 ;;
+        esac
+    done
+}
+
+# before the prune's first change: the record's copy on the flash drive goes, as a restart would bring back a key dropped
+# here; false while it cannot, which one warning a run says
+syncRecordPruneUnsave() {
+    [ -z "$PRUNE_STUCK" ] || return 1
+    syncRecordDrop && return
+    PRUNE_STUCK=yes
+    mvlogger "Warning: cannot remove the sync record's copy $(qp "$SYNC_RECORD_FLASH"): this run removes no stale copy, as a restart would bring back their records"
+    return 1
+}
+
+# removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
+# and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed
+syncRecordPrune() {
+    local pool secondary share from root entries left entry path target n said store
+    local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
+    [ -s "$SYNC_RECORD" ] || return 0
+    while IFS='|' read -r pool secondary share; do
+        [ -n "$share" ] || continue
+        from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 stale=() gone=() stores=()
+        # a secondary not mounted: the keys of its stale copies wait for it
+        [ -d "$root" ] || continue
+        # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
+        # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
+        for store in "${pools[@]}" user0; do
+            store=${store##*/} store=${store%.cfg}
+            [ "$store" != "$pool" ] && [ "$store" != "$secondary" ] && stores+=("/mnt/$store/$share")
+        done
+        # shell tests alone, no command per file: on a pool not mounted, every recorded file of the share is gone
+        while IFS= read -r entry; do
+            path=${entry#*$'\t'} entry=${entry%%$'\t'*}
+            entries=$((entries + 1))
+            if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
+            for store in "${stores[@]}"; do
+                if [ -e "$store/$path" ] || [ -L "$store/$path" ]; then continue 2; fi
+            done
+            if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
+        done < <(awk -v P="$secondary/$share/" -v KEY="$SYNC_RECORD_KEY" '{ k = $0; sub(KEY, "", k) }
+            index(k, P) == 1 { print substr($0, 1, length($0) - length(k) - 1) "\t" substr(k, length(P) + 1) }' "$SYNC_RECORD")
+        n=${#stale[@]}
+        [ "$TESTMODE" != yes ] || gone=()
+        # a pool not mounted, or one another pool replaced as the share's primary, holds none: never read as all deleted
+        if [ "$n" -gt 0 ] && [ "$left" -eq 0 ]; then
+            mvlogger "Warning: [$share] none of the files recorded as synchronized is left in $(qp "$from"), as on a pool not mounted or replaced: the $n copies on $secondary of its files are kept. If the files were deleted, delete them from the share too."
+            STALENOTREMOVED=$((STALENOTREMOVED + n))
+            stale=()
+        elif [ "$n" -gt "$PRUNE_MAX" ] || { [ "$n" -gt "$PRUNE_FLOOR" ] && [ $((n * 10)) -gt "$entries" ]; }; then
+            mvlogger "Warning: [$share] $n of the $entries files recorded as synchronized are gone from $(qp "$from") with a copy still on $secondary, more than $PRUNE_MAX or a tenth of them at once: those copies are kept. If the files were deleted or renamed, delete the copies from the share too."
+            STALENOTREMOVED=$((STALENOTREMOVED + n))
+            stale=()
+        fi
+        for path in "${gone[@]}"; do
+            # [ -e ] is false also for a copy stat cannot read: only stat's error tells a copy that is gone
+            syncRecordGone "$path" "$root"
+            case $? in
+            1) continue ;;
+            2)
+                mvlogger "Warning: kept $(qp "$root/$path"), as it cannot be checked: $said"
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                continue
+                ;;
+            esac
+            syncRecordPruneUnsave || break
+            syncRecordChange "-$secondary/$share/$path" || return
+        done
+        for entry in "${stale[@]}"; do
+            path=${entry#*$'\t'} entry=${entry%%$'\t'*}
+            target=$root/$path
+            if [ -e "$SOFTSTOPFILE" ]; then
+                [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
+                return 0
+            fi
+            # all checked right before the removal: the file may be back on a pool, its copy changed
+            syncRecordGone "$path" "$from" "${stores[@]}"
+            case $? in
+            1) continue ;;
+            2)
+                mvlogger "Warning: kept $(qp "$target"), as its file cannot be checked: $said"
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                continue
+                ;;
+            esac
+            syncRecordCopyIs "$target" "$entry" "/mnt/$secondary"
+            case $? in
+            1)
+                mvlogger "Kept $(qp "$target"), though its file is gone from $(qp "$from"): it changed since its sync, or a link leads to it"
+                [ "$TESTMODE" = yes ] || ! syncRecordPruneUnsave || syncRecordChange "-$secondary/$share/$path" || return
+                continue
+                ;;
+            2)
+                mvlogger "Warning: kept $(qp "$target"), as it cannot be checked: $said"
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                continue
+                ;;
+            esac
+            if [ "$TESTMODE" = yes ]; then
+                STALEREMOVED=$((STALEREMOVED + 1))
+                mvlogger "TEST MODE: Would remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
+            elif ! syncRecordPruneUnsave; then
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+            elif logged rm -f -- "$target"; then
+                STALEREMOVED=$((STALEREMOVED + 1))
+                mvlogger "Removed $(qp "$target"), the copy of a file gone from $(qp "$from")"
+                syncRecordChange "-$secondary/$share/$path" || return
+                # the folders this leaves empty, up to the share's own; rmdir leaves one that holds anything
+                path=${target%/*}
+                while [ "$path" != "$root" ] && rmdir -- "$path" 2>/dev/null; do path=${path%/*}; done
+            else
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                mvlogger "Warning: cannot remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
+            fi
+        done
+    done <<<"$PRUNE_SHARES"
+}
+
+# the record's end of a run: its changes, then the stale copies' removal and its changes, then the copy on the flash drive
+syncRecordFinish() {
+    [ "$SYNC_RECORD_OK" = yes ] || return 0
+    if syncRecordMerge && { syncRecordPrune; syncRecordMerge; }; then
+        syncRecordSave
+    else
+        mvlogger "Warning: cannot update the sync record $(qp "$SYNC_RECORD"): the next run tries again"
     fi
 }
 
@@ -3512,9 +3679,9 @@ processTheMoves() {
         [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
         return
     fi
-    # folders alone are still work; a run with none still renews the sync record's copy when it is due
+    # folders alone are still work; a run with none still removes stale copies and renews the record's copy when due
     if [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ]; then
-        [ "$SYNC_RECORD_OK" != yes ] || syncRecordSave
+        syncRecordFinish
         return
     fi
 
@@ -4200,11 +4367,7 @@ processTheMoves() {
     if [ "$DIFFERNAMES" -gt "$DIFFER_LIST_MAX" ]; then
         mvlogger "Also left for something else in their place or on their way: $((DIFFERNAMES - DIFFER_LIST_MAX)) more names, not listed"
     fi
-    if [ "$SYNC_RECORD_OK" = yes ] && ! syncRecordMerge; then
-        mvlogger "Warning: cannot update the sync record $(qp "$SYNC_RECORD"): the next run tries again"
-    elif [ "$SYNC_RECORD_OK" = yes ]; then
-        syncRecordSave
-    fi
+    syncRecordFinish
 
     if [ "$TESTMODE" != "yes" ] && [ ! -e $SOFTSTOPFILE ] && [ "$SYNCFAILED" = 0 ] &&
         awk -F'|' '$11 ~ /^sync / { found = 1; exit } END { exit !found }' "$MOVER_ACTIONLIST"; then
@@ -4545,6 +4708,14 @@ reportTotals() {
             mvlogger "$TOOLERRORFILES files and $TOOLERRORFOLDERS folders were moved/synced, but rsync reported errors for them (see the rsync lines above)."
             unraid_notify "$(translate_text "%s files and %s folders were moved/synced, but rsync reported errors for them. If Mover Tuning logs its actions, its log has the errors." "$TOOLERRORFILES" "$TOOLERRORFOLDERS")" "failure"
         fi
+    fi
+    if [ "$STALEREMOVED" -gt 0 ] && [ "$TESTMODE" = yes ]; then
+        mvlogger_t "TEST MODE: %s copies on the secondary storage of files gone from the primary storage would be removed." "warning" "$STALEREMOVED"
+    elif [ "$STALEREMOVED" -gt 0 ]; then
+        mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were removed." "success" "$STALEREMOVED"
+    fi
+    if [ "$STALENOTREMOVED" -gt 0 ]; then
+        mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why." "failure" "$STALENOTREMOVED"
     fi
 }
 
