@@ -257,7 +257,7 @@ for ((i = 0; i < 50; i++)); do pgrep -P 1 -f "$0" >/dev/null || break; sleep 0.1
 check "no watcher left by an earlier case" "" "$(pgrep -P 1 -f "$0")"
 mkdir -p "$T/copy"
 printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
-"$T/copy/rsync" &
+"$T/copy/rsync" >/dev/null 2>&1 &
 copy=$!
 echo $$ >"$PAUSEFILE"
 copyWatchStart rsync 2>"$T/err"
@@ -270,7 +270,8 @@ copyWatchStop 2>>"$T/err"
 within_5s copy_is on
 check "the stop let the copy go on" yes "$(copy_is on && echo yes || echo no)"
 check "the watcher and its stop printed nothing" "" "$(cat "$T/err")"
-# KILL: a copy still held would keep a TERM pending, and the wait would never end
+# KILL, its sleep first: a copy still held would keep a TERM pending, and the wait would never end
+pkill -KILL -P "$copy"
 kill -KILL "$copy" 2>/dev/null
 wait "$copy" 2>/dev/null
 rm -rf "$T/copy"
