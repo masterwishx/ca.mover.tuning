@@ -41,7 +41,7 @@ cfg_read() {
 # nothing or NULs), or nothing when FILE holds settings, as cfg.php's mt_cfg_state
 cfg_state() {
     local text
-    # one read, NULs dropped as cfg_read's read drops them: a file removed during it is missing, not empty
+    # one read, NULs dropped as cfg_read's read drops them: a file already gone when it starts is missing, not empty
     if ! text=$(set -o pipefail; cat -- "$1" 2>/dev/null | tr -d '\000'); then
         if [ -e "$1" ]; then echo unreadable; else echo missing; fi
     # a name as cfg.php's MT_CFG_NAME
