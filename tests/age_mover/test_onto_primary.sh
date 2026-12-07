@@ -22,7 +22,7 @@ changing_ln() {
         printf '#!/bin/bash\nprintf "more\\n" >>%q\n%q "$@" || exit\n' "$1" "$(PATH=${PATH#"$T/bin:"} command -v ln)"
         # shellcheck disable=SC2016 # the stand-in expands its own $*, $@ and $!
         case $2 in
-        written) echo 'case " $* " in *" -T "*) printf "written\n" >>"${@: -1}" ;; esac' ;;
+        written) printf '%s\n' 'case " $* " in *" -T "*) printf "written\n" >>"${@: -1}" ;; esac' ;;
         held)
             printf 'case " $* " in *" -T "*) sleep 60 9<"${@: -1}" >/dev/null 2>&1 & echo $! >%q\n' "$T/holder"
             echo '    for _ in {1..100}; do [ -e /proc/$!/fd/9 ] && break; sleep 0.05; done ;; esac'
@@ -739,6 +739,7 @@ done
 planner() {
     mkdir -p "$T/shares"
     printf 'shareUseCache="yes"\nshareCachePool="cache"\n' >"$T/shares/sh.cfg"
+    # shellcheck disable=SC2034 # read by createFilteredFilelist
     ( CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered; createFilteredFilelist ) >/dev/null 2>&1
     check "the list's names" "$1" "$(awk -F'|' 'NR > 1 { print $13 }' "$T/filtered" | LC_ALL=C sort | paste -sd' ')"
     check "no list of temporary copies left" no "$([ -e "$T/filtered.stale" ] && echo yes || echo no)"

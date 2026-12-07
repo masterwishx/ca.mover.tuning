@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034 # the settings set here are read by age_mover's functions, sourced from funcs.sh
 # The sync record: the real decideMoveActions syncs a kept file whose copy the record lacks, whatever its date, and the real
 # processTheMoves notes each copy and move it verified.
 . "$(dirname "$0")/lib.sh"
