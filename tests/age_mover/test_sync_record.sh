@@ -1688,7 +1688,7 @@ counter STALEREMOVED 110
 counter STALENOTREMOVED 112
 check "max keeps its 101 copies and tenth its 11; ok and floor keep their share folders alone" "101 11 /mnt/user0/floor /mnt/user0/ok" \
     "$(ls /mnt/user0/max/s | wc -l) $(ls /mnt/user0/tenth/s | wc -l) $(find /mnt/user0/ok /mnt/user0/floor | LC_ALL=C sort | paste -sd' ')"
-log_has 'Warning: [max] 101 of the 1011 files recorded as synchronized are gone from "/mnt/cache/max" with a copy still on user0, more than 100 or a tenth of them at once: those copies are kept. If the files were deleted or renamed, delete the copies from the share too.'
+log_has 'Warning: [max] 101 of the 1011 files recorded as synchronized are gone from "/mnt/cache/max" with a copy still on user0, more than 100 or a tenth of them at once: those copies are kept. If the files were deleted or renamed, set Remove stale copies on Secondary (Mover Tuning settings) to Run once, or delete the copies from the share.'
 log_has 'Warning: [tenth] 11 of the 109 files recorded as synchronized are gone'
 
 begin "the limit counts gone files whose copy is still on Secondary, not those whose copy is gone too" synchronizeCache yes
@@ -1769,6 +1769,94 @@ mkdir -p "$T/record" /mnt/cache/sh /mnt/user0/sh
 : | list
 prune
 check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
+
+# Remove stale copies on Secondary
+begin "No keeps each stale copy and its key, in the log alone; a changed copy still leaves the record" synchronizeCache yes removeStaleCopies no
+kept sh/keep.txt
+stale sh/a.txt sh/b/c.txt sh/changed.txt sh/gone.txt
+printf 'y\n' >>/mnt/user0/sh/changed.txt
+rm /mnt/user0/sh/gone.txt
+: | list
+prune
+array_is sh sh/a.txt sh/b sh/b/c.txt sh/changed.txt sh/keep.txt
+recorded user0/sh/a.txt user0/sh/b/c.txt user0/sh/keep.txt
+counter STALEKEPT 2
+counter STALEREMOVED 0
+counter STALENOTREMOVED 0
+counter RUN_ONCE_READ ""
+log_has 'Kept "/mnt/user0/sh/b/c.txt", the copy of a file gone from "/mnt/cache/sh": Remove stale copies on Secondary is No'
+log_lacks 'Also kept'
+ELAPSED_TIME=' 1 sec' reportTotals
+notices 'normal|No files were moved/synced by Mover Tuning plugin. Elapsed time:  1 sec'
+
+begin "No in Test Mode keeps the copies rather than saying it would remove them" synchronizeCache yes removeStaleCopies no testmode yes
+kept sh/keep.txt
+stale sh/a.txt
+: | list
+prune
+array_is sh sh/a.txt sh/keep.txt
+counter STALEKEPT 1
+counter STALEREMOVED 0
+log_lacks 'Would remove'
+
+begin "No names the first 100 copies it keeps and counts the rest, with no warning of the limit" synchronizeCache yes removeStaleCopies no
+mkdir -p "$T/record" /mnt/cache/sh/k /mnt/user0/sh/s
+touch /mnt/cache/sh/k/1 && echo '1|1.0|1.0|user0/sh/k/1' >>"$SYNC_RECORD"
+(cd /mnt/user0/sh/s && touch $(seq 102) && stat -c "%s|%.9Y|%.9Z|user0/sh/s/%n" $(seq 102)) >>"$SYNC_RECORD"
+: | list
+prune
+counter STALEKEPT 102
+counter STALENOTREMOVED 0
+check "every copy stays" 102 "$(find /mnt/user0/sh/s -type f | wc -l)"
+check "every key stays" 103 "$(wc -l <"$SYNC_RECORD")"
+log_count 100 'Remove stale copies on Secondary is No'
+log_has 'Also kept: 2 more copies of files gone from the primary storage, not listed'
+log_lacks 'files recorded as synchronized are gone'
+
+begin "Run once removes the copies past the limit, and the run's end sets it back to Yes" synchronizeCache yes removeStaleCopies run-once
+mkdir -p "$T/record" /mnt/cache/sh/k /mnt/user0/sh/s
+touch /mnt/cache/sh/k/1 && echo '1|1.0|1.0|user0/sh/k/1' >>"$SYNC_RECORD"
+(cd /mnt/user0/sh/s && touch $(seq 101) && stat -c "%s|%.9Y|%.9Z|user0/sh/s/%n" $(seq 101)) >>"$SYNC_RECORD"
+: | list
+prune
+counter STALEREMOVED 101
+counter STALENOTREMOVED 0
+array_is sh
+recorded user0/sh/k/1
+log_lacks 'files recorded as synchronized are gone'
+counter RUN_ONCE_READ "$T/cfg|removeStaleCopies"$'\n'
+: >"$MOVER_LOG"
+resetRunOnceMoverSettings
+check "the config reads Yes" yes "$(cfg_read "$T/cfg" removeStaleCopies)"
+log_has "Reset removeStaleCopies from 'run-once' to 'yes' in $T/cfg"
+
+begin "Run once is used up by a run with no sync record yet" synchronizeCache yes removeStaleCopies run-once
+mkdir -p "$T/record" /mnt/cache/sh /mnt/user0/sh
+: | list
+prune
+counter RUN_ONCE_READ "$T/cfg|removeStaleCopies"$'\n'
+
+begin "Run once stays set after a run that cannot remove the record's copy on the flash drive" synchronizeCache yes removeStaleCopies run-once
+kept sh/keep.txt
+stale sh/gone.txt
+on_flash
+gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
+: | list
+PATH=$T/keepflash:$PATH prune
+holds user0 sh sh/gone.txt sh/keep.txt
+counter RUN_ONCE_READ ""
+
+begin "Run once stays set after a soft stop during the removal" synchronizeCache yes removeStaleCopies run-once
+kept sh/keep.txt
+stale sh/a.txt sh/b.txt
+mkdir -p "$T/prunerm"
+printf '#!/bin/sh\n%q "$@" || exit\ncase "$*" in */sh/a.txt) : >%q ;; esac\n' "$(command -v rm)" "$SOFTSTOPFILE" >"$T/prunerm/rm"
+chmod 755 "$T/prunerm/rm"
+: | list
+PATH=$T/prunerm:$PATH prune
+array_is sh sh/b.txt sh/keep.txt
+counter STALEREMOVED 1
+counter RUN_ONCE_READ ""
 
 begin "the share loop lists for removal each cache:yes share that synchronizes, and no other" synchronizeCache yes
 mkdir -p "$T/shares" /mnt/cache/yes /mnt/cache/pre /mnt/user0/pre

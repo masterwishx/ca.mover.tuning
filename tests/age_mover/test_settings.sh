@@ -99,6 +99,25 @@ global logfilesDaysold 08 LOGFILESAGE 8 '^Log files' 'Log files delete age: 8 da
 global listfilesDaysold -5 LISTFILESAGE 10 '^List files' $'List files delete age "-5" is not a whole number from 0 to 9999999: '\
 $'ignored\nList files delete age: defaulting to 10 days'
 global listfilesDaysold "" LISTFILESAGE 10 '^List files' 'List files delete age: defaulting to 10 days'
+SC='[Ss]tale copies'
+global removeStaleCopies "" REMOVESTALECOPIES yes "$SC" 'No Remove stale copies argument provided, defaulting to yes'
+check "the config holds the default" 'removeStaleCopies="yes"' "$(grep '^removeStaleCopies=' "$T/cfg")"
+global removeStaleCopies yes REMOVESTALECOPIES yes "$SC" ''
+global removeStaleCopies no REMOVESTALECOPIES no "$SC" 'Remove stale copies on Secondary: no'
+global removeStaleCopies run-once REMOVESTALECOPIES run-once "$SC" 'Remove stale copies on Secondary: run-once'
+counter RUN_ONCE_READ ""
+global removeStaleCopies "y es" REMOVESTALECOPIES no "$SC" \
+    'Remove stale copies on Secondary "y es" is not yes, no or run-once: no copy is removed'
+check "the config keeps it" 'removeStaleCopies="y es"' "$(grep '^removeStaleCopies=' "$T/cfg")"
+STARTED=$((STARTED + 1))
+begin "removeStaleCopies in a share override" removeStaleCopies yes
+mkdir -p "$T/shareOverrideConfig"
+printf '%s\n' 'moverOverride="yes"' 'removeStaleCopies="no"' >"$T/shareOverrideConfig/sh.cfg"
+getMoverSettings "$T/shareOverrideConfig/sh.cfg" yes >/dev/null 2>"$T/setting.err"
+counter REMOVESTALECOPIES yes
+quiet
+rm -rf "$T/shareOverrideConfig"
+ENDED=$((ENDED + 1))
 
 # share <cache mode> <VAR> <VAR's value> <regex> <log lines> <key value>...: the global settings below, then a share in
 # that cache mode with its own keys as given; the log lines are the share's, those matching the regex
@@ -443,6 +462,17 @@ check "log lines naming run-once" "Reset rebalanceShares from 'run-once' to 'no'
     "$(log | grep -F 'run-once')"
 quiet
 rm -rf "$T/shareOverrideConfig"
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+begin "run-once reset: each goes back to its default, in a config whose path holds a |"
+printf '%s\n' 'removeStaleCopies="run-once"' 'rebalanceShares="run-once"' >"$T/r|o.cfg"
+RUN_ONCE_READ="$T/r|o.cfg|removeStaleCopies"$'\n'"$T/r|o.cfg|rebalanceShares"$'\n'
+resetRunOnceMoverSettings >/dev/null 2>"$T/setting.err"
+check "the config after" "yes no" "$(cfg_read "$T/r|o.cfg" removeStaleCopies) $(cfg_read "$T/r|o.cfg" rebalanceShares)"
+check "log lines naming run-once" "Reset rebalanceShares from 'run-once' to 'no' in $T/r|o.cfg"$'\n'"Reset removeStaleCopies from 'run-once' to 'yes' in $T/r|o.cfg" \
+    "$(log | grep -F 'run-once')"
+quiet
+rm -f "$T/r|o.cfg"
 ENDED=$((ENDED + 1))
 
 # hold NAME: another process, HOLD_PID, takes the config lock and keeps it until $T/NAME.release is there

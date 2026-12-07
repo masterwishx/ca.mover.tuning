@@ -117,7 +117,8 @@ function toggleAge(val) {
   $('.myage').prop('disabled', val !== 'yes');
 }
 
-// Resynchronize does nothing unless a cache:yes share synchronizes: by its own override, or by following this setting
+// Resynchronize and Remove stale copies do nothing unless a cache:yes share synchronizes: by its own override, or by
+// following this setting
 var mtSyncOwnYes = <?=$syncOwnYes === true ? 'true' : 'false'?>;
 var mtSyncFollowsGlobal = <?=$syncFollowsGlobal === true ? 'true' : 'false'?>;
 function toggleResync() {
@@ -125,6 +126,8 @@ function toggleResync() {
   $('select[name="resynchronizeCache"]').prop('disabled', off);
   // update.php keeps a key the form does not post, and a disabled select is not posted: post No instead
   $('input[name="resynchronizeCache"]').prop('disabled', !off);
+  // not posted while greyed out, so it keeps its saved value
+  $('select[name="removeStaleCopies"]').prop('disabled', off);
 }
 
 // the View and Download links follow the file picked in the Log files row
@@ -1375,7 +1378,7 @@ _(Synchronize Primary files to Secondary)_:
   <li>A file is synchronized when it changed since the last sync, or, whatever its date, when the mover has not recorded a copy of it yet (a renamed file, or a new one copied in with an old date) or when it no longer matches the copy recorded (a file replaced by one with an old date; with Use CTIME or Use ATIME on, only a change of size shows). Without a record (on the first run, for example) it checks every file once; that run can take as long as a Resynchronize. The record is kept in RAM, with a copy on the flash drive that a run renews when the record changed and the copy is about a day old, or when the run moves a synchronized file or stops tracking one: after a restart, the record goes back to that copy, so files synchronized since then can be synchronized again. If the record cannot be read when a run starts, that run picks files by date only (or all of them, with Resynchronize) and records nothing; if it cannot be updated during a run, the run still syncs what it picked but records no more. Either way, once a run then moves a file, the record is removed before any run reads it again, and that run starts as after a restart. While the copy on the flash drive cannot be removed, a run removes no copy on Secondary, and one that would move a synchronized file (any file, when the record cannot be read) moves no file, and still synchronizes.</li>
   <li>A file synchronized only for want of a recorded copy never replaces something else already in its place on Secondary, or at the place of a folder on its way there: that is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to synchronize the file.</li>
   <li>With an age filter, a new file is first synchronized once it is older than the filter's days. A <strong>Move All</strong> run ignores the filter: a file it leaves on Primary, one in use for example, can be synchronized whatever its age.</li>
-  <li>When a synchronized file is deleted or renamed on Primary, a later run removes its recorded copy on Secondary, as long as that copy has not changed since its sync and, where Secondary keeps file creation dates, was not made after it, as when it is moved to another disk (any other is kept, and no longer tracked). A copy whose file is still on another mounted pool, or on the array when Secondary is a pool, is kept, and one whose file cannot be checked, as on a failing pool, is kept for a later run, and a share removes none when none of its synchronized files is left on Primary, as on a pool not mounted or replaced, or when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still on Secondary, changed or not; the log and a notice say so, and deleting those copies from the share removes them. The forced move, the Move Now button when <strong>Move Now button follows plug-in filters</strong> is <strong>No</strong>, and a share's own Move Now button first drop from the sync record each synchronized file whose copy on Secondary is missing, so the next run checks those files again. A file moved from Primary to Secondary any other way, as with rsync or, from Unraid 7.2.1, Unraid's own Mover schedule and Move buttons, counts as deleted when its copy on Secondary is left as it was, or when that copy was lost before and Secondary keeps no file creation dates: the file, by then its only copy, is removed, so let Mover Tuning move such files. The copy on Secondary follows Primary: it is not a backup of a file deleted there.</li>
+  <li>When a synchronized file is deleted or renamed on Primary, a later run removes its recorded copy on Secondary, as long as that copy has not changed since its sync and, where Secondary keeps file creation dates, was not made after it, as when it is moved to another disk (any other is kept, and no longer tracked). A copy whose file is still on another mounted pool, or on the array when Secondary is a pool, is kept, and one whose file cannot be checked, as on a failing pool, is kept for a later run, and a share removes none when none of its synchronized files is left on Primary, as on a pool not mounted or replaced, or when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still on Secondary, changed or not; the log and a notice say so, and deleting those copies from the share removes them; when that many are gone, so does setting <strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page, to <strong>Run once</strong>. While that setting is <strong>No</strong>, no copy is removed. The forced move, the Move Now button when <strong>Move Now button follows plug-in filters</strong> is <strong>No</strong>, and a share's own Move Now button first drop from the sync record each synchronized file whose copy on Secondary is missing, so the next run checks those files again. A file moved from Primary to Secondary any other way, as with rsync or, from Unraid 7.2.1, Unraid's own Mover schedule and Move buttons, counts as deleted when its copy on Secondary is left as it was, or when that copy was lost before and Secondary keeps no file creation dates: the file, by then its only copy, is removed, so let Mover Tuning move such files. The copy on Secondary follows Primary: it is not a backup of a file deleted there.</li>
 </ul>
 :end
 </blockquote>
@@ -1426,6 +1429,22 @@ _(Resynchronize all Primary files to Secondary)_:
 <p>It resynchronizes the shares that synchronize, through <strong>Synchronize Primary files to Secondary</strong> here or in a share's own Mover Tuning settings, and is greyed out while no share does.</p>
 <p>After lowering the number of days of the age filter, or setting it to No or Auto, the next run synchronizes the files the filter held back and now lets through, if they have no recorded copy or changed since it. With <strong>CTIME</strong> or <strong>ATIME</strong> in use, the record compares only the size: set this to <strong>Run once</strong> if a held-back file may have been edited without a change of size. Set it to <strong>Run once</strong> too if that run warns that it cannot read the sync record.</p>
 <p>This can be a long operation. Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
+:end
+</blockquote>
+
+_(Remove stale copies on Secondary)_:
+: <select name='removeStaleCopies' size='1'>
+<?=mk_option($cfg['removeStaleCopies'],"no",_('No'))?>
+<?=mk_option($cfg['removeStaleCopies'],"run-once",_('Run once'))?>
+<?=mk_option($cfg['removeStaleCopies'],"yes",_('Yes'))?>
+</select>
+
+<blockquote class="inline_help">
+:mover_tune_removestalecopies_plug:
+<p>When a synchronized file is deleted or renamed on Primary, a later run removes its copy on Secondary, so Secondary follows Primary. <strong>Synchronize Primary files to Secondary</strong> says which copies are kept.</p>
+<p><strong>Yes</strong> keeps all of a share's copies when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those copies too, after files were deleted or renamed on purpose, then goes back to <strong>Yes</strong> once a run has gone through the copies, even one that kept some, as on a pool not mounted: set it again for those. A run in Test Mode, one stopped before its end, or one that cannot remove the sync record's copy on the flash drive leaves it set.</p>
+<p><strong>No</strong> removes no copy. If Mover Tuning logs its actions, its log names the copies kept (at most 100 names a run, then how many more); no notice is sent for them. A copy whose file cannot be checked, or a share with none of its files left on Primary, as on a pool not mounted, still gives the warning and notice it gives with <strong>Yes</strong>.</p>
+<p>It applies to the shares that synchronize, and is greyed out while no share does.</p>
 :end
 </blockquote>
 

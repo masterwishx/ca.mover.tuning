@@ -41,7 +41,7 @@ This fork merges all [pull requests](https://github.com/R3yn4ld/ca.mover.tuning/
 
 - Per-share overrides of the global settings (Shares → click a share → Mover Tuning). Every override has a "Use global" choice.
 - Cache:prefer shares: array → cache moves up to a configurable fill-up level.
-- Rebalance, Resynchronize and Synchronize Primary files to Secondary (with an optional maximum file size). "Run once" options reset themselves after the run.
+- Rebalance, Resynchronize and Synchronize Primary files to Secondary (with an optional maximum file size), and Remove stale copies on Secondary. "Run once" options reset themselves after the run.
 - Moving between pools (Unraid 7+).
 - Ignore list and ignored file types (with wildcard support) also work for cache:prefer shares and `/mnt/user` paths.
 - Hardlinked files are moved and synced together.
@@ -120,7 +120,7 @@ You'll find the settings on the Mover Tuning page within Settings - [Scheduler](
 | --- | --- |
 | **Plugin Settings** | Disable the plugin's schedule, cache watchdog and its trigger level, Mover Tuning schedule, Test Mode (dry run), logging, debug logging and notifications, log folder, log files (view or download) and log retention, parity check behavior, mover and disk I/O priority, force move of all files on a schedule, before/after scripts. |
 | **Filters** | Whether "Move now" follows the plugin filters, thresholds (move above, free down, fill up), age, move order, CTIME/ATIME, minimum size, sync maximum size, sparseness, ignore list file, ignored file types, hidden files, and "Move All" for cache:yes shares above a pool percentage. |
-| **Options** | Force turbo write, move files tool, move files that are in use, move/clean empty folders, clean empty ZFS datasets, share size calculation, Synchronize, Rebalance and Resynchronize. Buttons: Apply, Done, Defaults and Move Now, and Pause or Resume while a run moves files. |
+| **Options** | Force turbo write, move files tool, move files that are in use, move/clean empty folders, clean empty ZFS datasets, share size calculation, Synchronize, Rebalance, Resynchronize and Remove stale copies on Secondary. Buttons: Apply, Done, Defaults and Move Now, and Pause or Resume while a run moves files. |
 | **Help** | Debug package (.zip), a link to the support thread, GitHub link and a collapsible "CLI help commands" panel. |
 
 Per-share overrides are on each share's own page (Shares → click a share → Mover Tuning).

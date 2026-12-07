@@ -74,7 +74,7 @@ PRUNE_FLOOR=10
 PRUNE_POOLS="/boot/config/pools"
 # set once syncRecordPruneUnsave cannot remove the record's copy on the flash drive: the prune changes nothing more
 PRUNE_STUCK=""
-# a run's log names at most this many files left for a different file in their place
+# a run's log names at most this many files left for a different file in their place, and as many stale copies kept
 DIFFER_LIST_MAX=100
 # cfg_read and cfg_set, beside the script: the CLI starts it through a link in /usr/local/sbin
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
@@ -131,6 +131,7 @@ SYNCCONFLICTFILES=0
 PRIMARYCONFLICTFILES=0
 STALEREMOVED=0
 STALENOTREMOVED=0
+STALEKEPT=0
 DIFFERNAMES=0
 LINKEDFILES=0
 SYNCFAILED=0
@@ -138,7 +139,8 @@ SYNCFAILED=0
 # as a path can hold a newline
 TOTALS_DUE=""
 NOTICES_HELD=""
-# "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once: the end of the run resets only these
+# "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
+# of the run resets only these
 RUN_ONCE_READ=""
 # a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
 SYNC_MARK_READ=""
@@ -940,6 +942,25 @@ getMoverSettings() {
         [ "$RESYNCHRONIZECACHE" = "run-once" ] && RESYNCHRONIZECACHE="yes" && RUN_ONCE_READ+="$config_file|resynchronizeCache"$'\n'
     fi
 
+    # global only; a value no page writes removes nothing. Its Run once is queued for reset where it is used
+    # (syncRecordPrune), not here
+    if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
+        REMOVESTALECOPIES=$(cfg removeStaleCopies)
+        case $REMOVESTALECOPIES in
+        yes) ;;
+        "")
+            mvlogger "No Remove stale copies argument provided, defaulting to yes"
+            cfg_default removeStaleCopies yes
+            REMOVESTALECOPIES=yes
+            ;;
+        no | run-once) mvlogger "Remove stale copies on Secondary: $REMOVESTALECOPIES" ;;
+        *)
+            mvlogger "Remove stale copies on Secondary \"$REMOVESTALECOPIES\" is not yes, no or run-once: no copy is removed"
+            REMOVESTALECOPIES=no
+            ;;
+        esac
+    fi
+
     if [ -z "$(cfg sizefSync)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Sync Size argument provided, defaulting to no"
@@ -1077,19 +1098,21 @@ getMoverSettings() {
     fi
 }
 
-# resetRunOnceMoverSettings: each RUN_ONCE_READ setting still on Run once back to No, so one set during the run waits for
-# the next; the log names each reset, or one that could not be written (and why) and so runs again next time
+# resetRunOnceMoverSettings: each RUN_ONCE_READ setting still on Run once back to its default.cfg value (else No), so one set
+# during the run waits for the next; the log names each reset, or one that could not be written (and why) and so runs again
 resetRunOnceMoverSettings() {
-    local entry config_file key err
+    local entry config_file key to err
     while IFS= read -r entry; do
         config_file=${entry%|*} key=${entry##*|}
+        to=$(cfg_read "$MOVERTUNING_DEFAULT_CFGFILE" "$key")
+        to=${to:-no}
         # 2: no longer Run once, changed since the run read it
-        err=$(cfg_set "$config_file" "$key" no run-once 2>&1)
+        err=$(cfg_set "$config_file" "$key" "$to" run-once 2>&1)
         case $? in
-        0) mvlogger "Reset $key from 'run-once' to 'no' in $config_file" ;;
+        0) mvlogger "Reset $key from 'run-once' to '$to' in $config_file" ;;
         1)
             [ "$(cfg_read "$config_file" "$key")" != run-once ] ||
-                mvlogger "Could not reset $key from 'run-once' to 'no' in $config_file${err:+ (${err##*: })}, so it runs again next time"
+                mvlogger "Could not reset $key from 'run-once' to '$to' in $config_file${err:+ (${err##*: })}, so it runs again next time"
             ;;
         esac
     done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
@@ -2424,9 +2447,9 @@ syncRecordPruneUnsave() {
 # removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
 # and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed
 syncRecordPrune() {
-    local pool secondary share from root entries left entry path target n said store
+    local pool secondary share from root entries left entry path target n said store shares=$PRUNE_SHARES
     local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
-    [ -s "$SYNC_RECORD" ] || return 0
+    [ -s "$SYNC_RECORD" ] || shares=""
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
         from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 stale=() gone=() stores=()
@@ -2456,8 +2479,9 @@ syncRecordPrune() {
             mvlogger "Warning: [$share] none of the files recorded as synchronized is left in $(qp "$from"), as on a pool not mounted or replaced: the $n copies on $secondary of its files are kept. If the files were deleted, delete them from the share too."
             STALENOTREMOVED=$((STALENOTREMOVED + n))
             stale=()
-        elif [ "$n" -gt "$PRUNE_MAX" ] || { [ "$n" -gt "$PRUNE_FLOOR" ] && [ $((n * 10)) -gt "$entries" ]; }; then
-            mvlogger "Warning: [$share] $n of the $entries files recorded as synchronized are gone from $(qp "$from") with a copy still on $secondary, more than $PRUNE_MAX or a tenth of them at once: those copies are kept. If the files were deleted or renamed, delete the copies from the share too."
+        elif [[ ! "$REMOVESTALECOPIES" =~ ^(no|run-once)$ ]] &&
+            { [ "$n" -gt "$PRUNE_MAX" ] || { [ "$n" -gt "$PRUNE_FLOOR" ] && [ $((n * 10)) -gt "$entries" ]; }; }; then
+            mvlogger "Warning: [$share] $n of the $entries files recorded as synchronized are gone from $(qp "$from") with a copy still on $secondary, more than $PRUNE_MAX or a tenth of them at once: those copies are kept. If the files were deleted or renamed, set Remove stale copies on Secondary (Mover Tuning settings) to Run once, or delete the copies from the share."
             STALENOTREMOVED=$((STALENOTREMOVED + n))
             stale=()
         fi
@@ -2505,7 +2529,11 @@ syncRecordPrune() {
                 continue
                 ;;
             esac
-            if [ "$TESTMODE" = yes ]; then
+            if [ "$REMOVESTALECOPIES" = no ]; then
+                STALEKEPT=$((STALEKEPT + 1))
+                [ "$STALEKEPT" -gt "$DIFFER_LIST_MAX" ] ||
+                    mvlogger "Kept $(qp "$target"), the copy of a file gone from $(qp "$from"): Remove stale copies on Secondary is No"
+            elif [ "$TESTMODE" = yes ]; then
                 STALEREMOVED=$((STALEREMOVED + 1))
                 mvlogger "TEST MODE: Would remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
             elif ! syncRecordPruneUnsave; then
@@ -2522,7 +2550,9 @@ syncRecordPrune() {
                 mvlogger "Warning: cannot remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
             fi
         done
-    done <<<"$PRUNE_SHARES"
+    done <<<"$shares"
+    # a prune that ran to its end uses up Run once; one stopped, or kept from removing by the flash copy, leaves it set
+    [ "$REMOVESTALECOPIES" != run-once ] || [ -n "$PRUNE_STUCK" ] || RUN_ONCE_READ+="$MOVERTUNINGCFGFILE|removeStaleCopies"$'\n'
 }
 
 # the record's end of a run: its changes, then the stale copies' removal and its changes, then the copy on the flash drive
@@ -2533,6 +2563,9 @@ syncRecordFinish() {
     else
         mvlogger "Warning: cannot update the sync record $(qp "$SYNC_RECORD"): the next run tries again"
     fi
+    # Remove stale copies on Secondary set to No: the log alone, no notice each run
+    [ "$STALEKEPT" -le "$DIFFER_LIST_MAX" ] ||
+        mvlogger "Also kept: $((STALEKEPT - DIFFER_LIST_MAX)) more copies of files gone from the primary storage, not listed"
 }
 
 decideMoveActions() {
