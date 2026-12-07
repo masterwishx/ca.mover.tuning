@@ -2970,9 +2970,6 @@ decideMoveActions() {
                         source = storage_path
                         destination = "/mnt/" $1
                         net_delta[$1] += $8
-                        if (SYNCHRONIZECACHE == "yes" && ($4 != "only" && $4 != "skipped")) {
-                            action = "sync from secondary"
-                        }
                         if ($12 == "d") {
                             pool_stats[$1]["folders_from_secondary"] += 1
                         } else {
@@ -2985,27 +2982,12 @@ decideMoveActions() {
                     if (REBALANCESHARES == "yes" && $4 != "skipped" && !held && !small($3, file_size)) {
                         # a cache:only or cache:no share keeps all its files on its primary
                         action = ($4 == "only" || $4 == "no" || ($4 == "prefer" && remaining_bytes_used[$1] <= $6)) ? "move unattended to primary" : "move unattended to secondary"
-                        if (action == "move unattended to primary" && SYNCHRONIZECACHE == "yes" && $4 == "prefer") {
-                            source = storage_path
+                        source = storage_path
+                        if (action == "move unattended to primary") {
                             destination = "/mnt/" $1
-                            # the follow-up is a sync, which keeps the file on the primary
                             net_delta[$1] += $8
-                            # two rows, one file: the shared block below counts it once
-                            # Add a line in mover_action as intermediary step
-                            printf "%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%s|%s\n", $1, $3, $4, $5, $8, pool_sums[$1], $6, remaining_bytes_used[$1], $10, $11, action, source, destination, $12, file_path
-                            action="sync unattended to secondary"
-                            source = "/mnt/" $1
-                            destination = "/mnt/" $2
                         } else {
-                            if (action == "move unattended to primary") {
-                                source = storage_path
-                                destination = "/mnt/" $1
-                                net_delta[$1] += $8
-                            } else {
-                                action = "move unattended to secondary"
-                                source = storage_path
-                                destination = "/mnt/" $2
-                            }
+                            destination = "/mnt/" $2
                         }
                         if ($12 == "d") {
                             pool_stats[$1]["folders_from_unattended"] += 1
@@ -3226,7 +3208,10 @@ not_moved() {
 }
 
 # whether file $2 is a copy of file $1 as rsync --archive leaves one: same size and mtime, and no link, whose own may match
-same_copy() { [ -f "$2" ] && [ ! -L "$2" ] && [ "$(stat -c '%s %Y' "$1" 2>/dev/null)" = "$(stat -c '%s %Y' "$2" 2>/dev/null)" ]; }
+same_copy() { [ -f "$2" ] && [ ! -L "$2" ] && [ "$(sizeTime "$1")" = "$(sizeTime "$2")" ]; }
+
+# file $1's size and time, as same_copy compares them and test mode records them (TEST_THERE)
+sizeTime() { stat -c '%s %Y' -- "$1" 2>/dev/null; }
 
 # the names of the row (SYNCED_FILES_ARR) whose place on the destination holds something else (a file, folder or link), or whose way
 # meets placeHeld but ontoPrimary (installNoReplace checks that), in DIFFERS; GONE counts the names gone from the source
@@ -3239,7 +3224,7 @@ differentTargets() {
         if ! ontoPrimary && placeHeld "$rel"; then DIFFERS+=("$rel"); continue; fi
         # test mode: a place an earlier row's simulated transfer filled holds that file (its size and time), not what is there
         if [ -n "${TEST_THERE[$DESTINATION/$rel]}" ]; then
-            [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(stat -c '%s %Y' -- "$SOURCE/$rel" 2>/dev/null)" ] || DIFFERS+=("$rel")
+            [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(sizeTime "$SOURCE/$rel")" ] || DIFFERS+=("$rel")
         elif [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ]; then
             same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || DIFFERS+=("$rel")
         fi
@@ -3294,8 +3279,23 @@ towardPrimary() {
 # its file rows; installNoReplace moves them with rsync
 ontoPrimary() { towardPrimary && [ "$FILETYPE" = f ]; }
 
-# a row Unraid's move takes: a sync always goes to rsync
-byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]]; }
+# a row Unraid's move takes: a sync always goes to rsync, and an ALREADY_THERE row to installNoReplace
+byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]] && [ "$ALREADY_THERE" != 1 ]; }
+
+# whether a name of the row still on the source has its same copy on the destination, in test mode also one an earlier
+# row put there; none may be the source itself, through a link on the way
+anyThere() {
+    local f rel there=1
+    for f in "${SYNCED_FILES_ARR[@]}"; do
+        rel=${f#"$SOURCE/./"}
+        [ ! "$SOURCE/$rel" -ef "$DESTINATION/$rel" ] || return 1
+        if same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || { [ "$TESTMODE" = yes ] && [ -n "${TEST_THERE[$DESTINATION/$rel]}" ] &&
+            [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(sizeTime "$SOURCE/$rel")" ]; }; then
+            there=0
+        fi
+    done
+    return "$there"
+}
 
 # Unraid's move never replaces what is at the target: file row name $1 (share/path) stays on the source, as in Test Mode
 # when an earlier row would have put a file there
@@ -4166,6 +4166,10 @@ processTheMoves() {
                 [ "$STAGE_ROW" = 0 ] && not_moved "$(( NBFILES > 0 ? NBFILES : 1 ))"
                 continue
             fi
+            # Unraid's move skips a name already at its target, leaving the file on the source or its hardlink group
+            # split: installNoReplace takes a row onto the primary with such a name, as for rsync
+            ALREADY_THERE=0
+            if byUnraidMove && ontoPrimary && anyThere; then ALREADY_THERE=1; fi
             # installNoReplace links one copy to every name: a name another writer replaced since planning is no longer the group's
             if [ "$link_group" = 1 ] && ontoPrimary && ! byUnraidMove &&
                 [ "$(stat -c '%d:%i' -- "${SYNCED_FILES_ARR[@]//\/.\//\/}" 2>/dev/null | sort -u | wc -l)" -gt 1 ]; then
@@ -4297,7 +4301,9 @@ processTheMoves() {
                 fi
             else
                 # If action is sync/move and move files tool is rsync
-                if [ "$TESTMODE" = "yes" ]; then
+                if [ "$TESTMODE" = "yes" ] && [ "$ALREADY_THERE" = 1 ]; then
+                    mvlogger "TEST MODE: Would move as with the Rsync tool, as Unraid's move skips the same file already on the primary: $SYNCED_FILES"
+                elif [ "$TESTMODE" = "yes" ]; then
                     mvlogger "TEST MODE: Would $rsync_action using rsync utility"
                 else
                     # Perform rsync. relative paths and hardlinks
@@ -4360,7 +4366,7 @@ processTheMoves() {
                         mvlogger "TEST MODE: Would stay on the source, as Unraid's move does not replace $(qp "$DESTINATION/$rel"): $(qp "$SOURCE/$rel")"
                         continue
                     fi
-                    TEST_THERE[$DESTINATION/$rel]=$([ "$FILETYPE" = f ] && stat -c '%s %Y' -- "$SOURCE/$rel" 2>/dev/null || echo "$FILETYPE")
+                    TEST_THERE[$DESTINATION/$rel]=$([ "$FILETYPE" = f ] && sizeTime "$SOURCE/$rel" || echo "$FILETYPE")
                     # synced, but its staged move would leave it on the unattended storage: not moved, nor recorded
                     if [ -z "${STAGED_STAYED[$chain_key|$rel]}" ]; then syncRecordNote "$rel" 0; else arrived=$((arrived - 1)); fi
                     [[ "$ACTION" =~ "move" ]] || continue

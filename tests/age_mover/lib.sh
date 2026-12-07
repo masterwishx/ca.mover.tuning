@@ -363,6 +363,24 @@ run_moves() {
     [ ! -f "$T/counters" ] || . "$T/counters"
 }
 
+# planned <share cfg lines> <actions>: the real share loop and planner on share sh, with pools cache and other (other2
+# is a mount that is not a pool), then the moves
+planned() {
+    rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST"
+    mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
+    touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/other.cfg"
+    : >"$T/held"
+    (
+        # shellcheck disable=SC2034 # read by createFilteredFilelist and decideMoveActions
+        CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
+        createFilteredFilelist && decideMoveActions
+    ) >/dev/null 2>&1
+    check "the planner's actions" "$2" "$(awk -F'|' 'NR > 1 { print $11 "|" $12 "|" $13 "|" $15 }' "$MOVER_ACTIONLIST" 2>/dev/null)"
+    run_moves
+    check "nothing is written to /mnt/none" no "$([ -e /mnt/none ] && echo yes || echo no)"
+    rm -rf "$POOLCFG_DIR"
+}
+
 check() { # check <what> <expected> <got>
     CHECKS=$((CHECKS + 1))
     if [ "$2" = "$3" ]; then

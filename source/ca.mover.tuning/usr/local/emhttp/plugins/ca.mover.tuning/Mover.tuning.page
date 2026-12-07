@@ -1110,7 +1110,7 @@ _(Sync files based on maximum size)_?
 
 :mover_tune_sizefsync_plug:
 
-> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
+> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included.
 
 :end
 
@@ -1279,7 +1279,7 @@ _(Move files tool)_:
 <blockquote class="inline_help">
 :mover_tune_movefilestool_plug:
 <p>This will change the tool used for moving files with <strong>plugin filters</strong>, allowing you to select between <strong>Rsync</strong> or <strong>Move</strong> Unraid's built-in file-moving utility.</p>
-<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files.</p>
+<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files, and for moving a file onto a Primary pool that already holds the same file, which Unraid's tool would leave in place.</p>
 <p><strong>Rsync</strong> - Use Rsync for both moving and syncing files.</p>
 <p><strong>Pause</strong> holds an <strong>Rsync</strong> copy at once; with <strong>Move</strong> it waits until the current file is done.</p>
 :end
@@ -1375,6 +1375,7 @@ _(Synchronize Primary files to Secondary)_:
 <p><u>Note:</u></p>
 <ul>
   <li><strong>ONLY files</strong> that stay on the cache pool after the run are <strong>synchronized</strong>.</li>
+  <li>When the mover brings a file of a cache:prefer share back to Primary, it moves it and never copies it. If Primary already holds the same file, as one an earlier version copied, the mover removes the copy on Secondary when it moves that file.</li>
   <li>A file is synchronized when it changed since the last sync, or, whatever its date, when the mover has not recorded a copy of it yet (a renamed file, or a new one copied in with an old date) or when it no longer matches the copy recorded (a file replaced by one with an old date; with Use CTIME or Use ATIME on, only a change of size shows). Without a record (on the first run, for example) it checks every file once; that run can take as long as a Resynchronize. The record is kept in RAM, with a copy on the flash drive that a run renews when the record changed and the copy is about a day old, or when the run moves a synchronized file or stops tracking one: after a restart, the record goes back to that copy, so files synchronized since then can be synchronized again. If the record cannot be read when a run starts, that run picks files by date only (or all of them, with Resynchronize) and records nothing; if it cannot be updated during a run, the run still syncs what it picked but records no more. Either way, once a run then moves a file, the record is removed before any run reads it again, and that run starts as after a restart. While the copy on the flash drive cannot be removed, a run removes no copy on Secondary, and one that would move a synchronized file (any file, when the record cannot be read) moves no file, and still synchronizes.</li>
   <li>A file synchronized only for want of a recorded copy never replaces something else already in its place on Secondary, or at the place of a folder on its way there: that is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to synchronize the file.</li>
   <li>With an age filter, a new file is first synchronized once it is older than the filter's days. A <strong>Move All</strong> run ignores the filter: a file it leaves on Primary, one in use for example, can be synchronized whatever its age.</li>

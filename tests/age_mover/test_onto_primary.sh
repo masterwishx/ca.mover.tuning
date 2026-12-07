@@ -392,44 +392,25 @@ for tool in rsync move; do
     counter PRIMARYCONFLICTFILES 1
 done
 
-# Unraid's move skips a file whose target exists, so test mode must not count it, nor its folder as emptied
-for f in 'move from secondary:disk1:cache' 'move from primary:cache:user0'; do
-    IFS=: read -r action from to <<<"$f"
-    for mode in no yes; do
-        start "Unraid's move ($action$([ $mode = yes ] && echo ', test mode')) leaves a file whose copy is already at the target" \
-            movefilesTool move cleanFolders yes testmode $mode
-        mk "$from" sh/p/f.txt
-        mkdir -p "/mnt/$to/sh/p"
-        cp -a "/mnt/$from/sh/p/f.txt" "/mnt/$to/sh/p/f.txt"
-        row "$action" f sh/p/f.txt | list
-        run_moves
-        holds "$from" sh sh/p sh/p/f.txt
-        log_lacks "empty folder: /mnt/$from/sh/p"
-        if [ $mode = yes ]; then
-            log_has "TEST MODE: Would stay on the source, as Unraid's move does not replace \"/mnt/$to/sh/p/f.txt\": \"/mnt/$from/sh/p/f.txt\""
-        else
-            log_has "Still on the source after the move: \"/mnt/$from/sh/p/f.txt\""
-        fi
-        counter MOVEDFILES 0
-        counter NOTMOVEDFILES 1
-    done
-done
-
+# Unraid's move skips a file whose target exists, so test mode must not count it, nor its folder as emptied; onto the
+# primary, test_prefer.sh
 for mode in no yes; do
-    start "Unraid's move (staged$([ $mode = yes ] && echo ', test mode')) leaves a file whose copy is already on the primary, which is synced, and counts it as not moved" \
-        movefilesTool move synchronizeCache yes testmode $mode
-    mk other sh/p/f.txt
-    mkdir -p /mnt/cache/sh/p
-    cp -a /mnt/other/sh/p/f.txt /mnt/cache/sh/p/f.txt
-    i=$(stat -c %i /mnt/other/sh/p/f.txt)
-    { row 'move unattended to primary' f sh/p/f.txt; row 'sync unattended to secondary' f sh/p/f.txt '' "$i"; } | list
+    start "Unraid's move (move from primary$([ $mode = yes ] && echo ', test mode')) leaves a file whose copy is already at the target" \
+        movefilesTool move cleanFolders yes testmode $mode
+    mk cache sh/p/f.txt
+    mkdir -p /mnt/user0/sh/p
+    cp -a /mnt/cache/sh/p/f.txt /mnt/user0/sh/p/f.txt
+    row 'move from primary' f sh/p/f.txt | list
     run_moves
-    holds other sh sh/p sh/p/f.txt
-    if [ $mode = yes ]; then array_is; else array_is sh sh/p sh/p/f.txt; fi
-    log_lacks 'Not syncing'
+    holds cache sh sh/p sh/p/f.txt
+    log_lacks "empty folder: /mnt/cache/sh/p"
+    if [ $mode = yes ]; then
+        log_has "TEST MODE: Would stay on the source, as Unraid's move does not replace \"/mnt/user0/sh/p/f.txt\": \"/mnt/cache/sh/p/f.txt\""
+    else
+        log_has "Still on the source after the move: \"/mnt/cache/sh/p/f.txt\""
+    fi
     counter MOVEDFILES 0
     counter NOTMOVEDFILES 1
-    counter TOOLERRORFILES 0
 done
 
 start "folders whose mode, owner or date cannot be set leave the file moved, with the error counted and in a notice" notify errorsOnly
@@ -822,28 +803,11 @@ for mode in no yes; do
     fi
 done
 
-# rebalance <share cfg lines> <actions>: the real share loop and planner on share sh, with pools cache and other (other2
-# is a mount that is not a pool), then the moves
-rebalance() {
-    rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST"
-    mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
-    touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/other.cfg"
-    : >"$T/held"
-    (
-        # shellcheck disable=SC2034 # read by createFilteredFilelist and decideMoveActions
-        CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
-        createFilteredFilelist && decideMoveActions
-    ) >/dev/null 2>&1
-    check "the planner's actions" "$2" "$(awk -F'|' 'NR > 1 { print $11 "|" $12 "|" $13 "|" $15 }' "$MOVER_ACTIONLIST" 2>/dev/null)"
-    run_moves
-    check "nothing is written to /mnt/none" no "$([ -e /mnt/none ] && echo yes || echo no)"
-    rm -rf "$POOLCFG_DIR"
-}
 for sync in no yes; do
     start "Rebalance moves a cache:no share's file on a pool to the array, which has no folder of the share yet (Synchronize $sync)" \
         rebalanceShares yes synchronizeCache $sync
     mk cache sh/f.txt
-    rebalance 'shareUseCache="no"\nshareCachePool=""' "move unattended to primary|/mnt/cache|/mnt/user0|sh/f.txt"
+    planned 'shareUseCache="no"\nshareCachePool=""' "move unattended to primary|/mnt/cache|/mnt/user0|sh/f.txt"
     content_is /mnt/user0/sh/f.txt x
     holds cache sh
 done
@@ -852,34 +816,34 @@ start "Rebalance moves a pool file of a cache:no share whose settings kept a poo
     rebalanceShares yes
 mk cache sh/f.txt
 mk disk1 sh/a.txt
-rebalance 'shareUseCache="no"\nshareCachePool="cache"' "move unattended to primary|/mnt/cache|/mnt/user0|sh/f.txt"
+planned 'shareUseCache="no"\nshareCachePool="cache"' "move unattended to primary|/mnt/cache|/mnt/user0|sh/f.txt"
 content_is /mnt/user0/sh/f.txt x
 holds disk1 sh sh/a.txt
 
 start "Rebalance moves a cache:no share's file on the secondary pool its settings kept to the array" rebalanceShares yes
 mk other sh/f.txt
-rebalance 'shareUseCache="no"\nshareCachePool=""\nshareCachePool2="other"' "move unattended to primary|/mnt/other|/mnt/user0|sh/f.txt"
+planned 'shareUseCache="no"\nshareCachePool=""\nshareCachePool2="other"' "move unattended to primary|/mnt/other|/mnt/user0|sh/f.txt"
 content_is /mnt/user0/sh/f.txt x
 holds other sh
 
 start "Rebalance moves a cache:only share's file on the secondary pool its settings kept to its pool" rebalanceShares yes
 mkdir -p /mnt/cache/sh
 mk other sh/f.txt
-rebalance 'shareUseCache="only"\nshareCachePool="cache"\nshareCachePool2="other"' "move unattended to primary|/mnt/other|/mnt/cache|sh/f.txt"
+planned 'shareUseCache="only"\nshareCachePool="cache"\nshareCachePool2="other"' "move unattended to primary|/mnt/other|/mnt/cache|sh/f.txt"
 content_is /mnt/cache/sh/f.txt x
 holds other sh
 
 start "Rebalance leaves a share's folder on a mount that is not a pool, such as an Unassigned Devices one" rebalanceShares yes
 mk cache sh/g.txt
 mk other2 sh/f.txt
-rebalance 'shareUseCache="no"\nshareCachePool=""' "move unattended to primary|/mnt/cache|/mnt/user0|sh/g.txt"
+planned 'shareUseCache="no"\nshareCachePool=""' "move unattended to primary|/mnt/cache|/mnt/user0|sh/g.txt"
 content_is /mnt/user0/sh/g.txt x
 holds other2 sh sh/f.txt
 
 start "Rebalance moves a cache:only share's file on an array disk to its pool" rebalanceShares yes
 mkdir -p /mnt/cache/sh
 mk disk1 sh/f.txt
-rebalance 'shareUseCache="only"\nshareCachePool="cache"' "move unattended to primary|/mnt/disk1|/mnt/cache|sh/f.txt"
+planned 'shareUseCache="only"\nshareCachePool="cache"' "move unattended to primary|/mnt/disk1|/mnt/cache|sh/f.txt"
 content_is /mnt/cache/sh/f.txt x
 holds disk1 sh
 
@@ -889,7 +853,7 @@ mk cache sh/f.txt
 # shellcheck disable=SC2016 # the stand-in expands its own $@
 printf '#!/bin/bash\ncase ${@: -1} in /mnt/user0/*) echo "ln: Operation not permitted" >&2; exit 1 ;; esac\nexec %q "$@"\n' \
     "$(PATH=${PATH#"$T/bin:"} command -v ln)" >"$T/bin/ln" && chmod +x "$T/bin/ln" && hash -r
-rebalance 'shareUseCache="no"\nshareCachePool=""' "move unattended to primary|/mnt/cache|/mnt/user0|sh/f.txt"
+planned 'shareUseCache="no"\nshareCachePool=""' "move unattended to primary|/mnt/cache|/mnt/user0|sh/f.txt"
 content_is /mnt/user0/sh/f.txt x
 holds cache sh
 

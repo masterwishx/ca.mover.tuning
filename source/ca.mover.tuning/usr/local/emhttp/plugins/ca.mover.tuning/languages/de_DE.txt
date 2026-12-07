@@ -395,7 +395,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_sizefsync_plug:
-> Wähle <strong>Ja</strong>, damit beim Synchronisieren der auf dem Primärspeicher verbleibenden Dateien von cache:yes‑Freigaben nur Dateien kopiert werden, die kleiner als die unten gewählte Größe (in MiB) sind. Gilt, solange <strong>Dateien des Primärspeichers mit dem Sekundärspeicher synchronisieren</strong> auf <strong>Ja</strong> steht, auch bei Neu‑Synchronisierungen. Dateien, die auf cache:prefer‑Freigaben zurückgeholt oder neu verteilt werden, sind nicht begrenzt.
+> Wähle <strong>Ja</strong>, damit beim Synchronisieren der auf dem Primärspeicher verbleibenden Dateien von cache:yes‑Freigaben nur Dateien kopiert werden, die kleiner als die unten gewählte Größe (in MiB) sind. Gilt, solange <strong>Dateien des Primärspeichers mit dem Sekundärspeicher synchronisieren</strong> auf <strong>Ja</strong> steht, auch bei Neu‑Synchronisierungen.
 :end
 
 :mover_tune_sizeinmsync_plug:
@@ -450,7 +450,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 
 :mover_tune_movefilestool_plug:
 <p>Legt fest, welches Werkzeug zum Verschieben von Dateien unter Verwendung der Plugin‑Filter genutzt wird: <strong>Rsync</strong> oder <strong>Move</strong> (Unraid‑Standard).</p>
-<p><strong>Move</strong> – verwendet Unraid‑Move zum Verschieben, aber weiterhin <strong>Rsync</strong> zum Synchronisieren.</p>
+<p><strong>Move</strong> – verwendet Unraid‑Move zum Verschieben, aber weiterhin <strong>Rsync</strong> zum Synchronisieren und zum Verschieben einer Datei auf einen Primär‑Pool, der dieselbe Datei schon enthält, denn Unraid‑Move ließe sie liegen.</p>
 <p><strong>Rsync</strong> – verwendet Rsync zum Verschieben und Synchronisieren.</p>
 <p><strong>Pausieren</strong> hält eine <strong>Rsync</strong>-Kopie sofort an; mit <strong>Move</strong> wartet es, bis die aktuelle Datei fertig ist.</p>
 :end
@@ -484,6 +484,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 <p><u>Hinweis:</u></p>
 <ul>
   <li><strong>NUR Dateien</strong>, die nach dem Lauf im Cache‑Pool bleiben, werden <strong>synchronisiert</strong>.</li>
+  <li>Holt der Mover eine Datei einer cache:prefer‑Freigabe auf den Primärspeicher zurück, verschiebt er sie und kopiert sie nie. Liegt dieselbe Datei schon auf dem Primärspeicher, etwa von einer früheren Version kopiert, entfernt der Mover die Kopie auf dem Sekundärspeicher, sobald er diese Datei verschiebt.</li>
   <li>Eine Datei wird synchronisiert, wenn sie seit der letzten Synchronisation geändert wurde oder, unabhängig von ihrem Datum, wenn der Mover noch keine Kopie von ihr verzeichnet hat (eine umbenannte Datei oder eine neue, mit altem Datum hineinkopierte) oder wenn sie nicht mehr zur verzeichneten Kopie passt (eine durch eine Datei mit altem Datum ersetzte Datei; mit „CTIME (Statusänderungszeit) verwenden“ oder „ATIME verwenden“ fällt nur eine Größenänderung auf). Ohne Aufzeichnung (beim ersten Lauf zum Beispiel) prüft er jede Datei einmal; dieser Lauf kann so lange dauern wie eine erneute Synchronisation. Die Aufzeichnung liegt im RAM, mit einer Kopie auf dem Flash-Laufwerk, die ein Lauf erneuert, wenn sich die Aufzeichnung geändert hat und die Kopie etwa einen Tag alt ist, oder wenn der Lauf eine synchronisierte Datei verschiebt oder nicht mehr verfolgt: Nach einem Neustart gilt wieder der Stand dieser Kopie, sodass seitdem synchronisierte Dateien erneut synchronisiert werden können. Kann die Aufzeichnung zu Beginn eines Laufs nicht gelesen werden, wählt dieser Lauf die Dateien nur nach Datum aus (bei einer erneuten Synchronisation alle) und verzeichnet nichts; kann sie während eines Laufs nicht aktualisiert werden, synchronisiert der Lauf noch, was er ausgewählt hat, verzeichnet aber nichts mehr. In beiden Fällen wird die Aufzeichnung, sobald ein Lauf danach eine Datei verschiebt, entfernt, bevor ein Lauf sie wieder liest, und dieser Lauf beginnt wie nach einem Neustart. Solange die Kopie auf dem Flash-Laufwerk nicht entfernt werden kann, entfernt ein Lauf keine Kopie auf dem Sekundärspeicher, und ein Lauf, der eine synchronisierte Datei (bei nicht lesbarer Aufzeichnung jede Datei) verschieben würde, verschiebt keine Datei und synchronisiert trotzdem.</li>
   <li>Eine Datei, die nur mangels verzeichneter Kopie synchronisiert wird, ersetzt auf dem Sekundärspeicher nie etwas anderes, das schon an ihrer Stelle oder an der Stelle eines Ordners auf ihrem Weg liegt: dieser Eintrag bleibt, wie er ist, und wenn Mover Tuning seine Aktionen protokolliert, nennt das Protokoll ihn (höchstens 100 Namen pro Lauf, dann die Anzahl der übrigen). Verschieben Sie den Eintrag auf dem Sekundärspeicher an einen anderen Ort, um die Datei zu synchronisieren.</li>
   <li>Mit einem Altersfilter wird eine neue Datei erst synchronisiert, wenn sie älter als die Tage des Filters ist. Ein Lauf mit <strong>Alles verschieben</strong> beachtet den Filter nicht: Eine Datei, die er auf dem Primärspeicher lässt, zum Beispiel eine gerade verwendete, kann unabhängig von ihrem Alter synchronisiert werden.</li>

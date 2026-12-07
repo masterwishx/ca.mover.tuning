@@ -161,21 +161,17 @@ for tool in rsync move; do
             check "disk1's file left its disk" no "$([ -e /mnt/disk1/sh/p/f.txt ] && echo yes || echo no)"
         fi
 
-        begin "of two array disks' copies of one file at one path, the second moves as the first unless Unraid's move keeps it (testmode $mode, $tool)" movefilesTool "$tool" testmode "$mode"
+        begin "of two array disks' copies of one file at one path, the second moves as the first (testmode $mode, $tool)" movefilesTool "$tool" testmode "$mode"
         mk disk1 sh/p/f.txt
         r1=$(row 'move from secondary' f sh/p/f.txt '' '' 1700000000)
         mk disk2 sh/p/f.txt
         touch -d @1700000000 /mnt/disk1/sh/p/f.txt /mnt/disk2/sh/p/f.txt
         { echo "$r1"; row 'move from secondary' f sh/p/f.txt; } | list
         run_moves
+        if [ "$mode" = no ]; then holds disk2 sh sh/p; else holds disk2 sh sh/p sh/p/f.txt; fi
         counter PRIMARYCONFLICTFILES 0
-        if [ "$tool" = move ]; then
-            counter MOVEDFILES 1
-            counter NOTMOVEDFILES 1
-        else
-            counter MOVEDFILES 2
-            counter NOTMOVEDFILES 0
-        fi
+        counter MOVEDFILES 2
+        counter NOTMOVEDFILES 0
 
         begin "a sync from the array that fills the primary leaves a different unattended file where it is (testmode $mode, $tool)" movefilesTool "$tool" testmode "$mode" synchronizeCache yes
         mk disk1 sh/p/f.txt
