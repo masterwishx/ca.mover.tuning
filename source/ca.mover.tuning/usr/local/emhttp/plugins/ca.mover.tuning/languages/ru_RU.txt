@@ -56,6 +56,7 @@ Error checking mover status Please refresh the page=Ошибка проверк�
 Error Config file %s not found=Ошибка: файл конфигурации '%s' не найден.
 Error Failed to convert CRLF line endings in %s Check file permissions=Ошибка: не удалось преобразовать окончания строк CRLF в %s. Проверьте права доступа к файлу.
 Error No files found to move for %s=Ошибка: не найдено файлов для перемещения для %s
+Error shares not moved, as their override cannot be read or holds no settings %s=Ошибка: шары не перемещены, так как их переопределение не читается или не содержит настроек: %s
 Errors Only=Только ошибки
 Estimated Completion=Ожидаемое завершение
 ETA=Осталось

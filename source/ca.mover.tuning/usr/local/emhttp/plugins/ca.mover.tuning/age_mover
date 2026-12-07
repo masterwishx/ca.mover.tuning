@@ -1339,7 +1339,8 @@ scriptLabel() {
 }
 
 createFilteredFilelist() {
-    local why
+    local why names
+    local -a leftOut=()
     mvlogger "$(titleLine 'FILTERING FILES' '*')"
 
     # create a file containing the list off all shareUseCache yes or prefer whith this format:
@@ -1368,6 +1369,7 @@ createFilteredFilelist() {
         if [ -n "$why" ]; then
             mvlogger "Error: $(qp "$SHARETUNINGFILE") $why, so the share is not moved."
             mvlogger "=> Skipping"
+            leftOut+=("$SHARENAME")
             continue
         fi
         if overrideActive "$SHARETUNINGFILE"; then
@@ -1894,6 +1896,11 @@ createFilteredFilelist() {
             mvlogger "Updated Filtered filelist: $FILTERED_FILELIST for $SHARENAME"
         fi
     done
+    # one notification a run for the shares left out above, whose Errors are only in the log; a soft stop returns before it
+    if [ ${#leftOut[@]} -gt 0 ]; then
+        names=$(printf ', %s' "${leftOut[@]}")
+        mvlogger_t "Error: shares not moved, as their override cannot be read or holds no settings: %s" "failure" "${names:2}"
+    fi
 
     # Sort the file list by PRIMARYSTORAGENAME, shareusecache, file time (modification, change or access), and inode, keeping /mnt/disk at the end
     sort -t '|' -k1,1 -k4,4 -k5,5nr -k11,11 -o "$FILTERED_FILELIST" "$FILTERED_FILELIST"

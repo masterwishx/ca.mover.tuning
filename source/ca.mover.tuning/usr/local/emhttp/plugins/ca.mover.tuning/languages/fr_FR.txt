@@ -56,6 +56,7 @@ Error checking mover status Please refresh the page=Erreur lors de la vérificat
 Error Config file %s not found=Erreur : fichier de configuration « %s » introuvable.
 Error Failed to convert CRLF line endings in %s Check file permissions=Erreur : impossible de convertir les fins de ligne CRLF dans %s. Vérifiez les permissions du fichier.
 Error No files found to move for %s=Erreur : aucun fichier trouvé à déplacer pour %s
+Error shares not moved, as their override cannot be read or holds no settings %s=Erreur : parts non déplacées, car leur remplacement ne peut pas être lu ou ne contient aucun réglage : %s
 Errors Only=Erreurs uniquement
 Estimated Completion=Fin estimée
 ETA=Temps restant

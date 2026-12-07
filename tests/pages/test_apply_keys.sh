@@ -111,15 +111,24 @@ result 'the settings a run resets were found' "$RESET" 'rebalanceShares resynchr
 # the settings page shows default.cfg's settings when the saved file holds none, so Apply saves them, the marker that the
 # plg's override migration ran included
 DEFAULTS=$(sed 's/^moverDisabled=.*/moverDisabled="yes"/' "$PLUGIN/default.cfg")
-for c in 'no settings file yet' 'an empty settings file' 'a settings file of NUL bytes'; do
+# shape <case>: $T/c.cfg as the case has it
+shape() {
     rm -f "$T/c.cfg"
-    case $c in
+    case $1 in
     *empty*) : >"$T/c.cfg" ;;
     *NUL*) head -c 4096 /dev/zero >"$T/c.cfg" ;;
     esac
+}
+for c in 'no settings file yet' 'an empty settings file' 'a settings file of NUL bytes'; do
+    shape "$c"
     apply moverDisabled yes
     result "$c: default.cfg's settings, the posted one over them" "$(cat "$T/c.cfg")" "$DEFAULTS"
     result "$c: the override migration's marker" "$(cfg_read "$T/c.cfg" migratedOverrideNo)" yes
+    # a page loaded while the file still held Run once
+    shape "$c"
+    apply rebalanceShares run-once '#loaded[rebalanceShares]' run-once
+    result "$c: a Run once posted unchanged is saved, as the file has no value of its own" \
+        "$(cfg_read "$T/c.cfg" rebalanceShares)" run-once
 done
 : >"$T/o.cfg"
 PATH="$T/bin:$PATH" bash tests/pages/update.sh "$DOCROOT" "$T/o.cfg" a 1 2>>"$T/stderr"

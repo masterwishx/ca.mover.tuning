@@ -58,6 +58,7 @@ Error checking mover status Please refresh the page=Error checking mover status.
 Error Config file %s not found=Error: Config file '%s' not found.
 Error Failed to convert CRLF line endings in %s Check file permissions=Error: Failed to convert CRLF line endings in %s. Check file permissions.
 Error No files found to move for %s=Error: No files found to move for %s
+Error shares not moved, as their override cannot be read or holds no settings %s=Error: shares not moved, as their override cannot be read or holds no settings: %s
 Errors Only=
 Estimated Completion=
 ETA=

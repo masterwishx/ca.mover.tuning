@@ -806,7 +806,7 @@ config_file=/boot/config/plugins/&name;/&name;.cfg;
 cfg_set "&plugdir;/default.cfg" version "&version;" ||
   echo "Error: &plugdir;/default.cfg could not be given version &version;, so Defaults saves an older one."
 
-# missing, unreadable, empty or nothing (cfg_state); a config the step cannot use is left for the run and the pages to refuse
+# missing, unreadable, empty or nothing (cfg_state); a config the step cannot use is left as it is: the runs refuse it, the pages say why
 config_state=$(cfg_state "$config_file")
 
 # Remove legacy single-line configs if present
