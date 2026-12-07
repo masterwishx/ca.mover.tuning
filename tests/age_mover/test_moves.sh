@@ -375,12 +375,14 @@ for s in sh sp gone; do printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="y
 createFilteredFilelist >/dev/null 2>"$T/loop.err"
 rc=$?
 check "the share loop returned 0 with nothing on stderr" "0|" "$rc|$(cat "$T/loop.err")"
+# no share left out, so no notification of one
+notices ''
 sync_dates 'lastCacheSync="1767323045"' "$G"$'\n'"$S"
 check "the cache:prefer share's override" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/sp.cfg")"
 check "the override with no share config" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/gone.cfg")"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O/sp.cfg" "$O/gone.cfg"
 
-begin "a share whose override cannot be read is left out of the share loop, beside one that is listed"
+begin "a share whose override cannot be read is left out of the share loop, beside one that is listed" movingThreshold 0
 # shellcheck disable=SC2034 # read by createFilteredFilelist
 CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
 mkdir -p "$CFGPATH" "$O"
@@ -392,6 +394,23 @@ createFilteredFilelist >/dev/null 2>"$T/loop.err"
 check "nothing on stderr" "" "$(cat "$T/loop.err")"
 check "the listed files" /mnt/cache/sh/a.txt "$(awk -F'|' 'NR > 1 { print $NF }' "$T/filtered")"
 log_has "Error: \"$O/su.cfg\" cannot be read, so the share is not moved."
+notices "warning|Error: shares not moved, as their override cannot be read or holds no settings: su"
+rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O"
+
+begin "a share whose override holds no settings is left out of the share loop, as one that cannot be read" movingThreshold 0
+# shellcheck disable=SC2034 # read by createFilteredFilelist
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH" "$O"
+for s in sh su sv; do printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/$s.cfg"; done
+mk cache sh/a.txt su/b.txt sv/c.txt
+# what a crash during a write can leave: the share would move by the global settings
+head -c 4096 /dev/zero >"$O/su.cfg"
+ln -sfn /proc/self/mem "$O/sv.cfg"
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+check "nothing on stderr" "" "$(cat "$T/loop.err")"
+check "the listed files" /mnt/cache/sh/a.txt "$(awk -F'|' 'NR > 1 { print $NF }' "$T/filtered")"
+log_has "Error: \"$O/su.cfg\" holds no settings, so the share is not moved."
+notices "warning|Error: shares not moved, as their override cannot be read or holds no settings: su, sv"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O"
 
 begin 'an override removed during the run: the log says its sync date could not be set' synchronizeCache yes

@@ -27,22 +27,20 @@ function parse_share_cfg($plugin, $shareName, &$share = null)
     $share = mt_cfg_file("/boot/config/plugins/$plugin/shareOverrideConfig/$shareName.cfg");
     return is_array($share) === false ? $cfg : array_replace_recursive($cfg, $share);
 }
-/** A share override's own Synchronize, by cfg_read's rules: '' when it follows the global one, null when unreadable */
+/** A share override's own Synchronize, by cfg_read's rules: '' when it follows the global one, null when unreadable or empty */
 function mt_override_sync($overrideFile)
 {
     $cfg = mt_cfg_file($overrideFile);
     // a run leaves such a share out (age_mover's createFilteredFilelist)
-    if ($cfg === false) {
+    if (in_array(mt_cfg_state($cfg, $overrideFile), ['unreadable', 'empty'], true) === true) {
         return null;
     }
     return ($cfg['moverOverride'] ?? '') === 'yes' ? ($cfg['synchronizeCache'] ?? '') : '';
 }
-/** A settings page's notice, %s the file: $template when $read, mt_cfg_file's read of $file, is false; $missing when no file */
-function mt_cfg_notice($read, $file, $template, $missing = '')
+/** A settings page's notice, %s the file: $templates' text for mt_cfg_state of $read, mt_cfg_file's read of $file */
+function mt_cfg_notice($read, $file, $templates)
 {
-    if ($read !== false) {
-        $template = mt_cfg_missing($read, $file) === true ? $missing : '';
-    }
+    $template = $templates[mt_cfg_state($read, $file)] ?? '';
     if ($template === '') {
         return '';
     }

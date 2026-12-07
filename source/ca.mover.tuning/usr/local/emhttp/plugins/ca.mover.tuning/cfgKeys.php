@@ -15,12 +15,17 @@ if ($mtSaved === false) {
     // and a notification: the page reloaded after Apply does not show a lock failure. $docroot: update.php's
     mt_notify($docroot);
 } else {
-    // a setting's name: not a blank, # or [section line
-    $mtName = '/\A[A-Za-z0-9_]+\z/';
+    // the file's own settings, which the #loaded rule below keeps
+    $mtFile = $mtSaved;
+    // the settings page shows default.cfg's settings when the saved file holds none, so Apply saves those under the posted
+    if ($file === MT_SAVED_CFG && in_array(mt_cfg_state($mtSaved, $file), ['missing', 'empty'], true) === true) {
+        $mtSaved = mt_cfg_file(MT_DEFAULT_CFG);
+        $mtSaved = is_array($mtSaved) === true ? $mtSaved : [];
+    }
     $keys = [];
     foreach ($mtSaved as $mtKey => $mtValue) {
-        // update.php would write any other key back as a key="" line
-        if (preg_match($mtName, (string)$mtKey) === 1) {
+        // not a blank, # or [section line: update.php would write it back as a key="" line
+        if (preg_match(MT_CFG_NAME, (string)$mtKey) === 1) {
             $keys[$mtKey] = str_replace('"', '\"', $mtValue);
         }
     }
@@ -28,7 +33,7 @@ if ($mtSaved === false) {
     // have changed since the page loaded (a Run once reset)
     $mtShown = $_POST['#loaded'] ?? [];
     foreach (is_array($mtShown) === true ? $mtShown : [] as $mtKey => $mtValue) {
-        if (preg_match($mtName, (string)$mtKey) === 1 && array_key_exists($mtKey, $keys) === true
+        if (preg_match(MT_CFG_NAME, (string)$mtKey) === 1 && array_key_exists($mtKey, $mtFile) === true
             && ($_POST[$mtKey] ?? null) === $mtValue) {
             unset($_POST[$mtKey]);
         }

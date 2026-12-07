@@ -119,13 +119,13 @@ function remove_cron_file($file, $why = '')
 	return true;
 }
 
-/** Writes each plugin cron file the saved settings call for when missing or different (an invalid schedule is logged, its file kept), removes the rest; false when the settings file cannot be read */
+/** Writes each plugin cron file the saved settings call for when missing or different (an invalid schedule is logged, its file kept), removes the rest; false when the settings file is missing, cannot be read or holds none */
 function sync_cron_files()
 {
-	// a saved file that cannot be read leaves only default.cfg's settings in $cfg, which would remove every cron file
-	$cfgFile = "/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg";
-	if (mt_cfg_file($cfgFile) === false) {
-		logger("Error: $cfgFile cannot be read, so the cron files are left as they are.");
+	// such a saved file leaves only default.cfg's settings in $cfg, which would remove every cron file
+	$state = mt_cfg_state(mt_cfg_file(MT_SAVED_CFG), MT_SAVED_CFG);
+	if ($state !== '') {
+		logger("Error: " . MT_SAVED_CFG . " " . MT_CFG_WHY[$state] . ", so the cron files are left as they are.");
 		return false;
 	}
 	sync_forced_cron();

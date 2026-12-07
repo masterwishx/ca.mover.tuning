@@ -117,8 +117,9 @@ if [ ! -f $MOVERTUNINGCFGFILE ]; then
     mvlogger "Fatal error: $MOVERTUNINGCFGFILE does not exist, check this."
     exit 3
 fi
-if cfg_unreadable "$MOVERTUNINGCFGFILE"; then
-    mvlogger "Fatal error: $MOVERTUNINGCFGFILE cannot be read, so nothing is moved."
+why=$(cfg_why "$(cfg_state "$MOVERTUNINGCFGFILE")")
+if [ -n "$why" ]; then
+    mvlogger "Fatal error: $MOVERTUNINGCFGFILE $why, so nothing is moved."
     exit 3
 fi
 #Get Mover Tuning Settings

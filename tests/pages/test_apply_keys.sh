@@ -23,10 +23,16 @@ result() {
 # the system's logger: records the plugin's syslog lines
 mkdir "$T/bin" || exit 2
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/syslog"\n' "$T" >"$T/bin/logger" && chmod +x "$T/bin/logger" || exit 2
-# update.php's docroot: the shipped cfgKeys.php and cfg.php, and Unraid's notify script, one line per notification
+# update.php's docroot: the shipped cfgKeys.php, cfg.php with $T/c.cfg as the plugin's saved config, and Unraid's notify
+# script, one line per notification
 DOCROOT=$(cd "$T" && pwd -P)/emhttp
 mkdir -p "$DOCROOT/plugins/ca.mover.tuning" "$DOCROOT/webGui/scripts" || exit 2
-cp "$PLUGIN/cfgKeys.php" "$PLUGIN/cfg.php" "$DOCROOT/plugins/ca.mover.tuning/" || exit 2
+cp "$PLUGIN/cfgKeys.php" "$DOCROOT/plugins/ca.mover.tuning/" || exit 2
+sed -e "s#'/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg'#'$T/c.cfg'#" \
+    -e "s#'/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg'#'$PLUGIN/default.cfg'#" "$PLUGIN/cfg.php" \
+    >"$DOCROOT/plugins/ca.mover.tuning/cfg.php" || exit 2
+[ "$(grep -cF -e "'$T/c.cfg'" -e "'$PLUGIN/default.cfg'" "$DOCROOT/plugins/ca.mover.tuning/cfg.php")" = 2 ] ||
+    { echo "test_apply_keys.sh: cfg.php's config paths were not found" >&2; exit 2; }
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s/notified"\n' "$T" >"$DOCROOT/webGui/scripts/notify" &&
     chmod +x "$DOCROOT/webGui/scripts/notify" || exit 2
 # apply [KEY VALUE]...: one Apply of a settings form on $T/c.cfg, posting those keys
@@ -102,9 +108,31 @@ LOADED=$(grep -oE "name='#loaded\[[A-Za-z]+\]' value='<\?=htmlspecialchars\(\\\$
 result 'each setting a run resets has a #loaded input on the page, with its value' "$LOADED" "$RESET"
 result 'the settings a run resets were found' "$RESET" 'rebalanceShares resynchronizeCache '
 
-rm -f "$T/c.cfg"
-apply a 1
-result 'no settings file yet: the posted settings' "$(cat "$T/c.cfg")" 'a="1"'
+# the settings page shows default.cfg's settings when the saved file holds none, so Apply saves them, the marker that the
+# plg's override migration ran included
+DEFAULTS=$(sed 's/^moverDisabled=.*/moverDisabled="yes"/' "$PLUGIN/default.cfg")
+# shape <case>: $T/c.cfg as the case has it
+shape() {
+    rm -f "$T/c.cfg"
+    case $1 in
+    *empty*) : >"$T/c.cfg" ;;
+    *NUL*) head -c 4096 /dev/zero >"$T/c.cfg" ;;
+    esac
+}
+for c in 'no settings file yet' 'an empty settings file' 'a settings file of NUL bytes'; do
+    shape "$c"
+    apply moverDisabled yes
+    result "$c: default.cfg's settings, the posted one over them" "$(cat "$T/c.cfg")" "$DEFAULTS"
+    result "$c: the override migration's marker" "$(cfg_read "$T/c.cfg" migratedOverrideNo)" yes
+    # a page loaded while the file still held Run once
+    shape "$c"
+    apply rebalanceShares run-once '#loaded[rebalanceShares]' run-once
+    result "$c: a Run once posted unchanged is saved, as the file has no value of its own" \
+        "$(cfg_read "$T/c.cfg" rebalanceShares)" run-once
+done
+: >"$T/o.cfg"
+PATH="$T/bin:$PATH" bash tests/pages/update.sh "$DOCROOT" "$T/o.cfg" a 1 2>>"$T/stderr"
+result "an empty share override: only the posted settings, as default.cfg's are not the override's" "$(cat "$T/o.cfg")" 'a="1"'
 
 # root reads a file whatever its mode, so this check needs a user without that
 if [ "$(id -u)" != 0 ]; then

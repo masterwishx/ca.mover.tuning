@@ -46,22 +46,39 @@ sync 'a Synchronize key with brackets' 'moverOverride="yes"\nsynchronizeCache[]=
 sync 'lines a PHP ini parser refuses' 'moverOverride="yes"\n[x\nfoo(bar)="x"\nnull=1\nsynchronizeCache="yes"\n' yes
 sync 'a form feed after the value' 'moverOverride="yes"\nsynchronizeCache="yes"\f\n' yes
 sync 'an = in the value' 'moverOverride="yes"\nsynchronizeCache="yes=no"\n' 'yes=no'
-# a file that cannot be read (EIO, Linux only): the run leaves the share out, so the page counts it neither way
-if [ -e /proc/self/mem ]; then
-    ln -sfn /proc/self/mem "$T/sh.cfg"
+# left_out <case> [no]: the run leaves the share out (age_mover's createFilteredFilelist, by overrideUnusable), so the page
+# counts it neither way; no: the run keeps it, by the override as it reads
+left_out() {
+    local side want
     CHECKS=$((CHECKS + 2))
-    for side in "age_mover:$(cfg_unreadable "$T/sh.cfg" && echo 'leaves it out')" \
+    for side in "age_mover:$([ -n "$(overrideUnusable "$T/sh.cfg")" ] && echo 'leaves it out' || echo 'keeps it')" \
         "page:$(php -d short_open_tag=1 -r 'require $argv[1]; var_export(mt_override_sync($argv[2]));' "$PLUGIN/perShareMover.php" "$T/sh.cfg" 2>&1)"; do
-        want=${side%%:*}
-        want=$([ "$want" = page ] && echo NULL || echo 'leaves it out')
+        if [ "${2:-}" = no ]; then
+            want=$([ "${side%%:*}" = page ] && echo "''" || echo 'keeps it')
+        else
+            want=$([ "${side%%:*}" = page ] && echo NULL || echo 'leaves it out')
+        fi
         if [ "${side#*:}" = "$want" ]; then
-            echo "ok - an override that cannot be read: ${side%%:*} reads [$want]"
+            echo "ok - $1: ${side%%:*} reads [$want]"
         else
             FAILS=$((FAILS + 1))
-            echo "not ok - an override that cannot be read: ${side%%:*} reads [${side#*:}], wanted [$want]"
+            echo "not ok - $1: ${side%%:*} reads [${side#*:}], wanted [$want]"
         fi
     done
+}
+# EIO, Linux only
+if [ -e /proc/self/mem ]; then
+    ln -sfn /proc/self/mem "$T/sh.cfg"
+    left_out 'an override that cannot be read'
 fi
+rm -f "$T/sh.cfg" && : >"$T/sh.cfg"
+left_out 'an empty override'
+head -c 4096 /dev/zero >"$T/sh.cfg"
+left_out 'an override of NUL bytes, as a crash during a write can leave'
+rm -f "$T/sh.cfg"
+left_out 'no override' no
+printf 'moverOverride="no"\n' >"$T/sh.cfg"
+left_out 'an override turned off' no
 INCLUDES=$(sed -nE "s#.*(require|include)(_once)?[ (]*['\"]/usr/local/emhttp/plugins/ca.mover.tuning/([^'\"]+)['\"].*#\3#p" "$PLUGIN"/*.page | sort -u)
 [ -n "$INCLUDES" ] || { echo "not ok - no page include found to check"; FAILS=$((FAILS + 1)); }
 for inc in $INCLUDES; do
