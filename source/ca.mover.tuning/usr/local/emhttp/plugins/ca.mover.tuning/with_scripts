@@ -2,6 +2,9 @@
 # with_scripts COMMAND [ARG...]: the before script, COMMAND, then the after script, as age_mover runs them around its own runs.
 # mover.php passes the scripts in MT_BEFORE_SCRIPT and MT_AFTER_SCRIPT; the after script runs also when COMMAND fails or is stopped.
 [ "$#" -gt 0 ] || exit 2
+# COMMAND runs Unraid's move, which leaves the sync record as it is: the files it could put back go first (see
+# forgetRecord), and while they cannot, or another move runs, none of the three runs
+"${0%/*}/age_mover" forgetrecord || exit 1
 
 run_script() {
     local name=$1 script=$2 rc

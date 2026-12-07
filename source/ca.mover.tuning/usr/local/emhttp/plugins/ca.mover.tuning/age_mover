@@ -2105,18 +2105,22 @@ syncRecordDirOk() { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -z "$(find 
 # the record the planner reads, with the changes a stopped run left applied; SYNC_RECORD_OK=no when it cannot be read or
 # updated: the planner then picks files without it, and the run records nothing
 syncRecordLoad() {
-    local dir=${SYNC_RECORD%/*}
     SYNC_RECORD_OK=yes
-    if { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && syncRecordDirOk "$dir"; then
-        # the temporary records (mktemp's six characters) of a merge a stop cut short
-        rm -f -- "$SYNC_RECORD".??????
-        # a record that is there but not a file is never read as an empty one
-        { [ ! -e "$SYNC_RECORD" ] || [ -f "$SYNC_RECORD" ]; } && syncRecordRestore && syncRecordMerge && return
-    fi
+    syncRecordRead && return
     SYNC_RECORD_OK=no
     # a notice too, as the help asks for a Resynchronize after it, with logging off as well
     mvlogger_t "Warning: cannot read or update the sync record %s: this run does not use it to pick files, and records nothing" \
         "warning" "$(qp "$SYNC_RECORD")"
+}
+
+# the record in RAM, with its copy on the flash drive after a restart and its changes applied; false when it cannot be read
+syncRecordRead() {
+    local dir=${SYNC_RECORD%/*}
+    { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && syncRecordDirOk "$dir" || return 1
+    # the temporary records (mktemp's six characters) of a merge a stop cut short
+    rm -f -- "$SYNC_RECORD".??????
+    # a record that is there but not a file is never read as an empty one
+    { [ ! -e "$SYNC_RECORD" ] || [ -f "$SYNC_RECORD" ]; } && syncRecordRestore && syncRecordMerge
 }
 
 # no record in RAM (after a restart): the one its copy on the flash drive holds, dated as the copy; a copy that does not
@@ -2256,16 +2260,78 @@ syncRecordMoving() {
     [ "$SYNC_RECORD_OK" = yes ] && syncRecordChange "${lines#$'\n'}" || syncRecordForget
 }
 
+# removes the record and its changes: 0 when it did, 1 when they stay, 2 when there are none a run reads
+syncRecordRemove() {
+    [ -e "$SYNC_RECORD" ] || [ -e "$SYNC_RECORD.changes" ] || return 2
+    # a folder syncRecordLoad does not trust holds no record a run reads
+    syncRecordDirOk "${SYNC_RECORD%/*}" || return 2
+    rm -f -- "$SYNC_RECORD" "$SYNC_RECORD.changes" 2>/dev/null || return 1
+}
+
 # syncRecordMoving's way out: the moved file's key would stay in a record that cannot note it
 syncRecordForget() {
-    [ -e "$SYNC_RECORD" ] || [ -e "$SYNC_RECORD.changes" ] || return 0
-    # a folder syncRecordLoad does not trust holds no record a run reads
-    syncRecordDirOk "${SYNC_RECORD%/*}" || return 0
-    if rm -f -- "$SYNC_RECORD" "$SYNC_RECORD.changes" 2>/dev/null; then
-        mvlogger "Warning: the sync record $(qp "$SYNC_RECORD") cannot note this run's moves: it is removed, and the next run starts as after a restart"
-    else
-        mvlogger "Warning: cannot remove the sync record $(qp "$SYNC_RECORD") or its changes $(qp "$SYNC_RECORD.changes"), which cannot note this run's moves: delete them before the next run"
+    syncRecordRemove
+    case $? in
+    0) mvlogger "Warning: the sync record $(qp "$SYNC_RECORD") cannot note this run's moves: it is removed, and the next run starts as after a restart" ;;
+    1) mvlogger "Warning: cannot remove the sync record $(qp "$SYNC_RECORD") or its changes $(qp "$SYNC_RECORD.changes"), which cannot note this run's moves: delete them before the next run" ;;
+    esac
+}
+
+# the changes that drop each recorded file whose copy is missing from a storage that is there: Unraid's move skips a
+# target that is there, so it can put back only those
+syncRecordLost() {
+    local key said
+    while IFS= read -r key; do
+        if [ ! -d "/mnt/${key%%/*}" ] || [ -e "/mnt/$key" ]; then continue; fi
+        # [ -e ] is false also for a link leading nowhere or a copy stat cannot read: only stat's error tells a missing copy
+        syncRecordGone "${key#*/}" "/mnt/${key%%/*}"
+        case $? in
+        0) printf -- '-%s\n' "$key" ;;
+        2) logger -t move -- "Mover Tuning: the sync record keeps $(qp "/mnt/$key"), as it cannot be checked: $said" ;;
+        esac
+    done < <(awk -v KEY="$SYNC_RECORD_KEY" '{ sub(KEY, ""); print }' "$SYNC_RECORD" 2>/dev/null)
+}
+
+# before Unraid's move, which leaves the record as it is: a file it puts back where a recorded copy was lost would read as
+# that copy, and the prune would remove it. Exits 1, so no move runs, while another move runs or such a key stays
+forgetRecord() {
+    local stuck=$SYNC_RECORD_FLASH pid lost MOVER_LOG=/dev/null
+    local template="The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again."
+    pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
+    # shellcheck disable=SC2009 # share_mover's check: pgrep -f would match any mover, not only this pid
+    if [ -n "$pid" ] && ps h "$pid" | grep -q mover; then
+        logger -t move -- "Mover Tuning: the move did not start: another move is running"
+        exit 1
     fi
+    # held as start() holds it: no Mover Tuning run, nor another such move, starts while the record changes
+    echo $$ >"$PIDFILE"
+    trap '[ "$(cat "$PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$PIDFILE"' EXIT
+    START_TIME=$(date +%s)
+    if syncRecordRead; then
+        lost=$(syncRecordLost)
+        [ -n "$lost" ] || exit 0
+        # the flash drive's copy first, as in syncRecordPruneUnsave; syncRecordSave writes it again
+        syncRecordDrop && printf '%s\n' "$lost" 2>/dev/null >>"$SYNC_RECORD.changes" && syncRecordMerge && { syncRecordSave; exit 0; }
+    fi
+    if syncRecordDrop; then
+        syncRecordRemove
+        case $? in
+        0)
+            logger -t move -- "Mover Tuning: removed the sync record $(qp "$SYNC_RECORD"), as it cannot drop only the files whose copy on the secondary storage is missing: the next run checks each synchronized file again"
+            exit 0
+            ;;
+        # a folder the mover does not trust: a record left in it is read again once the folder is put right
+        2) [ -e "$SYNC_RECORD" ] || [ -e "$SYNC_RECORD.changes" ] || exit 0 ;;
+        esac
+        stuck=$SYNC_RECORD
+        # with no record, a run still reads the changes (syncRecordMerge)
+        [ -e "$stuck" ] || stuck=$SYNC_RECORD.changes
+    fi
+    # whatever the log setting: the move asked for does not run
+    logger -t move -- "Mover Tuning: $(fill_template "$template" "$(qp "$stuck")")"
+    NOTIFY=$(grep '^notify=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
+    unraid_notify "$(translate_text "$template" "$stuck")" failure
+    exit 1
 }
 
 # 0 while $1's size and date are still those of $2, the copy a sync recorded, and no link below storage $3 leads to it;
@@ -5139,6 +5205,9 @@ resume)
     ;;
 holdmoves)
     holdMoves "$2"
+    ;;
+forgetrecord)
+    forgetRecord
     ;;
 status)
     status
