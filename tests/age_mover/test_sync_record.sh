@@ -725,19 +725,6 @@ check "no note was written after the failed one" no "$([ -e "$SYNC_RECORD.change
 check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 counter SYNCFAILED 0
 
-begin "a move whose note cannot be written leaves no record that names its copy" synchronizeCache yes
-mk disk1 sh/p.txt
-mkdir -p "$T/record"
-printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' '2|1.0|1.0|user0/sh/p.txt' >"$SYNC_RECORD"
-row 'move from secondary' f sh/p.txt | list
-SYNC_RECORD_OK=yes
-mkdir "$SYNC_RECORD.changes"
-run_moves
-cache_is sh sh/p.txt
-log_count 1 "Warning: cannot write to \"$SYNC_RECORD.changes\": this run records nothing more in the sync record"
-check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
-log_lacks 'cannot remove the sync record'
-
 begin "a move the run cannot note drops the changes a failed merge left too, so the next run cannot bring back its copy" \
     synchronizeCache yes
 mk disk1 sh/p.txt
@@ -746,7 +733,7 @@ printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' >"$SYNC_RECORD"
 printf '%s\n' '+2|1.0|1.0|user0/sh/p.txt' >"$SYNC_RECORD.changes"
 row 'move from secondary' f sh/p.txt | list
 # as after a load whose merge failed
-SYNC_RECORD_OK=no SYNC_RECORD_FORGOT=""
+SYNC_RECORD_OK=no
 run_moves
 cache_is sh sh/p.txt
 check "no changes left" no "$([ -e "$SYNC_RECORD.changes" ] && echo yes || echo no)"
@@ -1085,7 +1072,7 @@ cache_is sh sh/p.txt
 recorded user0/sh/k.txt
 flash_holds user0/sh/k.txt
 
-begin "a run that could not read the record removes the copy on the flash drive when it moves any file, and moves it" synchronizeCache yes
+begin "a run that could not read the record removes it and its copy on the flash drive when it moves any file, and moves it" synchronizeCache yes
 mk cache sh/n.txt
 mkdir -p "$T/record"
 printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' >"$SYNC_RECORD"
@@ -1095,11 +1082,78 @@ row 'move from primary' f sh/n.txt | list
 SYNC_RECORD_OK=no
 run_moves
 check "no copy on the flash drive" no "$([ -e "$SYNC_RECORD_FLASH" ] && echo yes || echo no)"
-check "no record, which the move could not update" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 array_is sh sh/n.txt
 cache_is sh
+check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
+log_has "Warning: the sync record \"$SYNC_RECORD\" cannot note this run's moves: it is removed, and the next run starts as after a restart"
 
-begin "test mode keeps the copy on the flash drive when it moves a file" synchronizeCache yes testmode yes
+begin "a run that could not read the record keeps it when it moves no file" synchronizeCache yes
+mk cache sh/s.txt
+mkdir -p "$T/record"
+printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' >"$SYNC_RECORD"
+row 'sync from primary' f sh/s.txt | list
+SYNC_RECORD_OK=no
+run_moves
+recorded user0/sh/k.txt
+log_lacks "cannot note this run's moves"
+
+begin "a run that could not read a record in a folder not the mover's leaves it when it moves a file" synchronizeCache yes
+mk cache sh/n.txt
+mkdir -p "$T/elsewhere"
+printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' >"$T/elsewhere/${SYNC_RECORD##*/}"
+ln -s "$T/elsewhere" "${SYNC_RECORD%/*}"
+row 'move from primary' f sh/n.txt | list
+SYNC_RECORD_OK=no
+run_moves
+check "the record through the link stays" yes "$([ -e "$T/elsewhere/${SYNC_RECORD##*/}" ] && echo yes || echo no)"
+log_lacks "cannot note this run's moves"
+
+begin "a run that cannot note a move before the record's first line says nothing of removing a record" synchronizeCache yes
+mk cache sh/m.txt
+mkdir -p "$T/record"
+ln -s "$T/nowhere/changes" "$SYNC_RECORD.changes"
+row 'move from primary' f sh/m.txt | list
+SYNC_RECORD_OK=yes
+run_moves
+log_lacks "cannot note this run's moves"
+
+begin "a run that moves a recorded file once the record cannot note it removes the record" synchronizeCache yes
+mk cache sh/m.txt
+copy_of sh/m.txt
+mkdir -p "$T/record"
+line_of sh/m.txt >"$SYNC_RECORD"
+ln -s "$T/nowhere/changes" "$SYNC_RECORD.changes"
+row 'move from primary' f sh/m.txt | list
+SYNC_RECORD_OK=yes
+run_moves
+array_is sh sh/m.txt
+check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
+log_has "Warning: the sync record \"$SYNC_RECORD\" cannot note this run's moves: it is removed, and the next run starts as after a restart"
+
+begin "a move takes its keys out of the record before its transfer" synchronizeCache yes
+mk cache sh/m.txt
+copy_of sh/m.txt
+mkdir -p "$T/record"
+line_of sh/m.txt >"$SYNC_RECORD"
+# begin removes this stand-in
+printf '#!/bin/bash\ncp %q %q 2>/dev/null\nexec /usr/bin/rsync "$@"\n' "$SYNC_RECORD.changes" "$T/changes.before" >"$T/bin/rsync"
+chmod 755 "$T/bin/rsync"
+row 'move from primary' f sh/m.txt | list
+SYNC_RECORD_OK=yes
+run_moves
+check "the changes before the transfer" "$(printf '%s\n' -cache/sh/m.txt -user0/sh/m.txt)" "$(cat "$T/changes.before" 2>&1)"
+recorded
+
+begin "a record that cannot note a move nor be removed is named, with its changes, and the move goes on" synchronizeCache yes
+mk cache sh/n.txt
+mkdir -p "$SYNC_RECORD"
+row 'move from primary' f sh/n.txt | list
+SYNC_RECORD_OK=no
+run_moves
+array_is sh sh/n.txt
+log_has "Warning: cannot remove the sync record \"$SYNC_RECORD\" or its changes \"$SYNC_RECORD.changes\", which cannot note this run's moves: delete them before the next run"
+
+begin "test mode keeps the copy on the flash drive, and the record's key, when it moves a file" synchronizeCache yes testmode yes
 mk cache sh/m.txt
 mkdir -p "$T/record"
 printf '%s\n' '2|1.0|1.0|user0/sh/m.txt' >"$SYNC_RECORD"
@@ -1110,35 +1164,44 @@ row 'move from primary' f sh/m.txt | list
 SYNC_RECORD_OK=yes
 run_moves
 check "the copy stays as it is" "$COPIED" "$(stat -c %.9Y "$SYNC_RECORD_FLASH" 2>&1)"
+recorded user0/sh/m.txt
 
-begin "a copy on the flash drive that a run moving a file cannot remove is reported, as a notice too" synchronizeCache yes
-mk cache sh/m.txt
+begin "a run that cannot remove the record's copy on the flash drive moves no file, and still synchronizes" synchronizeCache yes
+mk cache sh/m.txt sh/s.txt
 mkdir -p "$T/record"
 printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' '2|1.0|1.0|user0/sh/m.txt' >"$SYNC_RECORD"
 on_flash
 gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
 touch -d '1 hour ago' "$SYNC_RECORD_FLASH"
-row 'move from primary' f sh/m.txt | list
+mkdir -p /mnt/cache/sh/d
+# a staged chain: its sync row counts the file, so the held move to the primary does not count it again
+mk other sh/u.txt
+{ row 'move from primary' f sh/m.txt; row 'move from primary' d sh/d; row 'sync from primary' f sh/s.txt
+  row 'move unattended to primary' f sh/u.txt; row 'sync unattended to secondary' f sh/u.txt; } | list
 SYNC_RECORD_OK=yes
 PATH=$T/keepflash:$PATH run_moves
-log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
-notices "warning|Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
-recorded user0/sh/k.txt
+log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": this run moves no file, as a restart would bring back their records; it still synchronizes"
+cache_is sh sh/d sh/m.txt sh/s.txt
+array_is sh sh/s.txt
+check "the staged file stays on the unattended storage" yes "$([ -f /mnt/other/sh/u.txt ] && echo yes || echo no)"
+counter NOTMOVEDFILES 2
+counter NOTMOVEDFOLDERS 1
+counter NOTMOVEDSIZE 4
+counter SYNCFAILED 1
+recorded user0/sh/k.txt user0/sh/m.txt user0/sh/s.txt
 flash_holds user0/sh/k.txt user0/sh/m.txt
 
-begin "a record a move could not update that cannot be removed is reported, with logging off as well" synchronizeCache yes
-mk disk1 sh/p.txt
-mkdir -p "$T/record" "$T/keeprecord"
-printf '%s\n' '2|1.0|1.0|user0/sh/p.txt' >"$SYNC_RECORD"
-# a stand-in rm that cannot remove the record
-printf '#!/bin/bash\n[ "$*" = %q ] && exit 1\nexec %q "$@"\n' "-f -- $SYNC_RECORD" "$(command -v rm)" >"$T/keeprecord/rm"
-chmod 755 "$T/keeprecord/rm"
-row 'move from secondary' f sh/p.txt | list
-SYNC_RECORD_OK=no
-LOGLEVEL=0 PATH=$T/keeprecord:$PATH run_moves
-cache_is sh sh/p.txt
-recorded user0/sh/p.txt
-notices "warning|Warning: cannot remove the sync record \"$SYNC_RECORD\", which still lists files this run moved: set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them"
+begin "a held move from primary holds lastCacheSync, as its file was not synced either" synchronizeCache yes
+mk cache sh/m.txt sh/s.txt
+mkdir -p "$T/record"
+printf '%s\n' '2|1.0|1.0|user0/sh/m.txt' >"$SYNC_RECORD"
+on_flash
+gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
+{ row 'move from primary' f sh/m.txt; row 'sync from primary' f sh/s.txt; } | list
+SYNC_RECORD_OK=yes
+PATH=$T/keepflash:$PATH run_moves
+array_is sh sh/s.txt
+counter SYNCFAILED 1
 
 begin "a run that leaves an empty record leaves no copy on the flash drive" synchronizeCache yes
 mk cache sh/m.txt
