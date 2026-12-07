@@ -21,19 +21,21 @@ folder_lines() {
         sed -e 's/^TEST MODE: Would delete moved empty folder/Deleted empty moved folder/' -e 's/^TEST MODE: Would delete empty/Deleted empty/'
 }
 # same_in_test_mode <case> <folder lines> <setup> <settings>...: setup's shape runs for real, whose folder lines must be
-# these, then in test mode, which must predict each of them and change nothing
+# these, then in test mode, which must predict each of them and change nothing; $after_run, if set, runs after each run
 same_in_test_mode() {
     local name=$1 want=$2 setup=$3 real tree
     shift 3
     begin "$name" "$@"
     "$setup"
     run_moves
+    ${after_run:+"$after_run"}
     real=$(folder_lines)
     check "the real run's folder lines" "$want" "$real"
     begin "$name, test mode" "$@" testmode yes
     "$setup"
     tree=$(find /mnt | sort)
     run_moves
+    ${after_run:+"$after_run"}
     check "test mode predicts the real run's folder lines" "$real" "$(folder_lines)"
     check "test mode leaves the disks as they were" "$tree" "$(find /mnt | sort)"
     log_lacks 'Deleted empty'
@@ -445,13 +447,13 @@ folder_rows_one_gone() {
     { row 'move from primary' d sh/p/e; row 'move from primary' d sh/p/g; } | list
     rmdir /mnt/cache/sh/p/g
 }
+# in either run, no walk starts from a folder gone before its turn: it arrived nowhere
+no_walk_from_gone() { [ "${AGE_MOVER_DEBUG:-0}" != 2 ] || dlog_lacks '"/mnt/cache/sh/p/g" is gone from the source'; }
 for tool in rsync move; do
     want=$'Deleted empty moved folder: /mnt/cache/sh/p\nNot deleting top-level folder: contains 1 file(s), 0 subfolder(s): /mnt/cache/sh'
     [ "$tool" = move ] || want=$'Deleted empty moved folder: /mnt/cache/sh/p/e\n'$want
-    same_in_test_mode "topFolder, a folder row's folder gone before its turn, its parent deleted ($tool)" "$want" \
-        folder_rows_one_gone cleanFolders topFolder movefilesTool "$tool"
-    [ "${AGE_MOVER_DEBUG:-0}" != 2 ] ||
-        dlog_has '"/mnt/cache/sh/p/g" is gone from the source: the walk starts at its parent "/mnt/cache/sh/p"'
+    after_run=no_walk_from_gone same_in_test_mode "topFolder, a folder row's folder gone before its turn, its parent deleted ($tool)" \
+        "$want" folder_rows_one_gone cleanFolders topFolder movefilesTool "$tool"
 done
 
 # move leaves a folder that holds something, here a file written after the planning: nothing in the share empties, so

@@ -1110,6 +1110,16 @@ if [[ -e /boot/config/plugins/&name;/mover.watchdog.cron ]]; then
   rm -f /boot/config/plugins/&name;/mover.watchdog.cron
 fi
 
+# The sync record (SYNC_RECORD_FLASH and SYNC_RECORD in age_mover): its copy on the flash drive and that folder if empty,
+# then its folder in RAM, unless someone else made that folder
+rm -f /boot/&name;/sync.record.gz /boot/&name;/sync.record.gz.tmp /boot/&name;/sync.record.gz.bad
+if [[ -d /boot/&name; ]] &amp;&amp; [[ -z $(ls -A /boot/&name;) ]]; then
+  rmdir /boot/&name;
+fi
+if [[ -d /tmp/&name;-sync &amp;&amp; ! -L /tmp/&name;-sync &amp;&amp; -O /tmp/&name;-sync ]]; then
+  rm -rf /tmp/&name;-sync
+fi
+
 # Remove config folder only if empty
 if [[ -d /boot/config/plugins/&name; ]] &amp;&amp; [[ -z $(ls -A /boot/config/plugins/&name;) ]]; then
   rmdir /boot/config/plugins/&name;
