@@ -1,6 +1,13 @@
 #!/bin/bash
 # What processTheMoves does today with the planner's rows: where the names land, the counters and the log lines.
 . "$(dirname "$0")/lib.sh"
+# getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
+if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
+    echo "test_moves.sh writes /boot/config and /boot is a mount here: start it with tests/age_mover/run.sh" >&2
+    exit 2
+fi
+mkdir -p /boot/config
+printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 
 for tool in rsync move; do
     begin "names with space, |, \$, quotes, a backslash and Unicode ($tool)" movefilesTool "$tool"
@@ -93,7 +100,7 @@ for tool in rsync move; do
     counter REMAINING_UNATTENDED_FILES 0
     counter REMAINING_UNATTENDED_SIZE 0
     log_has 'Synchronizing  "/mnt/cache/./sh/x/f.txt"  to  "/mnt/user0/"'
-    log_has 'Set last sync date in config file/s: 1767323045 = 2026-01-02T030405'
+    log_has "Set last sync date in $T/cfg: 1767323045 = 2026-01-02T030405"
 done
 
 # bash read drops a | that ends the row, which would skip the check on a name like a|
@@ -121,6 +128,128 @@ array_is
 counter NOTMOVEDFILES 1
 log_has 'Expected 2 files, got 1. Not moving "/mnt/cache/./sh1/h/a.txt"'
 
+# a name linked or renamed after planning (a cross-seed hardlinking a library file mid-run) is not in the plan:
+# moving the planned names alone would copy the file across disks and leave that name behind as a second copy
+for tool in rsync move; do
+    begin "a file hardlinked after planning is left for a later run ($tool)" movefilesTool "$tool" synchronizeCache yes
+    mk cache sh/h/a.txt sh/k/z.txt
+    { row 'move from primary' f sh/h/a.txt; row 'sync from primary' f sh/k/z.txt; } | list
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/b.txt
+    run_moves
+    array_is sh sh/k sh/k/z.txt
+    cache_is sh sh/h sh/h/a.txt sh/k sh/k/b.txt sh/k/z.txt
+    check "sh/h/a.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+    counter MOVEDFILES 1
+    counter NOTMOVEDFILES 0
+    counter LINKEDFILES 1
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/cache/./sh/h/a.txt\""
+    log_has "1 files have names outside this run's plan and stay on the source until a later run"
+    # a move from primary left in place was not synced either, so the sync date waits though z.txt synced
+    log_lacks 'Set last sync date'
+
+    begin "a hardlink group that gained a name after planning is left whole ($tool)" movefilesTool "$tool"
+    mk cache sh/h/a.txt
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+    { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/c.txt
+    run_moves
+    array_is
+    cache_is sh sh/h sh/h/a.txt sh/h/b.txt sh/h/c.txt
+    check "sh/h/a.txt on the cache has 3 links" 3 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+    counter MOVEDFILES 0
+    counter NOTMOVEDFILES 0
+    counter LINKEDFILES 2
+    log_has "Has names outside this run's plan (3 names, 2 planned), left for a later run:"
+
+    # the first planned name is no longer there to read: the names still present are counted instead
+    for change in renamed replaced 'renamed, with a new file at its name,'; do
+        begin "a hardlink group whose first planned name was $change after planning is left whole ($tool)" movefilesTool "$tool"
+        mk cache sh/h/a.txt
+        ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+        { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+        case "$change" in
+        renamed) mv /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/c.txt ;;
+        replaced)
+            rm /mnt/cache/sh/h/a.txt
+            ln /mnt/cache/sh/h/b.txt /mnt/cache/sh/h/c.txt
+            ;;
+        *)
+            mv /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/c.txt
+            printf 'new\n' >/mnt/cache/sh/h/a.txt
+            ;;
+        esac
+        run_moves
+        array_is
+        if [ "$change" = replaced ] || [ "$change" = renamed ]; then
+            cache_is sh sh/h sh/h/b.txt sh/h/c.txt
+        else
+            cache_is sh sh/h sh/h/a.txt sh/h/b.txt sh/h/c.txt
+        fi
+        check "sh/h/b.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/b.txt 2>&1)"
+        counter MOVEDFILES 0
+        counter LINKEDFILES 2
+        log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run:"
+    done
+
+    begin "a file on the array hardlinked after planning is left for a later run ($tool)" movefilesTool "$tool"
+    mk disk1 sh/p/f.txt
+    row 'move from secondary' f sh/p/f.txt | list
+    ln /mnt/disk1/sh/p/f.txt /mnt/disk1/sh/p/g.txt
+    run_moves
+    cache_is
+    holds disk1 sh sh/p sh/p/f.txt sh/p/g.txt
+    counter MOVEDFILES 0
+    counter LINKEDFILES 1
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/disk1/./sh/p/f.txt\""
+
+    begin "a staged file hardlinked after planning holds its whole chain ($tool)" movefilesTool "$tool" synchronizeCache yes
+    mk other sh/x/f.txt
+    { row 'move unattended to primary' f sh/x/f.txt; row 'sync unattended to secondary' f sh/x/f.txt; } | list
+    ln /mnt/other/sh/x/f.txt /mnt/other/sh/x/g.txt
+    run_moves
+    cache_is
+    array_is
+    holds other sh sh/x sh/x/f.txt sh/x/g.txt
+    counter MOVEDFILES 0
+    counter LINKEDFILES 1
+    counter INUSEFILES 0
+    log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run: \"/mnt/other/./sh/x/f.txt\""
+    log_lacks 'files were in use'
+    log_lacks 'Set last sync date'
+
+    begin "the skipped file moves with all its names on the next run ($tool)" movefilesTool "$tool"
+    mk cache sh/h/a.txt
+    row 'move from primary' f sh/h/a.txt | list
+    mkdir -p /mnt/cache/sh/k
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/b.txt
+    run_moves
+    array_is
+    { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/k/b.txt; } | list
+    run_moves
+    array_is sh sh/h sh/h/a.txt sh/k sh/k/b.txt
+    links 2 sh/k/b.txt
+    check "nothing of the file is left on the cache" 0 "$(find /mnt/cache -type f | wc -l)"
+    log_has 'Moving "/mnt/cache/./sh/h/a.txt" "/mnt/cache/./sh/k/b.txt"  to  "/mnt/user0/" (preserving hardlinks)'
+
+    begin "a sync row whose file gained a hardlink after planning still syncs ($tool)" movefilesTool "$tool" synchronizeCache yes
+    mk cache sh/h/a.txt
+    row 'sync from primary' f sh/h/a.txt | list
+    mkdir -p /mnt/cache/sh/k
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/b.txt
+    run_moves
+    array_is sh sh/h sh/h/a.txt
+    check "the cache keeps both names of the synced file" 2 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+    log_lacks "outside this run's plan"
+
+    begin "a hardlink group that lost a name after planning still moves together ($tool)" movefilesTool "$tool"
+    mk cache sh/h/a.txt
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+    { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+    rm /mnt/cache/sh/h/b.txt
+    run_moves
+    array_is sh sh/h sh/h/a.txt
+    log_lacks "outside this run's plan"
+done
 # each disk numbers its own inodes: the group lookup takes only the names on the row's disk
 begin "hardlink groups on two disks sharing inode and mtime"
 mk disk1 sh/p/a.txt
@@ -181,6 +310,88 @@ cache_is sh sh/y sh/y/f.txt
 array_is sh sh/y sh/y/f.txt
 counter MOVEDFILES 1
 counter MOVEDSIZE 2
+check "lastCacheSync saved" 'lastCacheSync="1767323045"' "$(grep '^lastCacheSync=' "$T/cfg")"
+
+begin 'sync with a spaced lastCacheSync = "1" replaces it with the new date, on one line' synchronizeCache yes
+printf '\n%s\n' 'lastCacheSync = "1"' >>"$T/cfg"
+mk cache sh/y/f.txt
+row 'sync from primary' f sh/y/f.txt | list
+run_moves
+check "the lastCacheSync lines" 'lastCacheSync="1767323045"' "$(grep 'lastCacheSync' "$T/cfg")"
+
+O=$MOVERTUNING_OVERRIDE_CFGFOLDER
+G="Set last sync date in $T/cfg: 1767323045 = 2026-01-02T030405"
+S="Set last sync date in $O/sh.cfg: 1767323045 = 2026-01-02T030405"
+# override <cache mode> <line>...: share sh's override with these lines, read as the share loop reads it, then the global
+# settings again, as the run restores them
+override() {
+    local mode=$1
+    shift
+    mkdir -p "$O"
+    printf '%s\n' "$@" >"$O/sh.cfg"
+    if ! getMoverSettings "$O/sh.cfg" "$mode" >/dev/null 2>"$T/setting.err" ||
+        ! getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err"; then
+        echo "override: getMoverSettings failed" >&2
+        exit 2
+    fi
+}
+# sync_dates <override's lastCacheSync lines> <log lines>: a sync from primary on share sh, then the dates it set
+sync_dates() {
+    mk cache sh/y/f.txt
+    row 'sync from primary' f sh/y/f.txt | list
+    run_moves
+    check "the override's lastCacheSync" "$1" "$(grep 'lastCacheSync' "$O/sh.cfg" 2>&1)"
+    check "the sync date log lines" "$2" "$(log | grep 'last sync date')"
+}
+
+begin 'sync on a share whose override sets Synchronize to Yes sets its sync date, the global one once' synchronizeCache yes
+override yes 'moverOverride="yes"' 'synchronizeCache="yes"'
+sync_dates 'lastCacheSync="1767323045"' "$G"$'\n'"$S"
+check "the global lastCacheSync" 'lastCacheSync="1767323045"' "$(grep 'lastCacheSync' "$T/cfg")"
+
+begin 'with Synchronize off globally, only the override that syncs gets the sync date'
+override yes 'moverOverride="yes"' 'synchronizeCache="yes"'
+sync_dates 'lastCacheSync="1767323045"' "$S"
+check "the global lastCacheSync" "" "$(grep 'lastCacheSync' "$T/cfg")"
+
+# an override's date moves only when the run reads its own Synchronize as Yes: on a cache:prefer share it reads none
+for c in 'prefer|synchronizeCache="yes"' 'yes|' 'yes|synchronizeCache="no"'; do
+    mode=${c%%|*} own=${c#*|}
+    begin "an override on a cache:$mode share with ${own:-no Synchronize of its own} keeps its sync date" synchronizeCache yes
+    override "$mode" 'moverOverride="yes"' 'lastCacheSync="5"' ${own:+"$own"}
+    sync_dates 'lastCacheSync="5"' "$G"
+done
+
+begin "the share loop reads each active override with its share's cache mode: only the cache:yes one gets the sync date" \
+    synchronizeCache yes
+# shares on a pool not here: the loop reads their settings, then skips them. overrideFlag as age_mover starts it
+# shellcheck disable=SC2034 # read by createFilteredFilelist
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH" "$O"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="nopool"' >"$CFGPATH/sh.cfg"
+printf '%s\n' 'shareUseCache="prefer"' 'shareCachePool="nopool"' >"$CFGPATH/sp.cfg"
+# gone: an override whose share has no share config, so the loop never reads it
+for s in sh sp gone; do printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="yes"' 'lastCacheSync="5"' >"$O/$s.cfg"; done
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+rc=$?
+check "the share loop returned 0 with nothing on stderr" "0|" "$rc|$(cat "$T/loop.err")"
+sync_dates 'lastCacheSync="1767323045"' "$G"$'\n'"$S"
+check "the cache:prefer share's override" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/sp.cfg")"
+check "the override with no share config" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/gone.cfg")"
+rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O/sp.cfg" "$O/gone.cfg"
+
+begin 'an override removed during the run: the log says its sync date could not be set' synchronizeCache yes
+override yes 'moverOverride="yes"' 'synchronizeCache="yes"'
+rm "$O/sh.cfg"
+sync_dates "grep: $O/sh.cfg: No such file or directory" "$G"$'\n'"Could not set last sync date in $O/sh.cfg (No such file or directory)"
+check "nothing is written in the override folder" "" "$(ls -A "$O")"
+rm -rf "$O"
+
+begin 'sync with synchronizeCache= "yes" sets the sync date' synchronizeCache yes
+sed -i 's/^synchronizeCache=.*/synchronizeCache= "yes"/' "$T/cfg"
+mk cache sh/y/f.txt
+row 'sync from primary' f sh/y/f.txt | list
+run_moves
 check "lastCacheSync saved" 'lastCacheSync="1767323045"' "$(grep '^lastCacheSync=' "$T/cfg")"
 
 # the in-use check covers every name of a hardlink group: here only the second name is open. A helper that does not

@@ -53,10 +53,26 @@ UNRAIDCFGFILE="/boot/config/share.cfg"
 MOVERTUNINGCFGFILE="/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg"
 MOVERTUNING_OVERRIDE_CFGFOLDER="/boot/config/plugins/ca.mover.tuning/shareOverrideConfig"
 MOVERTUNING_DEFAULT_CFGFILE="/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg"
-LOGMODE=$(grep '^logging=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-LOGLEVEL=$(case "$LOGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 1 ;; esac)
-DEBUGMODE=$(grep '^debuglogging=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-DEBUGLEVEL=$(case "$DEBUGMODE" in yes) echo 1 ;; fileOnly) echo 2 ;; no) echo 0 ;; *) echo 0 ;; esac)
+# cfg_read and cfg_set, beside the script: the CLI starts it through a link in /usr/local/sbin
+# shellcheck source=cfg.sh source-path=SCRIPTDIR
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cfg.sh" || exit 1
+# logLevel VAR VALUE: VAR is the level of a log setting's VALUE: yes 1, fileOnly 2, no 0. Any other value is 0 too, as
+# the settings page shows it as No, and returns 1
+logLevel() {
+    case $2 in yes) printf -v "$1" 1 ;; fileOnly) printf -v "$1" 2 ;; no) printf -v "$1" 0 ;; *) printf -v "$1" 0 && return 1 ;; esac
+}
+
+# the log and debug levels, and the log folder setting, before getMoverSettings reads the rest
+getLogSettings() {
+    local mode
+    # an unset logging is Yes, as getMoverSettings then writes it
+    mode=$(cfg_read "$MOVERTUNINGCFGFILE" logging)
+    logLevel LOGLEVEL "${mode:-yes}"
+    mode=$(cfg_read "$MOVERTUNINGCFGFILE" debuglogging)
+    logLevel DEBUGLEVEL "$mode"
+    CONFIGLOGFOLDER=$(cfg_read "$MOVERTUNINGCFGFILE" loggingFolder)
+}
+getLogSettings
 TOTALPRIMARYFILES=0
 TOTALPRIMARYFOLDERS=0
 TOTALFILES=0
@@ -88,7 +104,12 @@ TOOLERRORFOLDERS=0
 VANISHEDFILES=0
 VANISHEDFOLDERS=0
 INUSEFILES=0
+LINKEDFILES=0
 SYNCFAILED=0
+# "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once: the end of the run resets only these
+RUN_ONCE_READ=""
+# a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
+SYNC_MARK_READ=""
 COUNT_SECONDARY_FILES=0
 overrideFlag=0
 UNRAID_MOVER_LOGLEVEL=0
@@ -98,12 +119,9 @@ LAST_DIR=""
 LAST_COUNT=-1
 LAST_FOLDER_COUNT=-1
 declare -A POOL_FSTYPE_CACHE=()
-# per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|age filter days" lines for decideMoveActions
+# per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|age filter days|move size
+# minimum in bytes|move all (0/1)" lines for decideMoveActions
 SHARE_PLAN_RULES=""
-# Get parent Logs Folder from config, if blank set to default /tmp
-# First match only: duplicate keys in the cfg must never produce a multi-line path
-CONFIGLOGFOLDER=$(grep -m1 "^loggingFolder=" "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-
 # Empty or relative values fall back to /tmp
 if [[ "$CONFIGLOGFOLDER" != /* ]]; then
     LOGFOLDER="/tmp"
@@ -338,11 +356,6 @@ bytes_to_human() {
     printf "%sB" "$(numfmt --to=iec-i "$1")"
 }
 
-human_to_bytes() {
-    local input="${1:-$(cat)}"
-    numfmt --from=iec "$input"
-}
-
 # Exact bytes. `du -h` carries two significant digits and rounds up.
 du_total_bytes() {
     local out
@@ -392,6 +405,7 @@ escape_find_path() {
 #   IS_CRON=0 → CLI or GUI button (echo + logger)
 #
 # LOGLEVEL:
+#   0 → nothing
 #   1 → echo + log file
 #   2 → log file only
 #
@@ -524,6 +538,13 @@ mvDebuglogger() {
     fi
 }
 
+# whole VAR VALUE MAX: VAR becomes VALUE as a plain decimal when VALUE is a whole number up to MAX, else it returns 1 and
+# leaves VAR as it was. Read settings through it before arithmetic: bash reads 08 as octal and fails
+whole() {
+    [[ $2 =~ ^0*[0123456789]{1,7}$ ]] && [ "$((10#$2))" -le "$3" ] || return 1
+    printf -v "$1" '%s' "$((10#$2))"
+}
+
 #Moved variable assignment into a function
 getMoverSettings() {
     #Use the config file instead of input variables (ease execution from command line)
@@ -532,27 +553,14 @@ getMoverSettings() {
     local share_mode="$2"
     # cfg KEY [FILE]: FILE defaults to config_file
     cfg() {
-        local param="$1"
-        local value
         # a key the share page cannot show for this cache mode (left from another mode) reads as unset: Use global
         if [ -z "$2" ] && [ -n "$share_mode" ]; then
-            case "$param" in
+            case "$1" in
             movingThreshold | freeingThreshold | synchronizeCache | omovercfg | omoverthresh | sizefSync | sizeinMSync) [ "$share_mode" != "yes" ] && return ;;
             fillupThreshold) [ "$share_mode" != "prefer" ] && return ;;
             esac
         fi
-        while IFS='=' read -r key val; do
-            [ "$key" == "$param" ] && {
-                value="$val"
-                break
-            }
-        done <"${2:-$config_file}"
-        #echo "${value//\"/}" # Print value or empty string if not found, without quotes
-
-        # Strip only *outer* quotes, keep inner ones
-        value="${value%\"}" # remove trailing "
-        value="${value#\"}" # remove leading "
-        echo "$value"
+        cfg_read "${2:-$config_file}" "$1"
     }
     # the value of a filter a share turns on; left on Use global (empty) it is the global one, as the global page shows it
     cfg_dep() {
@@ -564,11 +572,31 @@ getMoverSettings() {
         fi
         echo "$value"
     }
-    # cfg_default KEY VALUE: one KEY="VALUE" line replaces every KEY line, so a blank first value never piles up defaults
+    # cfg_mib VAR KEY LABEL: VAR becomes KEY's whole number of MiB, else 0 with a log line. It and cfg_num set VAR in
+    # place, never through $(...): mvlogger can print to stdout
+    cfg_mib() {
+        local mib
+        mib=$(cfg_dep "$2")
+        whole "$1" "$mib" 9999999 && return
+        if [[ $mib =~ ^[0123456789]+$ ]]; then
+            mvlogger "$3 \"$mib\" MiB is too large: no ${3,,} limit"
+        else
+            mvlogger "$3 \"$mib\" is not a whole number of MiB: no ${3,,} limit"
+        fi
+        printf -v "$1" '%s' 0
+    }
+    # cfg_num VAR KEY LABEL MAX: VAR becomes KEY's whole number up to MAX; an empty KEY returns 1, as does a bad one, logged
+    cfg_num() {
+        local num
+        num=$(cfg "$2")
+        [ -n "$num" ] || return 1
+        whole "$1" "$num" "$4" && return
+        mvlogger "$3 \"$num\" is not a whole number from 0 to $4: ignored"
+        return 1
+    }
+    # cfg_default KEY VALUE: KEY="VALUE" in config_file
     cfg_default() {
-        sed -i "/^$1=/d" "$config_file"
-        [ -n "$(tail -c 1 "$config_file")" ] && echo >>"$config_file"
-        echo "$1=\"$2\"" >>"$config_file"
+        cfg_set "$config_file" "$1" "$2"
     }
 
     timezone=$(grep "timeZone=" "/boot/config/ident.cfg" | cut -d '"' -f 2)
@@ -582,50 +610,48 @@ getMoverSettings() {
     ## [[ ! "$config_file" =~ shareOverrideConfig ]] ensure that we are not reading share custom settings
 
     if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
-        MOVINGPCTTHRESHOLD=$(cfg movingThreshold)
-        [ -z $MOVINGPCTTHRESHOLD ] && MOVINGPCTTHRESHOLD=85
+        cfg_num MOVINGPCTTHRESHOLD movingThreshold "Moving threshold" 100 || MOVINGPCTTHRESHOLD=85
         mvlogger "Using global (cache:yes) moving threshold: $MOVINGPCTTHRESHOLD %"
-    elif [ -n "$(cfg movingThreshold)" ]; then
-        MOVINGPCTTHRESHOLD=$(cfg movingThreshold)
+    elif cfg_num MOVINGPCTTHRESHOLD movingThreshold "Moving threshold" 100; then
         mvlogger "Using share (cache:yes) moving threshold: $MOVINGPCTTHRESHOLD %"
     fi
 
     if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
-        FREEINGPCTLIMIT=$(cfg freeingThreshold)
-        if [ -z $FREEINGPCTLIMIT ]; then
+        if ! cfg_num FREEINGPCTLIMIT freeingThreshold "Freeing threshold" 100; then
             FREEINGPCTLIMIT=25
             cfg_default freeingThreshold "$FREEINGPCTLIMIT"
         fi
         mvlogger "Using global (cache:yes) freeing threshold: $FREEINGPCTLIMIT %"
-    elif [ -n "$(cfg freeingThreshold)" ]; then
-        FREEINGPCTLIMIT=$(cfg freeingThreshold)
+    elif cfg_num FREEINGPCTLIMIT freeingThreshold "Freeing threshold" 100; then
         mvlogger "Using share (cache:yes) freeing threshold: $FREEINGPCTLIMIT %"
     fi
 
     if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
-        PREFER_FILLUPPCTLIMIT=$(cfg fillupThreshold)
         PREFER_MOVINGPCTTHRESHOLD=0
-        if [ -z $PREFER_FILLUPPCTLIMIT ]; then
+        if ! cfg_num PREFER_FILLUPPCTLIMIT fillupThreshold "Fillup threshold" 100; then
             PREFER_FILLUPPCTLIMIT=95
             cfg_default fillupThreshold "$PREFER_FILLUPPCTLIMIT"
         fi
         mvlogger "Using global (cache:prefer) fillup threshold: $PREFER_FILLUPPCTLIMIT %"
-    elif [ -n "$(cfg fillupThreshold)" ]; then
-        PREFER_FILLUPPCTLIMIT=$(cfg fillupThreshold)
+    elif cfg_num PREFER_FILLUPPCTLIMIT fillupThreshold "Fillup threshold" 100; then
         PREFER_MOVINGPCTTHRESHOLD=0
         mvlogger "Using share (cache:prefer) fillup threshold: $PREFER_FILLUPPCTLIMIT %"
     fi
 
     # Read other thresholds
-    if [ -z $(cfg omovercfg) ]; then
+    if [ -z "$(cfg omovercfg)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Move All from Primary->Secondary shares argument provided, defaulting to no"
             cfg_default omovercfg no
             OMOVERTHRESH=""
         fi
     else
-        if [ $(cfg omovercfg) = "yes" ]; then
+        if [ "$(cfg omovercfg)" = "yes" ]; then
             OMOVERTHRESH=$(cfg_dep omoverthresh)
+            if [ -n "$OMOVERTHRESH" ] && ! whole OMOVERTHRESH "$OMOVERTHRESH" 100; then
+                mvlogger "Move All threshold \"$OMOVERTHRESH\" is not a whole number from 0 to 100: ignored"
+                OMOVERTHRESH=""
+            fi
             [ -n "$OMOVERTHRESH" ] && mvlogger "Primary threshold to Move all Primary->Secondary shares to secondary: $OMOVERTHRESH %"
             [ -z "$OMOVERTHRESH" ] && mvlogger "Warning: Move All from Primary->Secondary shares is on without a percentage, so it never moves all files"
         else
@@ -634,19 +660,23 @@ getMoverSettings() {
     fi
 
     # Read filters parameters
-    if [ -z $(cfg age) ]; then
+    if [ -z "$(cfg age)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Age argument provided, defaulting to no"
             cfg_default age no
             AGE=0
         fi
     else
-        if [ $(cfg age) = "yes" ]; then
+        if [ "$(cfg age)" = "yes" ]; then
             AGE=$(cfg_dep daysold)
-            if [ $AGE -eq -1 ]; then
+            if [[ $AGE =~ ^-0*1$ ]]; then
+                AGE=-1
                 mvlogger "Age: Automatic (smart caching)"
-            else
+            elif whole AGE "$AGE" 9999999; then
                 mvlogger "Age: $AGE"
+            else
+                mvlogger "Age \"$AGE\" is not Auto or a whole number of days: no age filter"
+                AGE=0
             fi
         else
             AGE=0
@@ -670,7 +700,7 @@ getMoverSettings() {
         mvlogger "Before script: $BEFORESCRIPT"
     fi
 
-    if [ -z $(cfg cleanFolders) ]; then
+    if [ -z "$(cfg cleanFolders)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Clean folders argument provided, defaulting to no"
             CLEANFOLDERS="no"
@@ -683,7 +713,7 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg cleanDatasets) ]; then
+    if [ -z "$(cfg cleanDatasets)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Clean ZFS datasets argument provided, defaulting to no"
             CLEANDATASETS="no"
@@ -691,12 +721,12 @@ getMoverSettings() {
         fi
     else
         CLEANDATASETS=$(cfg cleanDatasets)
-        if [ $CLEANDATASETS = "yes" ]; then
+        if [ "$CLEANDATASETS" = "yes" ]; then
             mvlogger "Clean ZFS datasets: $CLEANDATASETS"
         fi
     fi
 
-    if [ -z $(cfg ctime) ]; then
+    if [ -z "$(cfg ctime)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No CTIME argument provided, defaulting to no"
             CTIME="no"
@@ -704,10 +734,10 @@ getMoverSettings() {
         fi
     else
         CTIME=$(cfg ctime)
-        [ $CTIME = "yes" ] && mvlogger "CTIME: $CTIME"
+        [ "$CTIME" = "yes" ] && mvlogger "CTIME: $CTIME"
     fi
 
-    if [ -z $(cfg atime) ]; then
+    if [ -z "$(cfg atime)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No ATIME argument provided, defaulting to no"
             ATIME="no"
@@ -715,7 +745,7 @@ getMoverSettings() {
         fi
     else
         ATIME=$(cfg atime)
-        [ $ATIME = "yes" ] && mvlogger "ATIME: $ATIME"
+        [ "$ATIME" = "yes" ] && mvlogger "ATIME: $ATIME"
     fi
     # the order cache:yes files leave the Primary in; global only, as the shares of a pool are walked together
     if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
@@ -732,7 +762,7 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg enableTurbo) ]; then
+    if [ -z "$(cfg enableTurbo)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Turbo Mode argument provided, defaulting to no"
             ENABLETURBO="no"
@@ -740,10 +770,10 @@ getMoverSettings() {
         fi
     else
         ENABLETURBO=$(cfg enableTurbo)
-        [ $ENABLETURBO = "yes" ] && mvlogger "Enable Turbo: $ENABLETURBO"
+        [ "$ENABLETURBO" = "yes" ] && mvlogger "Enable Turbo: $ENABLETURBO"
     fi
 
-    if [ -z $(cfg filelistf) ]; then
+    if [ -z "$(cfg filelistf)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Skipfiles argument provided, defaulting to no"
             cfg_default filelistf no
@@ -751,25 +781,21 @@ getMoverSettings() {
     else
         if [ "$(cfg filelistf)" = "yes" ]; then
             SKIPFILESLIST=$(cfg filelistv)
-            if grep -q '^[[:space:]]\|[[:space:]]$' <<<"$SKIPFILESLIST"; then
-                TRIMMED_SKIPFILESLIST=$(sed 's/^[[:space:]]\+\|[[:space:]]\+$//g' <<<"$SKIPFILESLIST")
-                sed -i "s|filelistv=\"$SKIPFILESLIST\"|filelistv=\"$TRIMMED_SKIPFILESLIST\"|g" "$config_file"
-                SKIPFILESLIST=$TRIMMED_SKIPFILESLIST
-            fi
+            trim SKIPFILESLIST
             mvlogger "Skip file list: $SKIPFILESLIST"
         else
             SKIPFILESLIST=""
         fi
     fi
 
-    if [ -z $(cfg filetypesf) ]; then
+    if [ -z "$(cfg filetypesf)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Skip File Types argument provided, defaulting to no"
             cfg_default filetypesf no
             SKIPFILETYPES=""
         fi
     else
-        if [ $(cfg filetypesf) = "yes" ]; then
+        if [ "$(cfg filetypesf)" = "yes" ]; then
             ###echo "Skipfiletypes supplied"
             SKIPFILETYPES=$(cfg filetypesv)
             SKIPFILETYPES=$(echo "$SKIPFILETYPES" | awk -F, '{for(i=1;i<=NF;i++) {gsub(/\.| /, "", $i); printf "%s%s", $i, (i<NF?" ":"")}}')
@@ -782,7 +808,7 @@ getMoverSettings() {
     fi
     [[ ! "$config_file" =~ shareOverrideConfig ]] && globalSkipFileTypes=$SKIPFILETYPES
 
-    if [ -z $(cfg ignoreHidden) ]; then
+    if [ -z "$(cfg ignoreHidden)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Ignore Hidden Files argument provided, defaulting to no"
             cfg_default ignoreHidden no
@@ -790,10 +816,10 @@ getMoverSettings() {
         fi
     else
         IGNOREHIDDENFILES=$(cfg ignoreHidden)
-        [ $IGNOREHIDDENFILES = "yes" ] && mvlogger "Ignore Hidden Files: $IGNOREHIDDENFILES"
+        [ "$IGNOREHIDDENFILES" = "yes" ] && mvlogger "Ignore Hidden Files: $IGNOREHIDDENFILES"
     fi
 
-    if [ -z $(cfg rebalanceShares) ]; then
+    if [ -z "$(cfg rebalanceShares)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Rebalance argument provided, defaulting to no"
             cfg_default rebalanceShares no
@@ -801,35 +827,39 @@ getMoverSettings() {
         fi
     else
         REBALANCESHARES=$(cfg rebalanceShares)
-        [ $REBALANCESHARES != "no" ] && mvlogger "Rebalance shares: $REBALANCESHARES"
-        [ $REBALANCESHARES = "run-once" ] && REBALANCESHARES="yes"
+        [ "$REBALANCESHARES" != "no" ] && mvlogger "Rebalance shares: $REBALANCESHARES"
+        [ "$REBALANCESHARES" = "run-once" ] && REBALANCESHARES="yes" && RUN_ONCE_READ+="$config_file|rebalanceShares"$'\n'
     fi
 
-    if [ -z $(cfg sizef) ]; then
+    if [ -z "$(cfg sizef)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Size argument provided, defaulting to no"
             cfg_default sizef no
             SIZE=0
         fi
     else
-        if [ $(cfg sizef) = "yes" ]; then
-            SIZE=$(cfg_dep sizeinM)
-            [ $SIZE -gt 0 ] && mvlogger "Move Size supplied: $SIZE"
+        if [ "$(cfg sizef)" = "yes" ]; then
+            cfg_mib SIZE sizeinM "Move Size"
+            [ "$SIZE" -gt 0 ] && mvlogger "Move Size supplied: $SIZE MiB"
         else
             SIZE=0
         fi
     fi
 
-    if [ -z $(cfg sparsnessf) ]; then
+    if [ -z "$(cfg sparsnessf)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
-            mvlogger "No Sparness argument provided, defaulting to no"
+            mvlogger "No Sparseness argument provided, defaulting to no"
             cfg_default sparsnessf no
             SPARSENESS=0
         fi
     else
-        if [ $(cfg sparsnessf) = "yes" ]; then
+        if [ "$(cfg sparsnessf)" = "yes" ]; then
             SPARSENESS=$(cfg_dep sparsnessv)
-            [ $SPARSENESS -gt 0 ] && mvlogger "Sparness supplied: $SPARSENESS"
+            if ! whole SPARSENESS "$SPARSENESS" 9999999; then
+                mvlogger "Sparseness \"$SPARSENESS\" is not a whole number of tenths: no sparseness filter"
+                SPARSENESS=0
+            fi
+            [ "$SPARSENESS" -gt 0 ] && mvlogger "Sparseness supplied: $SPARSENESS"
         else
             SPARSENESS=0
         fi
@@ -837,15 +867,17 @@ getMoverSettings() {
 
     if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
         SYNCHRONIZECACHE=$(cfg synchronizeCache)
-        if [ -z $(cfg synchronizeCache) ]; then
+        if [ -z "$(cfg synchronizeCache)" ]; then
             mvlogger "No Synchronize Primary to Secondary argument provided, defaulting to no"
             cfg_default synchronizeCache no
             SYNCHRONIZECACHE="no"
         fi
+        [ "$SYNCHRONIZECACHE" = yes ] && SYNC_MARK_READ+="$config_file"$'\n'
         LASTCACHESYNC=$(cfg lastCacheSync)
 
     elif [ -n "$(cfg synchronizeCache)" ]; then
         SYNCHRONIZECACHE=$(cfg synchronizeCache)
+        [ "$SYNCHRONIZECACHE" = yes ] && SYNC_MARK_READ+="$config_file"$'\n'
         # the mark goes with the setting: a share without its own keeps the global mark
         LASTCACHESYNC=$(cfg lastCacheSync)
     fi
@@ -859,7 +891,7 @@ getMoverSettings() {
         fi
     fi
 
-    if [ -z $(cfg resynchronizeCache) ]; then
+    if [ -z "$(cfg resynchronizeCache)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Resynchronize argument provided, defaulting to no"
             cfg_default resynchronizeCache no
@@ -867,38 +899,28 @@ getMoverSettings() {
         fi
     else
         RESYNCHRONIZECACHE=$(cfg resynchronizeCache)
-        if [ $RESYNCHRONIZECACHE != "no" ]; then
+        if [ "$RESYNCHRONIZECACHE" != "no" ]; then
             mvlogger "Resynchronize Primary to Secondary: $RESYNCHRONIZECACHE"
         fi
-        [ $RESYNCHRONIZECACHE = "run-once" ] && RESYNCHRONIZECACHE="yes"
+        [ "$RESYNCHRONIZECACHE" = "run-once" ] && RESYNCHRONIZECACHE="yes" && RUN_ONCE_READ+="$config_file|resynchronizeCache"$'\n'
     fi
 
-    if [ -z $(cfg sizefSync) ]; then
+    if [ -z "$(cfg sizefSync)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Sync Size argument provided, defaulting to no"
             cfg_default sizefSync no
             SYNC_SIZE=0
         fi
     else
-        if [ $(cfg sizefSync) = "yes" ]; then
-            SYNC_SIZE=$(cfg_dep sizeinMSync)
-            # a hand-edited value must not reach the arithmetic in createFilteredFilelist, which would abort the run
-            if [[ $SYNC_SIZE =~ ^0*[0123456789]{1,7}$ ]]; then
-                SYNC_SIZE=$((10#$SYNC_SIZE))
-            elif [[ $SYNC_SIZE =~ ^[0123456789]+$ ]]; then
-                mvlogger "Sync Size \"$SYNC_SIZE\" MB is too large: no sync size limit"
-                SYNC_SIZE=0
-            else
-                mvlogger "Sync Size \"$SYNC_SIZE\" is not a whole number of MB: no sync size limit"
-                SYNC_SIZE=0
-            fi
-            [ $SYNCHRONIZECACHE == "yes" ] || [ $RESYNCHRONIZECACHE == "yes" ] && [ $SYNC_SIZE -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE"
+        if [ "$(cfg sizefSync)" = "yes" ]; then
+            cfg_mib SYNC_SIZE sizeinMSync "Sync Size"
+            [ "$SYNCHRONIZECACHE" == "yes" ] || [ "$RESYNCHRONIZECACHE" == "yes" ] && [ "$SYNC_SIZE" -gt 0 ] && mvlogger "Sync Size supplied: $SYNC_SIZE MiB"
         else
             SYNC_SIZE=0
         fi
     fi
 
-    if [ -z $(cfg testmode) ]; then
+    if [ -z "$(cfg testmode)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Test Mode argument provided, defaulting to no"
             cfg_default testmode no
@@ -906,10 +928,10 @@ getMoverSettings() {
         fi
     else
         TESTMODE=$(cfg testmode)
-        [ $TESTMODE = "yes" ] && mvlogger "Test Mode: $TESTMODE"
+        [ "$TESTMODE" = "yes" ] && mvlogger "Test Mode: $TESTMODE"
     fi
 
-    if [ -z $(cfg notify) ]; then
+    if [ -z "$(cfg notify)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Notify argument provided, defaulting to yes"
             cfg_default notify yes
@@ -920,37 +942,28 @@ getMoverSettings() {
         mvlogger "Notify: $NOTIFY"
     fi
 
-    if [ -z $(cfg logging) ]; then
+    if [ -z "$(cfg logging)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Logging argument provided, defaulting to yes"
             cfg_default logging yes
             LOGLEVEL=1
         fi
     else
-        if [ $(cfg logging) = "no" ]; then
-            LOGLEVEL=0
-        elif [ $(cfg logging) = "yes" ]; then
-            LOGLEVEL=1
-        else
-            LOGLEVEL=2
-        fi
+        # this line at level 1: read as No, the value would leave no sign of why the mover log stays empty
+        logLevel LOGLEVEL "$(cfg logging)" ||
+            LOGLEVEL=1 mvlogger "Logging \"$(cfg logging)\" is not no, yes or fileOnly: read as No"
         mvlogger "Logging: $(cfg logging)"
     fi
 
-    if [ -z $(cfg debuglogging) ]; then
+    if [ -z "$(cfg debuglogging)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Debug Logging argument provided, defaulting to no"
             cfg_default debuglogging no
             DEBUGLEVEL=0
         fi
     else
-        if [ $(cfg debuglogging) = "no" ]; then
-            DEBUGLEVEL=0
-        elif [ $(cfg debuglogging) = "yes" ]; then
-            DEBUGLEVEL=1
-        else
-            DEBUGLEVEL=2
-        fi
+        logLevel DEBUGLEVEL "$(cfg debuglogging)" ||
+            mvlogger "Debug Logging \"$(cfg debuglogging)\" is not no, yes or fileOnly: read as No"
         mvlogger "Debug Logging: $(cfg debuglogging)"
     fi
 
@@ -966,29 +979,23 @@ getMoverSettings() {
         mvlogger "Log parent folder: $LOGFOLDER"
     fi
 
-    if [ -z $(cfg logfilesDaysold) ]; then
-        if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
-            mvlogger "No Log files delete age argument provided, defaulting to 5 days"
-            cfg_default logfilesDaysold 5
-            LOGFILESAGE=5
-        fi
-    else
-        LOGFILESAGE=$(cfg logfilesDaysold)
+    if cfg_num LOGFILESAGE logfilesDaysold "Log files delete age" 9999999; then
         mvlogger "Log files delete age: $LOGFILESAGE days"
+    elif [[ ! "$config_file" =~ shareOverrideConfig ]]; then
+        mvlogger "Log files delete age: defaulting to 5 days"
+        cfg_default logfilesDaysold 5
+        LOGFILESAGE=5
     fi
 
-    if [ -z $(cfg listfilesDaysold) ]; then
-        if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
-            mvlogger "No List files delete age argument provided, defaulting to 10 days"
-            cfg_default listfilesDaysold 10
-            LISTFILESAGE=10
-        fi
-    else
-        LISTFILESAGE=$(cfg listfilesDaysold)
+    if cfg_num LISTFILESAGE listfilesDaysold "List files delete age" 9999999; then
         mvlogger "List files delete age: $LISTFILESAGE days"
+    elif [[ ! "$config_file" =~ shareOverrideConfig ]]; then
+        mvlogger "List files delete age: defaulting to 10 days"
+        cfg_default listfilesDaysold 10
+        LISTFILESAGE=10
     fi
 
-    if [ -z $(cfg movefilesTool) ]; then
+    if [ -z "$(cfg movefilesTool)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Move files tool argument provided, defaulting to rsync"
             MOVE_FILES_TOOL="rsync"
@@ -999,7 +1006,7 @@ getMoverSettings() {
         mvlogger "Move files tool: $MOVE_FILES_TOOL"
     fi
 
-    if [ -z $(cfg moveEmptyFolders) ]; then
+    if [ -z "$(cfg moveEmptyFolders)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Move empty folders argument provided, defaulting to yes"
             MOVE_EMPTY_FOLDERS="yes"
@@ -1035,15 +1042,21 @@ getMoverSettings() {
     fi
 }
 
+# resetRunOnceMoverSettings: each RUN_ONCE_READ setting still on Run once back to No, so one set during the run waits for
+# the next; the log says what each now reads, or that it could not be written (and why) and so runs again next time
 resetRunOnceMoverSettings() {
-    local config_file="$1"
-
-    if grep -q "run-once" "$config_file"; then
-        mvlogger "Reset 'Run-once' settings to 'no' in $config_file"
-        sed 's|"run-once"|"no"|g' -i "$config_file"
-        #else
-        #mvlogger "No run-once settings to reset in $config_file"
-    fi
+    local entry config_file key err now
+    while IFS= read -r entry; do
+        config_file=${entry%|*} key=${entry##*|}
+        [ "$(cfg_read "$config_file" "$key")" = run-once ] || continue
+        err=$(cfg_set "$config_file" "$key" no 2>&1)
+        now=$(cfg_read "$config_file" "$key")
+        if [ "$now" = run-once ]; then
+            mvlogger "Could not reset $key from 'run-once' to 'no' in $config_file${err:+ (${err##*: })}, so it runs again next time"
+        else
+            mvlogger "Reset $key from 'run-once' to '$now' in $config_file"
+        fi
+    done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
 }
 
 unraid_empty_disks() {
@@ -1348,7 +1361,7 @@ createFilteredFilelist() {
 
         #Check to see if this share has a mover settings override, if yes set overrideFlag and change settings
         SHARETUNINGFILE="${MOVERTUNING_OVERRIDE_CFGFOLDER}/${SHARENAME}.cfg"
-        if grep -qs 'moverOverride="yes"' "$SHARETUNINGFILE"; then
+        if overrideActive "$SHARETUNINGFILE"; then
             # Start from the global settings so the previous share's override cannot carry over
             [ $overrideFlag = 1 ] && getMoverSettings "$MOVERTUNINGCFGFILE"
             overrideFlag=1
@@ -1570,7 +1583,7 @@ createFilteredFilelist() {
                 mvlogger "=> Will smart move old files from $PRIMARYSTORAGENAME to $SECONDARYSTORAGENAME. Nothing will be moved from $SECONDARYSTORAGENAME to $PRIMARYSTORAGENAME"
             fi
             # the sync size limits only syncs, so it is applied by decideMoveActions, not by find
-            [ "$SYNCHRONIZECACHE" = "yes" ] && [ "$((SYNC_SIZE))" -gt 0 ] && mvlogger "Sync Size: only files smaller than ${SYNC_SIZE} MB are synced"
+            [ "$SYNCHRONIZECACHE" = "yes" ] && [ "$((SYNC_SIZE))" -gt 0 ] && mvlogger "Sync Size: only files smaller than ${SYNC_SIZE} MiB are synced"
         elif [ "$SHAREUSECACHE" = "only" ]; then
             if [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
                 mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:only). Rebalance shares option is selected"
@@ -1686,9 +1699,9 @@ createFilteredFilelist() {
             elif [ "$SIZE" -gt 0 ] && [ "$SHAREUSECACHE" = "yes" ] && [ "$SYNCHRONIZECACHE" = "yes" ]; then
                 # find would hide the smaller files from syncing too, and lastCacheSync would pass them: the planner keeps them instead
                 MOVE_MIN=$SIZE
-                mvlogger "Move Size applied when planning: files of ${SIZE} MB or less stay on $PRIMARYSTORAGENAME and are synced when due"
+                mvlogger "Move Size applied when planning: files of ${SIZE} MiB or less stay on $PRIMARYSTORAGENAME and are synced when due"
             elif [ "$SIZE" -gt 0 ]; then
-                mvlogger "Adding Move Size: ${SIZE}"
+                mvlogger "Adding Move Size: ${SIZE} MiB"
                 FINDSTR="$FINDSTR -size +${SIZE}M"
             fi
         fi
@@ -2534,6 +2547,22 @@ chooseFilesInUseCheck() {
     fi
 }
 
+# namesOutsidePlan VAR INODE NAME...: succeeds when file INODE has more links than the NAMEs still holding it, setting
+# VAR to "<links> names, <names> planned"; like qpAll, it costs the caller no subshell
+namesOutsidePlan() {
+    local var=$1 inode=$2 name name_inode name_links planned=0 now=0
+    shift 2
+    for name; do
+        read -r name_inode name_links < <(stat -c '%i %h' -- "$name" 2>/dev/null) || continue
+        # a name that now holds another file is not one of this file's names
+        [ "$name_inode" != "$inode" ] && continue
+        planned=$((planned + 1))
+        [ "$name_links" -gt "$now" ] && now=$name_links
+    done
+    [ "$now" -gt "$planned" ] || return 1
+    printf -v "$var" '%s names, %s planned' "$now" "$planned"
+}
+
 # Succeeds when a path is in use or when FILES_IN_USE_CMD gives no answer, which it logs once per run through
 # processTheMoves' FILE_IN_USE_FAILURE_LOGGED
 filesInUse() {
@@ -3008,6 +3037,15 @@ processTheMoves() {
                 continue
             fi
 
+            # a name linked or renamed since planning is outside this row: moving the others would leave it behind as a
+            # second copy, so the row waits for a later run to plan it again. A sync keeps its source
+            if [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && namesOutsidePlan NAMES_NOW "$INODE" "${SYNCED_FILES_ARR[@]//\/.\//\/}"; then
+                mvlogger "Has names outside this run's plan ($NAMES_NOW), left for a later run: $SYNCED_FILES"
+                if [ "$STAGE_ROW" = 1 ]; then STAGED_INUSE[$chain_key]=linked; else LINKEDFILES=$((LINKEDFILES + NBFILES)); fi
+                [ "$ACTION" = "move from primary" ] && SYNCFAILED=1
+                continue
+            fi
+
             # An open name keeps its source copy alive, so moving it frees nothing: skip it like Unraid's move.
             # filesInUse takes an exclusive lease at this point, or uses fuser when leases are unavailable.
             if [ "$MOVE_IN_USE" != "yes" ] && [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && [ "$NBFILES" -gt 0 ] && filesInUse "${SYNCED_FILES_ARR[@]//\/.\//\/}"; then
@@ -3017,9 +3055,9 @@ processTheMoves() {
                 [ "$ACTION" = "move from primary" ] && SYNCFAILED=1
                 continue
             fi
-            # a chain whose staged move was in use is left whole for a later run; its sync mark must wait too
+            # a chain whose staged move was in use or had names outside the plan is left whole for a later run; its sync mark must wait too
             if [ "$ACTION" = "sync unattended to secondary" ] && [ -n "${STAGED_INUSE[$chain_key]}" ]; then
-                INUSEFILES=$((INUSEFILES + NBFILES))
+                if [ "${STAGED_INUSE[$chain_key]}" = linked ]; then LINKEDFILES=$((LINKEDFILES + NBFILES)); else INUSEFILES=$((INUSEFILES + NBFILES)); fi
                 SYNCFAILED=1
                 continue
             fi
@@ -3362,6 +3400,7 @@ processTheMoves() {
     done
 
     [ "$INUSEFILES" -gt 0 ] && mvlogger "$INUSEFILES files were in use and stay on the source until a later run"
+    [ "$LINKEDFILES" -gt 0 ] && mvlogger "$LINKEDFILES files have names outside this run's plan and stay on the source until a later run"
     mvlogger "$(titleLine "Cleaning up" '-')"
     movesEnd
     moverStep "Cleaning up"
@@ -3391,24 +3430,14 @@ processTheMoves() {
         awk -F'|' '$11 ~ /^sync / { found = 1; exit } END { exit !found }' "$MOVER_ACTIONLIST"; then
         EPOCH=$(date --date="${NOW:0:4}-${NOW:5:2}-${NOW:8:2} ${NOW:11:2}:${NOW:13:2}:${NOW:15:2}" +%s)
 
-        mvlogger "Set last sync date in config file/s: $EPOCH = $NOW"
-        # Check main config and overrides if last sync date exist, then edit or add it to configs
-        for config_file in "$MOVERTUNINGCFGFILE" "${MOVERTUNING_OVERRIDE_CFGFOLDER}"/*.cfg; do
-            # If config file exist
-            if [[ -f "$config_file" ]]; then
-                # an override is read only while it is active, so an inactive one keeps its mark for when it is enabled again
-                if grep -qs '^synchronizeCache="yes"' "$config_file" && { [ "$config_file" = "$MOVERTUNINGCFGFILE" ] || grep -qs 'moverOverride="yes"' "$config_file"; }; then
-                    if grep -q "lastCacheSync=" "$config_file"; then
-                        sed -i "s/lastCacheSync=.*$/lastCacheSync=\"$EPOCH\"/" "$config_file"
-                    else
-                        # a file without a final newline would glue the mark onto its last key
-                        [ -n "$(tail -c 1 "$config_file")" ] && echo >>"$config_file"
-                        echo "lastCacheSync=\"$EPOCH\"" >>"$config_file"
-                    fi
-                    mvDebuglogger "Sync Cache: $SYNCHRONIZECACHE, Previous CacheSync: $LASTCACHESYNC, New CacheSync: $EPOCH, Config File: $config_file" "Set Last Sync Date to Config"
-                fi
+        local config_file err
+        while IFS= read -r config_file; do
+            if err=$(cfg_set "$config_file" lastCacheSync "$EPOCH" 2>&1); then
+                mvlogger "Set last sync date in $config_file: $EPOCH = $NOW"
+            else
+                mvlogger "Could not set last sync date in $config_file${err:+ (${err##*: })}"
             fi
-        done
+        done < <(printf '%s' "$SYNC_MARK_READ" | sort -u)
     fi
 
     restore_turbo
@@ -3518,7 +3547,7 @@ start() {
     mvlogger "Starting Mover tuning plugin ..."
 
     #mvlogger "$(titleLine echo "Mover Tuning Plugin version $(grep -oP 'version=\K[^"]+' "$MOVERTUNINGCFGFILE")" '*')"
-    mvlogger "$(titleLine "Mover Tuning Plugin version $(grep "^version=" "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" '*')"
+    mvlogger "$(titleLine "Mover Tuning Plugin version $(cfg_read "$MOVERTUNINGCFGFILE" version)" '*')"
     mvlogger "Run by: $RUN_METHOD"
 
     # Convert flags to readable text
@@ -3634,12 +3663,7 @@ start() {
 
     #Reset run-once settings; a test mode run synced and rebalanced nothing, so it keeps them
     if [ ! -e $SOFTSTOPFILE ] && [ "$TESTMODE" != "yes" ]; then
-        for config_file in "$MOVERTUNINGCFGFILE" "${MOVERTUNING_OVERRIDE_CFGFOLDER}"/*.cfg; do
-            # If config file exist
-            if [ -f "$config_file" ]; then
-                resetRunOnceMoverSettings "$config_file"
-            fi
-        done
+        resetRunOnceMoverSettings
     fi
 
     mvDebuglogger "Reset run-once settings completed" "run-once settings END"
@@ -3859,7 +3883,7 @@ resume() {
 
 # Function to display usage
 usage() {
-    echo "Mover Tuning Plugin version $(grep "version=" "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)"
+    echo "Mover Tuning Plugin version $(cfg_read "$MOVERTUNINGCFGFILE" version)"
     echo
     echo "Usage:"
     if version_ge "$UNRAID_VERSION" "7.2.1"; then
@@ -3906,39 +3930,72 @@ descends_from() {
     return 1
 }
 
-# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page: next = earliest start (epoch),
-# cooldown = seconds, backoff = yes while runs leave the pool at or above its level, after = the % the last run left.
+# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page; the keys are those watchdog_set
+# writes. A pool backs off while runs leave it at or above its level.
 watchdog_get() {
     grep "^$2=" "$1" 2>/dev/null | cut -d '"' -f 2
 }
 
+# $1 file, $2 next (epoch), $3 cooldown (s), $4 backoff, $5 level. Backing off, $6 to $8 (the %, bytes used and pool size a run
+# left) set after, early and earlyby (bytes), kept if unreadable, and move earlyfrom (epoch) an hour on; without them all are kept
 watchdog_set() {
-    printf 'next="%s"\ncooldown="%s"\nbackoff="%s"\nafter="%s"\nlevel="%s"\n' "$2" "$3" "$4" "$5" "$6" >"$1"
+    local after="" early="" earlyby="" from=""
+    if [ "$4" = yes ] && [[ "$7" =~ ^[0-9]+$ ]] && [[ "$8" =~ ^[1-9][0-9]*$ ]]; then
+        after=$6
+        early=$(watchdog_early_bytes "$7" "$8") && earlyby=$((early - $7))
+    elif [ "$4" = yes ]; then
+        after=$(watchdog_get "$1" after) early=$(watchdog_get "$1" early) earlyby=$(watchdog_get "$1" earlyby)
+    fi
+    if [ "$4" = yes ] && [ "$#" -ge 6 ]; then
+        from=$(($(date +%s) + 3600))
+    elif [ "$4" = yes ]; then
+        from=$(watchdog_get "$1" earlyfrom)
+    fi
+    # written aside, then renamed over the state, so the page never reads it half-written; the dot keeps it out of the page's glob
+    local tmp="${1%/*}/.${1##*/}.$$"
+    if printf 'next="%s"\ncooldown="%s"\nbackoff="%s"\nlevel="%s"\nafter="%s"\nearly="%s"\nearlyby="%s"\nearlyfrom="%s"\n' \
+        "$2" "$3" "$4" "$5" "$after" "$early" "$earlyby" "$from" >"$tmp"; then mv -f "$tmp" "$1"; else rm -f "$tmp"; fi
+}
+
+# Prints the bytes used at which a pool that a run left at $1 of $2 bytes tries again early: once new files fill half
+# the free space, at most 5% of the pool. Prints nothing when the pool is full.
+watchdog_early_bytes() {
+    local step=$((($2 - $1) / 2))
+    [ "$step" -gt $(($2 / 20)) ] && step=$(($2 / 20))
+    [ "$step" -gt 0 ] && echo $(($1 + step))
+}
+
+# Succeeds when, at $2 bytes used and time $3, state file $1's early level is reached and its earlyfrom has come
+watchdog_early_due() {
+    local early from
+    early=$(watchdog_get "$1" early) from=$(watchdog_get "$1" earlyfrom)
+    [[ "$early" =~ ^[0-9]+$ ]] && [[ "$from" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[0-9]+$ ]] &&
+        [ "$2" -ge "$early" ] && [ "$3" -ge "$from" ]
 }
 
 # Cache watchdog, run by cron every 5 minutes (updateCron.php): starts a run between scheduled runs when the
 # primary pool of a cache:yes share reaches watchdogThreshold. Must stay silent and cheap when there is nothing to do.
 watchdog() {
-    local threshold global moving override share pool level state now next after cooldown first=""
+    local threshold global moving override share pool level state now next early cooldown first=""
     local -A pools=() used=() due=() backoff=()
-    [ "$(grep '^watchdog=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = "yes" ] || exit 0
+    [ "$(cfg_read "$MOVERTUNINGCFGFILE" watchdog)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
     # a paused run keeps the pid file: once a pool reaches its trigger level, the watchdog resumes it instead of starting one
     if [ -f "$PIDFILE" ] && ! pausedRun; then
         exit 0
     fi
-    threshold=$(grep '^watchdogThreshold=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-    [[ "$threshold" =~ ^[0-9]+$ ]] || threshold=90
-    global=$(grep '^movingThreshold=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
-    [[ "$global" =~ ^[0-9]+$ ]] || global=85
+    threshold=$(cfg_read "$MOVERTUNINGCFGFILE" watchdogThreshold)
+    whole threshold "$threshold" 100 || threshold=90
+    global=$(cfg_read "$MOVERTUNINGCFGFILE" movingThreshold)
+    whole global "$global" 100 || global=85
     # a cache:yes share's pool counts from the higher of the trigger level and the share's moving threshold, below which the
     # run skips the share; an override with moverOverride="yes" may set its own threshold, as getMoverSettings reads it
     while IFS='|' read -r share pool; do
         [ -d "/mnt/$pool" ] || continue
         moving=$global
-        if grep -qs 'moverOverride="yes"' "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg"; then
-            override=$(grep '^movingThreshold=' "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" | cut -d '"' -f 2)
-            [[ "$override" =~ ^[0-9]+$ ]] && moving=$override
+        if overrideActive "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg"; then
+            override=$(cfg_read "$MOVERTUNING_OVERRIDE_CFGFOLDER/$share.cfg" movingThreshold)
+            whole moving "$override" 100
         fi
         level=$((moving > threshold ? moving : threshold))
         if [ -z "${pools[$pool]}" ] || [ "$level" -lt "${pools[$pool]}" ]; then
@@ -3963,10 +4020,11 @@ watchdog() {
         used[$pool]=$POOLPCTUSED
         backoff[$pool]=$(watchdog_get "$state" backoff)
         next=$(watchdog_get "$state" next)
-        after=$(watchdog_get "$state" after)
+        # a state written before early levels in bytes has no earlyfrom: try now, so the run measures the pool
+        [ "${backoff[$pool]}" = yes ] && [ -z "$(watchdog_get "$state" earlyfrom)" ] && next=""
         # the cooldown keeps a pool that stays full from starting a run every check; one that is backing off tries
-        # sooner once it grows 5 points past what its last run left, as the new files may be movable
-        if [ "${backoff[$pool]}" = yes ] && [[ "$after" =~ ^[0-9]+$ ]] && [ "$POOLPCTUSED" -ge $((after + 5)) ]; then
+        # sooner, at most once an hour, once new files reach its early level, as they may be movable
+        if [ "${backoff[$pool]}" = yes ] && watchdog_early_due "$state" "$POOLBYTEUSED" "$now"; then
             due[$pool]=1
         elif ! [[ "$next" =~ ^[0-9]+$ ]] || [ "$now" -ge "$next" ]; then
             due[$pool]=1
@@ -3981,7 +4039,7 @@ watchdog() {
         for pool in "${!used[@]}"; do
             (resume) >/dev/null
             [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is at ${used[$pool]}%, at or above the trigger level of ${pools[$pool]}%. Resuming the paused Mover Tuning run."
-            NOTIFY=$(grep '^notify=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
+            NOTIFY=$(cfg_read "$MOVERTUNINGCFGFILE" notify)
             unraid_notify "$(translate_text "Cache watchdog: %s is at %s, at or above the trigger level of %s. Resuming the paused Mover Tuning run." "$pool" "${used[$pool]}%" "${pools[$pool]}%")" "warning"
             break
         done
@@ -4012,30 +4070,46 @@ watchdog() {
         cooldown=3600
         [ "${backoff[$pool]}" = yes ] && cooldown=$(watchdog_get "$state" cooldown)
         [[ "$cooldown" =~ ^[0-9]+$ ]] || cooldown=3600
-        watchdog_set "$state" $((now + cooldown)) "$cooldown" "${backoff[$pool]:-no}" "$(watchdog_get "$state" after)" "${pools[$pool]}"
+        watchdog_set "$state" $((now + cooldown)) "$cooldown" "${backoff[$pool]:-no}" "${pools[$pool]}"
         [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is at ${used[$pool]}%, at or above the trigger level of ${pools[$pool]}%. Starting Mover Tuning."
     done
     # a pool that is backing off retries without a notice; the settings page shows its state
     if [ "${backoff[$first]}" != yes ]; then
-        NOTIFY=$(grep '^notify=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)
+        NOTIFY=$(cfg_read "$MOVERTUNINGCFGFILE" notify)
         unraid_notify "$(translate_text "Cache watchdog: %s is at %s, at or above the trigger level of %s. Starting Mover Tuning." "$first" "${used[$first]}%" "${pools[$first]}%")" "warning"
     fi
     wait "$run"
+    # the run covered every pool: one still backing off keeps its next try and takes its early level from what the run left
+    # (the old one if unreadable), an hour from now at the earliest; one now under its level stops backing off
+    for pool in "${!pools[@]}"; do
+        state="$WATCHDOGSTAMP.$pool"
+        [ "$(watchdog_get "$state" backoff)" = yes ] || continue
+        pool_usage "$pool"
+        if [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] && [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
+            rm -f "$state"
+            continue
+        fi
+        watchdog_set "$state" "$(watchdog_get "$state" next)" "$(watchdog_get "$state" cooldown)" yes "${pools[$pool]}" \
+            "$POOLPCTUSED" "$POOLBYTEUSED" "$POOLSIZE"
+    done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
-    [ "$(grep '^testmode=' "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" = yes ] && exit 0
-    # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day
+    [ "$(cfg_read "$MOVERTUNINGCFGFILE" testmode)" = yes ] && exit 0
+    # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day; one it cannot
+    # measure keeps its state as the run's start wrote it, and the refresh above if it is backing off
     for pool in "${!due[@]}"; do
         state="$WATCHDOGSTAMP.$pool"
         pool_usage "$pool"
-        if ! [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
-            watchdog_set "$state" $((now + 3600)) 3600 no "" "${pools[$pool]}"
+        [[ "$POOLPCTUSED" =~ ^[0-9]+$ ]] || continue
+        if [ "$POOLPCTUSED" -lt "${pools[$pool]}" ]; then
+            watchdog_set "$state" $((now + 3600)) 3600 no "${pools[$pool]}"
             continue
         fi
         cooldown=$(watchdog_get "$state" cooldown)
         [[ "$cooldown" =~ ^[0-9]+$ ]] || cooldown=3600
         cooldown=$((cooldown * 2 > 86400 ? 86400 : cooldown * 2))
-        watchdog_set "$state" $(($(date +%s) + cooldown)) "$cooldown" yes "$POOLPCTUSED" "${pools[$pool]}"
-        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h, or sooner if it reaches $((POOLPCTUSED + 5))%."
+        watchdog_set "$state" $(($(date +%s) + cooldown)) "$cooldown" yes "${pools[$pool]}" "$POOLPCTUSED" "$POOLBYTEUSED" "$POOLSIZE"
+        early=$(watchdog_get "$state" earlyby)
+        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: $pool is still at $POOLPCTUSED% after the run, so what is left cannot be moved now. Next try in $((cooldown / 3600)) h${early:+, or sooner once it holds $(bytes_to_human "$early") more}."
     done
     exit 0
 }

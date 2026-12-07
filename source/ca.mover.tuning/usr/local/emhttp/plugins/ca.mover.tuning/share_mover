@@ -8,6 +8,8 @@ read -r -d '' mt_argv0 </proc/$$/cmdline
 PIDFILE="/var/run/mover.pid"
 UNRAIDCFGFILE="/boot/config/share.cfg"
 MOVERTUNINGCFGFILE="/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg"
+# shellcheck source=cfg.sh source-path=SCRIPTDIR
+. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cfg.sh" || exit 1
 LOGLEVEL=0
 
 # Wraps a path for a log message: the debug package ends a path at the quote, so an
@@ -98,7 +100,7 @@ if [ -f $UNRAIDCFGFILE ]; then
     fi
 fi
 
-[ ! -f "$MOVERTUNINGCFGFILE" ] || mvlogger "$(titleLine "Mover Tuning Plugin version $(grep "version=" "$MOVERTUNINGCFGFILE" | cut -d '"' -f 2)" '*')"
+[ ! -f "$MOVERTUNINGCFGFILE" ] || mvlogger "$(titleLine "Mover Tuning Plugin version $(cfg_read "$MOVERTUNINGCFGFILE" version)" '*')"
 
 #Test input variables
 if [ -z "$1" ]; then

@@ -17,7 +17,9 @@ Allow force mover schedule to run during a parity checkrebuild=Разрешит�
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Все настройки плагина возвращаются к значениям по умолчанию, включая расписание Mover Tuning, расписание принудительного перемещения и наблюдение за кэшем, а переопределённые настройки всех шар удаляются.
 Array → Cache=Массив → Кэш
 A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Всего %s файлов и %s папок общим объемом %s были успешно перемещены/синхронизированы плагином Mover Tuning. Затраченное время: %s
-Backing off %s still %s after last run Next try %s, or at %s=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s или при %s.
+Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s или начиная с %s, когда он займет еще %s.
+Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s или раньше, когда он займет еще %s.
+Backing off %s still %s after last run Next try %s=Пауза: %s все еще %s после последнего запуска. Следующая попытка %s.
 Before proceeding, click on an option or press F1 to read detailed descriptions of all settings=Перед продолжением нажмите на параметр или F1, чтобы прочитать подробные описания всех настроек.
 by=от
 Cache disk not enabled=Кэш-диск не включён!
@@ -101,7 +103,7 @@ Move files off Primary cache based on age=Перемещать файлы с о�
 Move files that are greater than this many days old=Перемещать файлы старше указанного количества дней
 Move files that are greater than this sparseness=Перемещать файлы, разреженность которых превышает указанное значение
 Move files that are in use=Перемещать файлы, которые сейчас используются
-Move files that are larger than this size In MB=Перемещать файлы, размер которых превышает указанный (в МБ)
+Move files that are larger than this size In MiB=Перемещать файлы, размер которых превышает указанный (в МиБ)
 Move files tool=Инструмент перемещения файлов
 Move files to Primary cache based on age=Перемещать файлы на основной (<em>кэш-пул</em>) на основе возраста
 Move now=Переместить сейчас
@@ -128,7 +130,7 @@ Not a valid cron schedule it is not applied=Некорректное распи�
 Notify Mover Tuning plugin actions=Уведомлять о действиях плагина Mover Tuning
 not mounted stop writes to the share, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=не смонтирован: остановите запись в общий ресурс, переместите всё из %s в другое место, выполните zfs mount %s, затем верните всё обратно в %s, не заменяя уже имеющийся там файл: сохраните обе копии и сравните их
 Oldest first=Сначала самые старые
-Only move files larger than this in MB=Перемещать только файлы больше указанного размера (в МБ)
+Only move files larger than this in MiB=Перемещать только файлы больше указанного размера (в МиБ)
 Only move files that are older than this in days=Перемещать только файлы старше указанного количества дней
 Only move if above this threshold of used Primary cache space=Перемещать только если превышен этот порог используемого пространства основного (<em>кэш-пула</em>)
 Open=Открыть
@@ -162,7 +164,7 @@ Starting with Unraid 721, Mover Tuning plugin behavior has changed=Начина�
 Start Mover Tuning=Запустить Mover Tuning
 Summary=Сводка
 Sync files based on maximum size=Синхронизировать файлы на основе максимального размера
-Sync files that are smaller than this size In MB=Синхронизировать файлы меньше указанного размера (в МБ)
+Sync files that are smaller than this size In MiB=Синхронизировать файлы меньше указанного размера (в МиБ)
 Synchronize Primary files to Secondary=Синхронизировать файлы основного с вторичным
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Тестовый режим — Mover Tuning не будет перемещать/синхронизировать файлы (оригинальный Mover всё равно может запуститься, см. справку).
 TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=ТЕСТОВЫЙ РЕЖИМ: всего %s файлов и %s папок общим объёмом %s были бы перемещены/синхронизированы плагином Mover Tuning. Затраченное время: %s
@@ -226,6 +228,7 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 <p>Каждые 5 минут проверяет основной пул (<em>кэш</em>) каждой шары cache:<strong>yes</strong>. При достижении <strong>порога срабатывания наблюдения</strong> начинает обычный запуск Mover Tuning, не чаще раза в час для каждого пула, с одним уведомлением. Работает и во время проверки четности или восстановления диска.</p>
 <p>Это страховка, поэтому не отключайте расписание.</p>
 <p>Если запуск не может опустить пул ниже порога срабатывания, наблюдение ждет дольше перед следующим запуском: 2 ч, затем 4 ч, 8 ч … до 24 ч. Ожидание сбрасывается, как только пул опускается ниже порога срабатывания.</p>
+<p>Если во время ожидания пул продолжает заполняться, наблюдение запускается раньше: как только новые файлы займут половину места, которое его последний запуск оставил свободным, или 5 % пула, если это меньше, но не раньше чем через час после этого запуска. Состояние под <strong>Порог срабатывания наблюдения</strong> показывает, сколько еще должно поступить до этого.</p>
 :end
 
 :mover_tune_watchdogthreshold_plug:
@@ -360,19 +363,19 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 :end
 
 :mover_tune_sizef_plug:
-> Выберите <strong>да</strong>, если хотите перемещать файлы на основе их размера в <strong>МБ</strong>.
+> Выберите <strong>да</strong>, если хотите перемещать файлы на основе их размера в <strong>МиБ</strong>.
 :end
 
 :mover_tune_sizeinm_plug:
-> Укажите минимальный размер файла для перемещения (в **мегабайтах**).
+> Укажите минимальный размер файла для перемещения (в **МиБ**).
 :end
 
 :mover_tune_sizefsync_plug:
-> Выберите <strong>да</strong>, чтобы при синхронизации файлов, остающихся на основном хранилище шар cache:yes, копировались только файлы меньше указанного ниже размера (в <strong>МБ</strong>). Действует, пока для <strong>Синхронизировать файлы основного с вторичным</strong> выбрано <strong>Да</strong>, в том числе при повторной синхронизации. Файлы, возвращаемые на шары cache:prefer, и перебалансируемые файлы не ограничиваются.
+> Выберите <strong>да</strong>, чтобы при синхронизации файлов, остающихся на основном хранилище шар cache:yes, копировались только файлы меньше указанного ниже размера (в <strong>МиБ</strong>). Действует, пока для <strong>Синхронизировать файлы основного с вторичным</strong> выбрано <strong>Да</strong>, в том числе при повторной синхронизации. Файлы, возвращаемые на шары cache:prefer, и перебалансируемые файлы не ограничиваются.
 :end
 
 :mover_tune_sizeinmsync_plug:
-> Укажите максимальный размер файла для синхронизации (в **мегабайтах**).
+> Укажите максимальный размер файла для синхронизации (в **МиБ**).
 :end
 
 :mover_tune_sparsnessf_plug:
