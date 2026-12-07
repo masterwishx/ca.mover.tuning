@@ -1323,16 +1323,15 @@ on_flash
 gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
 touch -d '1 hour ago' "$SYNC_RECORD_FLASH"
 mkdir -p /mnt/cache/sh/d
-# a staged chain: its sync row counts the file, so the held move to the primary does not count it again
 mk other sh/u.txt
 { row 'move from primary' f sh/m.txt; row 'move from primary' d sh/d; row 'sync from primary' f sh/s.txt
-  row 'move unattended to primary' f sh/u.txt; row 'sync unattended to secondary' f sh/u.txt; } | list
+  row 'move unattended to primary' f sh/u.txt; } | list
 SYNC_RECORD_OK=yes
 PATH=$T/keepflash:$PATH run_moves
 log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": this run moves no file, as a restart would bring back their records; it still synchronizes"
 cache_is sh sh/d sh/m.txt sh/s.txt
 array_is sh sh/s.txt
-check "the staged file stays on the unattended storage" yes "$([ -f /mnt/other/sh/u.txt ] && echo yes || echo no)"
+check "the unattended file stays where it is" yes "$([ -f /mnt/other/sh/u.txt ] && echo yes || echo no)"
 counter NOTMOVEDFILES 2
 counter NOTMOVEDFOLDERS 1
 counter NOTMOVEDSIZE 4

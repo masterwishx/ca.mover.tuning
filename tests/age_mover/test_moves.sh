@@ -105,9 +105,9 @@ for tool in rsync move; do
     log_has 'Synchronizing  "/mnt/cache/./sh/x/f.txt"  to  "/mnt/user0/"'
     log_has "Set last sync date in $T/cfg: 1767323045 = 2026-01-02T030405"
 
-    begin "test mode counts an unattended file its staged move would deliver, as a real run does ($tool)" movefilesTool "$tool" synchronizeCache yes testmode yes
+    begin "test mode counts an unattended file it would move to the primary ($tool)" movefilesTool "$tool" testmode yes
     mk other sh/x/f.txt
-    { row 'move unattended to primary' f sh/x/f.txt; row 'sync unattended to secondary' f sh/x/f.txt; } | list
+    row 'move unattended to primary' f sh/x/f.txt | list
     run_moves
     holds other sh sh/x sh/x/f.txt
     check "nothing on the primary" no "$([ -e /mnt/cache/sh/x/f.txt ] && echo yes || echo no)"
@@ -116,21 +116,20 @@ for tool in rsync move; do
     counter VANISHEDFILES 0
     counter NOTMOVEDFILES 0
     log_lacks 'Gone from the source before its turn'
-    log_lacks 'Would not sync'
 
-    begin "an unattended folder staged to the primary, then synced ($tool)" movefilesTool "$tool" synchronizeCache yes
+    begin "an unattended folder moved to the primary ($tool)" movefilesTool "$tool"
     mkdir -p /mnt/other/sh/e
-    { row 'move unattended to primary' d sh/e; row 'sync unattended to secondary' d sh/e; } | list
+    row 'move unattended to primary' d sh/e | list
     run_moves
     # Unraid's move removes the folder; after rsync, the empty-folder pass does
     holds other sh
     cache_is sh sh/e
-    array_is sh sh/e
+    array_is
     counter MOVEDFOLDERS 1
 
-    begin "test mode syncs an unattended folder its staged move would deliver, as a real run does ($tool)" movefilesTool "$tool" synchronizeCache yes testmode yes
+    begin "test mode counts an unattended folder it would move to the primary ($tool)" movefilesTool "$tool" testmode yes
     mkdir -p /mnt/other/sh/e
-    { row 'move unattended to primary' d sh/e; row 'sync unattended to secondary' d sh/e; } | list
+    row 'move unattended to primary' d sh/e | list
     run_moves
     holds other sh sh/e
     cache_is
@@ -139,7 +138,6 @@ for tool in rsync move; do
     counter VANISHEDFOLDERS 0
     counter NOTMOVEDFOLDERS 0
     log_lacks 'Gone from the source before its turn'
-    log_lacks 'Would not sync'
 
     for mode in no yes; do
         begin "of two array disks' different files at one path, one moves and the other is left (testmode $mode, $tool)" movefilesTool "$tool" testmode "$mode"
@@ -173,21 +171,28 @@ for tool in rsync move; do
         counter MOVEDFILES 2
         counter NOTMOVEDFILES 0
 
-        begin "a sync from the array that fills the primary leaves a different unattended file where it is (testmode $mode, $tool)" movefilesTool "$tool" testmode "$mode" synchronizeCache yes
+        begin "a move from the array that fills the primary leaves a different unattended file where it is (testmode $mode, $tool)" movefilesTool "$tool" testmode "$mode"
         mk disk1 sh/p/f.txt
         mkdir -p /mnt/other/sh/p && printf 'longer\n' >/mnt/other/sh/p/f.txt
-        for r in 'sync from secondary' 'move unattended to primary' 'sync unattended to secondary'; do row "$r" f sh/p/f.txt; done | list
+        { row 'move from secondary' f sh/p/f.txt; row 'move unattended to primary' f sh/p/f.txt; } | list
         run_moves
         holds other sh sh/p sh/p/f.txt
         array_is
         log_has 'Left where it is: "/mnt/other/sh/p/f.txt" differs from what is already at "/mnt/cache/sh/p/f.txt"'
+        if [ "$mode" = no ]; then
+            content_is /mnt/cache/sh/p/f.txt x
+            holds disk1 sh sh/p
+        else
+            cache_is
+            holds disk1 sh sh/p sh/p/f.txt
+        fi
         counter MOVEDFILES 1
         counter PRIMARYCONFLICTFILES 1
     done
 
-    begin "a different file on the primary is replaced by no move or sync from the secondary ($tool)" movefilesTool "$tool"
+    begin "a different file on the primary is replaced by no move from the secondary ($tool)" movefilesTool "$tool"
     mk disk1 sh/p/f.txt sh/p/g.txt
-    { row 'move from secondary' f sh/p/f.txt; row 'sync from secondary' f sh/p/g.txt; } | list
+    { row 'move from secondary' f sh/p/f.txt; row 'move from secondary' f sh/p/g.txt; } | list
     mkdir -p /mnt/cache/sh/p
     # f.txt: the size of its copy on the secondary, another date
     printf 'y\n' >/mnt/cache/sh/p/f.txt
@@ -201,7 +206,6 @@ for tool in rsync move; do
     log_count 2 'Left where it is:'
     counter PRIMARYCONFLICTFILES 2
     counter NOTMOVEDFILES 0
-    counter SYNCFAILED 0
     counter REMAINING_ARRAY_FILES 0
 
     begin "a different file on the primary is replaced by no move from unattended storage, staged or not ($tool)" movefilesTool "$tool" synchronizeCache yes
