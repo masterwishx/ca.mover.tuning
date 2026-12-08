@@ -1163,6 +1163,18 @@ run_moves
 recorded user0/sh/k.txt
 log_lacks "cannot note this run's moves"
 
+begin "a run that could not restore the record keeps its copy on the flash drive when it moves no file" synchronizeCache yes
+mk cache sh/s.txt
+mkdir -p "$T/record"
+on_flash
+printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' | gzip >"$SYNC_RECORD_FLASH"
+cp "$SYNC_RECORD_FLASH" "$T/flash.kept"
+row 'sync from primary' f sh/s.txt | list
+SYNC_RECORD_OK=no
+run_moves
+check "the copy on the flash drive stays as it is" "" "$(cmp "$T/flash.kept" "$SYNC_RECORD_FLASH" 2>&1)"
+log_lacks "cannot note this run's moves"
+
 begin "a run that could not read a record in a folder not the mover's leaves it when it moves a file" synchronizeCache yes
 mk cache sh/n.txt
 mkdir -p "$T/elsewhere"
