@@ -185,4 +185,8 @@ This was originally created by [Squid](https://github.com/Squidly271).
 
 @2025 – Updated by [masterwishx](https://github.com/masterwishx/ca.mover.tuning).
 
-@2026 – Updated by [masterwishx](https://github.com/masterwishx/ca.mover.tuning) and [chodeus](https://github.com/chodeus), with contributions by [Joly0](https://github.com/Joly0), [coppit](https://github.com/coppit).
+@2026 – Updated by [masterwishx](https://github.com/masterwishx/ca.mover.tuning) and [chodeus](https://github.com/chodeus), with contributions by [2026 commit contributors](https://github.com/masterwishx/ca.mover.tuning/graphs/contributors?from=2026-01-01&to=2026-12-31).
+
+### All contributors
+
+[![All contributors](https://contrib.rocks/image?repo=masterwishx/ca.mover.tuning)](https://github.com/masterwishx/ca.mover.tuning/graphs/contributors)
