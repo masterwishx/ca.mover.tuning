@@ -193,9 +193,12 @@ for tool in rsync move; do
     mk disk1 sh/p/f.txt sh/p/g.txt
     { row 'move from secondary' f sh/p/f.txt; row 'sync from secondary' f sh/p/g.txt; } | list
     mkdir -p /mnt/cache/sh/p
-    printf 'newer edit\n' | tee /mnt/cache/sh/p/f.txt >/mnt/cache/sh/p/g.txt
+    # f.txt: the size of its copy on the secondary, another date
+    printf 'y\n' >/mnt/cache/sh/p/f.txt
+    touch -d @1700000000 /mnt/cache/sh/p/f.txt
+    printf 'newer edit\n' >/mnt/cache/sh/p/g.txt
     run_moves
-    content_is /mnt/cache/sh/p/f.txt "newer edit"
+    content_is /mnt/cache/sh/p/f.txt "y"
     content_is /mnt/cache/sh/p/g.txt "newer edit"
     holds disk1 sh sh/p sh/p/f.txt sh/p/g.txt
     log_has 'Left where it is: "/mnt/disk1/sh/p/f.txt" differs from what is already at "/mnt/cache/sh/p/f.txt", which the share shows; remove the copy you do not want'
