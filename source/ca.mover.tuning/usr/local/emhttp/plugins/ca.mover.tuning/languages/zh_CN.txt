@@ -199,6 +199,7 @@ User shares not enabled=用户共享未启用
 Very Low=很低
 View=查看
 Want to support the developer and say Thank You=想支持开发者并说声**谢谢**吗？
+Warning cannot read or update the sync record %s this run does not use it to pick files, and records nothing=警告：无法读取或更新同步记录 %s：本次运行不会用它来选择文件，也不会记录任何内容。
 Watchdog trigger level=看门狗触发阈值
 Watchdog trigger level raised to %1 to stay above the moving threshold=看门狗触发阈值已升至 %1，以保持高于移动阈值。
 We=我们

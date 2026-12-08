@@ -200,6 +200,7 @@ User shares not enabled=Les parts utilisateur ne sont pas activées !
 Very Low=Très faible
 View=Afficher
 Want to support the developer and say Thank You=Vous souhaitez soutenir le développeur et dire **Merci** ?
+Warning cannot read or update the sync record %s this run does not use it to pick files, and records nothing=Avertissement : impossible de lire ou de mettre à jour le registre de synchronisation %s : cette exécution ne s’en sert pas pour choisir les fichiers, et n’enregistre rien.
 Watchdog trigger level=Seuil de déclenchement de la surveillance
 Watchdog trigger level raised to %1 to stay above the moving threshold=Seuil de déclenchement de la surveillance augmenté à %1 pour rester au-dessus du seuil de déplacement.
 We=Nous

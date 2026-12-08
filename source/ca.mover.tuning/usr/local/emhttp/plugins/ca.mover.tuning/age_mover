@@ -2078,18 +2078,34 @@ holdPartialHardlinks() {
 # the record the planner reads, with the changes a stopped run left applied; SYNC_RECORD_OK=no when it cannot be read or
 # updated: the planner then picks files without it, and the run records nothing
 syncRecordLoad() {
-    local dir=${SYNC_RECORD%/*}
-    SYNC_RECORD_OK=yes
-    # /tmp is open to all: a folder or link someone else made there, or one others can write to, is never written through
-    if { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && [ ! -L "$dir" ] && [ -O "$dir" ] &&
-        [ -z "$(find "$dir" -maxdepth 0 -perm /022)" ]; then
+    SYNC_RECORD_OK=yes SYNC_RECORD_FORGOT=""
+    if { [ -d "${SYNC_RECORD%/*}" ] || mkdir -m 700 "${SYNC_RECORD%/*}" 2>/dev/null; } && syncRecordOwnDir; then
         # the temporary records (mktemp's six characters) of a merge a stop cut short
         rm -f -- "$SYNC_RECORD".??????
         # a record that is there but not a file is never read as an empty one
         { [ ! -e "$SYNC_RECORD" ] || [ -f "$SYNC_RECORD" ]; } && syncRecordRestore && syncRecordMerge && return
     fi
     SYNC_RECORD_OK=no
-    mvlogger "Warning: cannot read or update the sync record $(qp "$SYNC_RECORD"): this run does not use it to pick files, and records nothing"
+    # a notice too, as the help asks for a Resynchronize after it, with logging off as well
+    mvlogger_t "Warning: cannot read or update the sync record %s: this run does not use it to pick files, and records nothing" \
+        "warning" "$(qp "$SYNC_RECORD")"
+}
+
+# whether the record's folder is the run's own: /tmp is open to all, so a folder or link someone else made there, or one
+# others can write to, is never written through
+syncRecordOwnDir() {
+    local dir=${SYNC_RECORD%/*}
+    [ -d "$dir" ] && [ ! -L "$dir" ] && [ -O "$dir" ] && [ -z "$(find "$dir" -maxdepth 0 -perm /022)" ]
+}
+
+# a move this run cannot note: the record still names the copy it took, which a later run would read as synced, so it goes
+# and that run starts with none (syncRecordUnsave took the copy on the flash drive)
+syncRecordForget() {
+    [ "$SYNC_RECORD_FORGOT" != yes ] || return 0
+    SYNC_RECORD_FORGOT=yes
+    [ -f "$SYNC_RECORD" ] && syncRecordOwnDir || return 0
+    rm -f -- "$SYNC_RECORD" 2>/dev/null && return
+    mvlogger "Warning: cannot remove the sync record $(qp "$SYNC_RECORD"), which names copies this run moved: a later run can skip their sync"
 }
 
 # no record in RAM (after a restart): the one its copy on the flash drive holds, dated as the copy; a copy that does not
@@ -2187,9 +2203,10 @@ syncRecordMerge() {
 # a move takes out the keys of the copy it took and of the one it replaced; keys mirror record_key() in decideMoveActions
 syncRecordNote() {
     local key=${DESTINATION#/mnt/}/$1 line from=${SOURCE#/mnt/}
-    [ "$SYNC_RECORD_OK" = yes ] && [ "$FILETYPE" = f ] || return 0
+    [ "$FILETYPE" = f ] || return 0
     case "$ACTION" in
     "sync from primary" | "sync unrecorded from primary" | "sync unattended to secondary")
+        [ "$SYNC_RECORD_OK" = yes ] || return 0
         # a copy gone again, or one rsync reported an error for ($2), is left out, so a later run syncs it again
         [ "$2" = 0 ] || return 0
         line=$(stat -c '%s|%.9Y|%.9Z' "$DESTINATION/$1" 2>/dev/null) || return 0
@@ -2198,6 +2215,7 @@ syncRecordNote() {
         line="+$line|$key"
         ;;
     "move "*)
+        [ "$SYNC_RECORD_OK" = yes ] || { syncRecordForget; return 0; }
         # the record names a copy on an array disk, or on /mnt/user, by user0
         [[ ! "$from" =~ ^(disk[0-9]+|user)$ ]] || from=user0
         line="-$from/$1"$'\n'"-$key"
@@ -2207,6 +2225,7 @@ syncRecordNote() {
     printf '%s\n' "$line" 2>/dev/null >>"$SYNC_RECORD.changes" && return
     SYNC_RECORD_OK=no
     mvlogger "Warning: cannot write to $(qp "$SYNC_RECORD.changes"): this run records nothing more in the sync record"
+    [[ "$ACTION" != "move "* ]] || syncRecordForget
 }
 
 decideMoveActions() {
@@ -2738,6 +2757,18 @@ differentTargets() {
     done
 }
 
+# after an unrecorded sync, true when a file that arrived at name $1 during the copy, which rsync --backup kept, has its place
+# back; one that is a copy of the source, which rsync --hard-links replaced with a link, is removed
+putBackKept() {
+    local k=$DESTINATION/$1$KEPT_SUFFIX
+    [ -e "$k" ] || [ -L "$k" ] || return 1
+    if same_copy "$SOURCE/$1" "$k" || [ "$k" -ef "$DESTINATION/$1" ]; then
+        logged rm -f -- "$k"
+        return 1
+    fi
+    logged mv -f -T -- "$k" "$DESTINATION/$1"
+}
+
 # logs line $1 for a name left for something else in its place, up to DIFFER_LIST_MAX names a run
 listDiffer() {
     DIFFERNAMES=$((DIFFERNAMES + 1))
@@ -2874,6 +2905,8 @@ placeHeld() {
         p+=/${rest%%/*}
         rest=${rest#*/}
         HELD_AT=$p
+        # test mode: a file or link an earlier row's simulated transfer put there
+        [ -z "${TEST_THERE[$p]}" ] || [ "${TEST_THERE[$p]}" = d ] || return 0
         [ ! -L "$p" ] || return 0
         [ ! -e "$p" ] || [ -d "$p" ] || return 0
     done
@@ -3552,6 +3585,11 @@ processTheMoves() {
             fi
             # a folder row carries only the folder: files that appeared in it since planning were never filtered or checked for use
             [ "$FILETYPE" = "d" ] && RSYNC_CMD+=(--no-recursive --dirs)
+            # an unrecorded sync replaces nothing: a file that arrives at a name while rsync copies is kept (putBackKept)
+            if [ "$ACTION" = "sync unrecorded from primary" ]; then
+                KEPT_SUFFIX=$(installTmpName "kept$SRANDOM")
+                RSYNC_CMD+=(--backup "--suffix=$KEPT_SUFFIX")
+            fi
 
             # print to debug $SYNCED_FILES $FILEPATH
             #mvDebuglogger "SYNCED_FILES= $SYNCED_FILES" "SYNCED_FILES"
@@ -3798,10 +3836,16 @@ processTheMoves() {
             if [ "$TESTMODE" != "yes" ]; then
                 arrived=0
                 vanished=0
+                conflicted=0
                 noted=()
                 for f in "${SYNCED_FILES_ARR[@]}"; do
                     rel=${f#"$SOURCE/./"}
                     reason="" still=0
+                    if [ "$ACTION" = "sync unrecorded from primary" ] && putBackKept "$rel"; then
+                        listDiffer "Not synchronized: something else arrived at $(qp "$DESTINATION/$rel") as it was copied; move it aside to synchronize $(qp "$SOURCE/$rel")"
+                        conflicted=$((conflicted + 1))
+                        continue
+                    fi
                     if [ -n "${GONE_BEFORE[$f]}" ]; then
                         reason="Gone from the source before its turn"
                     # Unraid's move takes its own way there
@@ -3836,7 +3880,9 @@ processTheMoves() {
                     arrived=$((arrived + 1))
                     noted+=("$rel")
                 done
-                left=$((arrived + vanished))
+                # a name left for a file that arrived counts as one left for a file already there
+                SYNCCONFLICTFILES=$((SYNCCONFLICTFILES + conflicted))
+                left=$((arrived + vanished + conflicted))
                 # rsync never gets a name that was already gone, so any exit code is its own error, except 24 when names vanished mid-transfer
                 if [ "$rc" != 0 ] && ! { [ "$rc" = 24 ] && [ "$vanished" -gt 0 ]; }; then tool_error=1; fi
                 for rel in "${noted[@]}"; do syncRecordNote "$rel" "$tool_error"; done

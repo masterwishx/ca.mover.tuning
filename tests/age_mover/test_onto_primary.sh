@@ -501,6 +501,18 @@ for mode in no yes; do
     [ $mode = yes ] || counter NOTMOVEDFILES 1
 done
 
+for mode in no yes; do
+    start "a file row onto the primary$([ $mode = yes ] && echo ', in test mode,') keeps a file an earlier row puts on its way" \
+        movefilesTool rsync testmode $mode
+    mk disk1 sh/p/q
+    mk disk2 sh/p
+    { row 'move from secondary' f sh/p; row 'move from secondary' f sh/p/q; } | list
+    run_moves
+    holds disk1 sh sh/p sh/p/q
+    log_has "$([ $mode = yes ] && echo 'TEST MODE: ')Left where it is, as the primary holds a file or a link at \"/mnt/cache/sh/p\", where the mover needs a folder: \"/mnt/disk1/sh/p/q\""
+    counter MOVEDFILES 1
+done
+
 start "test mode leaves a staged file's sync when a link on its way on the primary holds its move" synchronizeCache yes testmode yes
 mk other sh/x/f.txt
 mkdir -p /mnt/disk1/sh

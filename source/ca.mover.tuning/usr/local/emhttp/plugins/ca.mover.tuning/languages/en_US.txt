@@ -202,6 +202,7 @@ User shares not enabled=User shares not enabled!
 Very Low=
 View=
 Want to support the developer and say Thank You=Want to support the developer and say **Thank You**?
+Warning cannot read or update the sync record %s this run does not use it to pick files, and records nothing=Warning: cannot read or update the sync record %s: this run does not use it to pick files, and records nothing.
 Watchdog trigger level=
 Watchdog trigger level raised to %1 to stay above the moving threshold=Watchdog trigger level raised to %1 to stay above the moving threshold.
 We=

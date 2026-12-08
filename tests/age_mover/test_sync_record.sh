@@ -110,6 +110,43 @@ ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(printf '%s\n' 'normal|No files were moved/synced by Mover Tuning plugin. Elapsed time:  1 sec' \
     'warning|1 files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.')"
 
+begin "a file that arrives in its place on the secondary storage while it is copied keeps that place" synchronizeCache yes
+mk cache sh/c.txt
+old sh/c.txt
+plan sh/c.txt
+actions "sync unrecorded from primary: sh/c.txt"
+# a stand-in rsync that writes another file at the name before the real one copies
+printf '#!/bin/bash\nmkdir -p /mnt/user0/sh && printf "arrived\\n" >/mnt/user0/sh/c.txt\nexec %q "$@"\n' \
+    "$(PATH=${PATH#"$T/bin:"} command -v rsync)" >"$T/bin/rsync"
+chmod 755 "$T/bin/rsync"
+hash -r
+run_moves
+cache_is sh sh/c.txt
+array_is sh sh/c.txt
+check "the file that arrived keeps its content" arrived "$(cat /mnt/user0/sh/c.txt)"
+log_has 'Not synchronized: something else arrived at "/mnt/user0/sh/c.txt" as it was copied; move it aside to synchronize "/mnt/cache/sh/c.txt"'
+recorded
+counter SYNCCONFLICTFILES 1
+counter NOTMOVEDFILES 0
+counter MOVEDFILES 0
+counter SYNCFAILED 0
+
+begin "a hardlink group's separate copies on the secondary storage become one file, with no copy kept aside" synchronizeCache yes
+mk cache sh/h/a.txt
+old sh/h/a.txt
+ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+copy_of sh/h/a.txt sh/h/b.txt
+plan sh/h/a.txt sh/h/b.txt
+actions "sync unrecorded from primary: sh/h/a.txt
+sync unrecorded from primary: sh/h/b.txt"
+run_moves
+array_is sh sh/h sh/h/a.txt sh/h/b.txt
+check "the copies are one file" "$(stat -c %i /mnt/user0/sh/h/a.txt)" "$(stat -c %i /mnt/user0/sh/h/b.txt)"
+recorded user0/sh/h/a.txt user0/sh/h/b.txt
+log_lacks 'arrived'
+counter SYNCCONFLICTFILES 0
+counter SYNCFAILED 0
+
 begin "a folder in its place on the secondary storage, which a direct write can leave, is left as it is" synchronizeCache yes
 mk cache sh/c.txt
 old sh/c.txt
@@ -438,6 +475,13 @@ run_moves
 array_is sh sh/v.txt
 log_lacks 'sync record'
 
+begin "a record that cannot be read gives its warning as a notice too, with logging off" synchronizeCache yes
+mk cache sh/u.txt
+: >"$T/record"
+LOGLEVEL=0 plan sh/u.txt
+log_lacks 'cannot read or update the sync record'
+notices "warning|Warning: cannot read or update the sync record \"$SYNC_RECORD\": this run does not use it to pick files, and records nothing"
+
 begin "a record folder that is a link, or not the run's own, is never written through" synchronizeCache yes
 mk cache sh/u.txt
 rm -rf "$T/elsewhere"
@@ -502,6 +546,19 @@ array_is sh sh/p sh/p/1.txt sh/p/2.txt
 log_count 1 "Warning: cannot write to \"$SYNC_RECORD.changes\": this run records nothing more in the sync record"
 check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 counter SYNCFAILED 0
+
+begin "a move whose note cannot be written leaves no record that names its copy" synchronizeCache yes
+mk disk1 sh/p.txt
+mkdir -p "$T/record"
+printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' '2|1.0|1.0|user0/sh/p.txt' >"$SYNC_RECORD"
+row 'move from secondary' f sh/p.txt | list
+SYNC_RECORD_OK=yes
+mkdir "$SYNC_RECORD.changes"
+run_moves
+cache_is sh sh/p.txt
+log_count 1 "Warning: cannot write to \"$SYNC_RECORD.changes\": this run records nothing more in the sync record"
+check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
+log_lacks 'cannot remove the sync record'
 
 begin "a record the run cannot update keeps its changes, and the next run applies them" synchronizeCache yes
 mk cache sh/q.txt
@@ -831,6 +888,7 @@ row 'move from primary' f sh/n.txt | list
 SYNC_RECORD_OK=no
 run_moves
 check "no copy on the flash drive" no "$([ -e "$SYNC_RECORD_FLASH" ] && echo yes || echo no)"
+check "no record, which the move could not update" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 array_is sh sh/n.txt
 cache_is sh
 
