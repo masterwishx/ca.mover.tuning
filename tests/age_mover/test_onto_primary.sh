@@ -11,7 +11,7 @@ standin() {
     hash -r
 }
 start() {
-    rm -f "$T/bin/ln" "$T/bin/mv" "$T/bin/mktemp" "$T/bin/stat" "$T/bin/rm" "$T/copied"
+    rm -f "$T/bin/ln" "$T/bin/mv" "$T/bin/mktemp" "$T/bin/stat" "$T/bin/rm" "$T/bin/chown" "$T/copied"
     hash -r
     begin "$@"
 }
@@ -821,6 +821,45 @@ check "the source is gone" no "$([ -e /mnt/disk1/sh/p/f.txt ] && echo yes || ech
 log_has 'Removed "/mnt/cache/sh/p/.ca.mover.tuning.Ab12Cd", a temporary copy an earlier run left'
 counter MOVEDFILES 1
 
+# chown's refusal, as on an exFAT pool for an owner other than its mount's
+refusing_chown() { standin chown 'echo "chown: changing ownership of ${@: -1}: Operation not permitted" >&2; exit 1'; }
+
+start "a move onto the primary gives the matching copy already there the source's owner and mode, then removes the source"
+mk disk1 sh/p/f.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
+chown 99:100 /mnt/disk1/sh/p/f.txt
+chmod 600 /mnt/disk1/sh/p/f.txt
+chmod 644 /mnt/cache/sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+run_moves
+check "the primary's copy has the source's owner and mode" "99:100 600" "$(stat -c '%u:%g %a' /mnt/cache/sh/p/f.txt 2>&1)"
+holds disk1 sh sh/p
+counter MOVEDFILES 1
+
+start "a move onto the primary keeps the source when the matching copy there cannot take its owner"
+mk disk1 sh/p/f.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
+chown 99:100 /mnt/disk1/sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+refusing_chown
+run_moves
+holds disk1 sh sh/p sh/p/f.txt
+log_has 'chown: changing ownership of /mnt/cache/sh/p/f.txt: Operation not permitted'
+counter MOVEDFILES 0
+counter NOTMOVEDFILES 1
+
+start "a folder made on the primary whose owner it refuses still takes its file, as with rsync"
+mk disk1 sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+refusing_chown
+run_moves
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p
+log_has 'chown: changing ownership of /mnt/cache/sh/p: Operation not permitted'
+counter MOVEDFILES 1
+
 # last: the run's copy watcher outlives a stopped run here, as the test shell stands in for the run's pid. The stand-in's
 # helper renames itself, or copyPids would hold it as the copy; its sleep must not hold logged's pipe open
 start "a stop of the run alone while a pause holds its copy onto the primary ends the run at once"
@@ -830,7 +869,7 @@ standin rsync "case \"\$*\" in *.ca.mover.tuning.*) p=\$PPID
     while [ \"\$(cut -d' ' -f4 /proc/\$p/stat)\" != $$ ]; do p=\$(cut -d' ' -f4 /proc/\$p/stat); done
     echo $$ >'$PAUSEFILE'
     ( printf helper >/proc/self/comm; until grep -qF 'Paused: the copy waits for Resume' '$MOVER_LOG'; do [ \$SECONDS -lt 15 ] || exit; sleep 0.1; done; kill -TERM \$p ) </dev/null >/dev/null 2>&1 &
-    sleep 10 2>/dev/null ;; esac"
+    until [ -e '$T/released' ] || [ \$SECONDS -ge 30 ]; do sleep 0.1 2>/dev/null; done ;; esac"
 # lifts the pause and marks that it did, so a run that waits for its copy still ends; the kill below leaves its sleep,
 # which must not hold a pipe
 rm -f "$T/released"

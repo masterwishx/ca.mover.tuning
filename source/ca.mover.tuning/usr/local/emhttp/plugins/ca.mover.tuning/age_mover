@@ -2821,7 +2821,8 @@ installNoReplace() {
         # as rsync --remove-source-files: a name changed since its copy stays
         for f in "${present[@]}"; do
             rel=${f#"$SOURCE/./"}
-            ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || { logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
+            ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" ||
+                { installMode "$rel" && logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
         done
     fi
     # a copy linked before its source changed goes again, unless written since, open, or a name of its group left the source
@@ -2959,17 +2960,24 @@ installSweep() {
 }
 
 # makes folder $1 of the share on the primary, each missing level with its source folder's owner and mode at once, as
-# rsync does: a stop before the closing folder pass leaves them so
+# rsync does: a stop before the closing folder pass leaves them so; an owner the primary refuses (exFAT) is only logged
 installMkdir() {
     local p="" rest=$1/
     while [ -n "$rest" ]; do
         p+=${p:+/}${rest%%/*}
         rest=${rest#*/}
         [ ! -d "$DESTINATION/$p" ] || continue
-        logged mkdir -- "$DESTINATION/$p" &&
-            logged chown --reference="$SOURCE/$p" -- "$DESTINATION/$p" &&
-            logged chmod --reference="$SOURCE/$p" -- "$DESTINATION/$p" || return 1
+        logged mkdir -- "$DESTINATION/$p" || return 1
+        logged chown --reference="$SOURCE/$p" -- "$DESTINATION/$p"
+        logged chmod --reference="$SOURCE/$p" -- "$DESTINATION/$p"
     done
+}
+
+# as rsync --archive for a file already there: before a move removes the source of name $1, its copy on the primary
+# takes the source's owner and mode; false, with the error logged, when it cannot
+installMode() {
+    [ "$(stat -c '%u:%g %a' -- "$SOURCE/$1" 2>&1)" != "$(stat -c '%u:%g %a' -- "$DESTINATION/$1" 2>&1)" ] || return 0
+    logged chown --reference="$SOURCE/$1" -- "$DESTINATION/$1" && logged chmod --reference="$SOURCE/$1" -- "$DESTINATION/$1"
 }
 
 # as rsync --hard-links: links temporary name $1 to a name of the group already on the primary on filesystem $2
