@@ -744,6 +744,10 @@ for who in plugin run; do
     cache_is sh sh/p
     check "the folders it made have their source folder's mode and owner" "755 99:100 750 99:100" \
         "$(stat -c '%a %u:%g' /mnt/cache/sh /mnt/cache/sh/p | paste -sd' ')"
+    # the copy watcher rewrites the progress rows every 5 s while it runs
+    rm -f "$T/mover.ini"
+    sleep 6
+    check "no progress rows written after the run" no "$([ -e "$T/mover.ini" ] && echo yes || echo no)"
 done
 
 start "a stop right after the temporary name is made leaves none"
@@ -937,8 +941,7 @@ holds disk1 sh sh/p
 log_has 'chmod: changing permissions of /mnt/cache/sh/p: Operation not permitted'
 counter MOVEDFILES 1
 
-# last: the run's copy watcher outlives a stopped run here, as the test shell stands in for the run's pid. The stand-in's
-# helper renames itself, or copyPids would hold it as the copy; its sleep must not hold logged's pipe open
+# the stand-in's helper renames itself, or copyPids would hold it as the copy; its sleep must not hold logged's pipe open
 start "a stop of the run alone while a pause holds its copy onto the primary ends the run at once"
 mk disk1 sh/p/f.txt
 row 'move from secondary' f sh/p/f.txt | list

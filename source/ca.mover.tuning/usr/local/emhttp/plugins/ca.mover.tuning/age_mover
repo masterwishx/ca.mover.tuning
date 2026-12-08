@@ -1288,9 +1288,10 @@ copyHold() {
     moverStatusWrite "$1"
 }
 
-# While tool $1 copies the current row: each second, holds an rsync copy while the run is paused, and every 5 s rewrites
-# the progress rows for counted file $3 of $2 bytes. Unraid move copies inside shfs, which serves every share, so its
-# copy is never held: the run holds before its next row. move advances in steps of up to 2 GiB; rsync as it reads.
+# While tool $1 copies the current row for the run's process $4: each second, holds an rsync copy while the run is
+# paused, and every 5 s rewrites the progress rows for counted file $3 of $2 bytes. Unraid move copies inside shfs, which
+# serves every share, so its copy is never held: the run holds before its next row. move advances in steps of up to
+# 2 GiB; rsync as it reads.
 copyWatch() {
     local best=0 got n=0
     HELD_PIDS=()
@@ -1303,7 +1304,7 @@ copyWatch() {
         # No record of process"; copyWatchStop's line ends this read at once, where a signal just before it would not
         read -rt 1 -u "$COPY_WATCH_FD"
         [ $? -gt 128 ] || return 0
-        kill -0 "$$" 2>/dev/null || return 0
+        kill -0 "$4" 2>/dev/null || return 0
         [ "$1" = rsync ] && copyHold "$best"
         n=$((n + 1))
         if [ -z "$3" ] || [ -n "$HOLD_SINCE" ] || [ $((n % 5)) -ne 0 ]; then
@@ -1332,7 +1333,7 @@ copyWatchStart() {
         mvlogger "Cannot watch this copy: its progress is not shown, and a Pause waits for it to end"
         return 0
     fi
-    copyWatch "$1" "$FILESIZE" "$file" &
+    copyWatch "$1" "$FILESIZE" "$file" "$BASHPID" &
     COPY_WATCH=$!
 }
 
@@ -2895,6 +2896,8 @@ installStop() {
     # one mktemp just made, before installLink noted it
     case $install_tmp in */"$(installTmpName '')"??????) INSTALL_TMPS+=("$install_tmp") ;; esac
     rm -f -- "${INSTALL_TMPS[@]}"
+    # the copy watcher ends before the run, so no progress rows follow it
+    copyWatchStop
     exit 143
 }
 
