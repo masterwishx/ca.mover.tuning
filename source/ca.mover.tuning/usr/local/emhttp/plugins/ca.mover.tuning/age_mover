@@ -2770,7 +2770,8 @@ differentTargets() {
 }
 
 # after an unrecorded sync, true when a file that arrived at name $1 during the copy, which rsync --backup kept, has its place
-# back; one that is a copy of the source, which rsync --hard-links replaced with a link, is removed
+# back, and 2 when it is still kept aside; one that is a copy of the source, which rsync --hard-links replaced with a link, is
+# removed
 putBackKept() {
     local k=$DESTINATION/$1$KEPT_SUFFIX
     [ -e "$k" ] || [ -L "$k" ] || return 1
@@ -2778,7 +2779,7 @@ putBackKept() {
         logged rm -f -- "$k"
         return 1
     fi
-    logged mv -f -T -- "$k" "$DESTINATION/$1"
+    logged mv -f -T -- "$k" "$DESTINATION/$1" || return 2
 }
 
 # logs line $1 for a name left for something else in its place, up to DIFFER_LIST_MAX names a run
@@ -2831,8 +2832,9 @@ logged() {
 # missing name (DIFFERS: those a different file took meanwhile); a move then removes matching sources, none if DIFFERS has one
 # or installLink failed on one
 installNoReplace() {
-    local f rel rc=0 lrc=0 removed=0 need=() have=() dirs=()
-    local -A seen=() tmp_of=() linked=()
+    local f rel fp rc=0 lrc=0 removed=0 need=() have=() dirs=()
+    # joined: the filesystems whose temporary name installJoin linked to a copy already there, not a copy of this run
+    local -A seen=() tmp_of=() linked=() joined=()
     DIFFERS=() INSTALL_TMPS=()
     ! presentHeld || return 1
     for f in "${present[@]}"; do
@@ -2862,11 +2864,13 @@ installNoReplace() {
         logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/" || rc=1
     # a name installLink failed on keeps every source: the names left would reach the primary later as a separate file
     if [[ "$ACTION" =~ "move" ]] && [ ${#DIFFERS[@]} -eq 0 ] && [ "$lrc" = 0 ]; then
-        # as rsync --remove-source-files: a name changed since its copy stays; a copy this run linked has its attributes
+        # as rsync --remove-source-files: a name changed since its copy stays; a name linked to this run's own copy has its
+        # attributes, and one joined to a copy already there (joined holds its fingerprint's device) takes them as that does
         for f in "${present[@]}"; do
             rel=${f#"$SOURCE/./"}
+            fp=${linked[$rel]}
             ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" ||
-                { { [ -n "${linked[$rel]}" ] || installMode "$rel"; } && logged rm -f -- "$SOURCE/$rel" &&
+                { { [ -n "$fp" ] && [ -z "${joined[${fp%%:*}]}" ] || installMode "$rel"; } && logged rm -f -- "$SOURCE/$rel" &&
                     removed=$((removed + 1)); } || rc=1
         done
     fi
@@ -2963,7 +2967,7 @@ installLink() {
         tmp_of[$dev]=""
         install_tmp=$(mktemp -- "$d/$(installTmpName XXXXXX)" 2>&1) || { mvlogger "$install_tmp"; return 1; }
         INSTALL_TMPS+=("$install_tmp")
-        installJoin "$install_tmp" "$dev" || installCopy "$install_tmp" || return
+        installJoin "$install_tmp" "$dev" && joined[$dev]=1 || installCopy "$install_tmp" || return
         tmp_of[$dev]=$install_tmp
     fi
     # a failed copy returned its code once, for the name that made it; a name gone from the source meanwhile stays gone
@@ -3857,9 +3861,14 @@ processTheMoves() {
                 noted=()
                 for f in "${SYNCED_FILES_ARR[@]}"; do
                     rel=${f#"$SOURCE/./"}
-                    reason="" still=0
-                    if [ "$ACTION" = "sync unrecorded from primary" ] && putBackKept "$rel"; then
+                    reason="" still=0 kept=1
+                    [ "$ACTION" != "sync unrecorded from primary" ] || { putBackKept "$rel"; kept=$?; }
+                    if [ "$kept" = 0 ]; then
                         listDiffer "Not synchronized: something else arrived at $(qp "$DESTINATION/$rel") as it was copied; move it aside to synchronize $(qp "$SOURCE/$rel")"
+                        conflicted=$((conflicted + 1))
+                        continue
+                    elif [ "$kept" = 2 ]; then
+                        listDiffer "Not synchronized: something else arrived at $(qp "$DESTINATION/$rel") as it was copied, and could not be put back from $(qp "$DESTINATION/$rel$KEPT_SUFFIX"); put it back, or remove it to synchronize $(qp "$SOURCE/$rel")"
                         conflicted=$((conflicted + 1))
                         continue
                     fi

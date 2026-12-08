@@ -244,6 +244,20 @@ holds disk1 sh sh/p sh/q
 one_file /mnt/cache/sh/p/a.txt /mnt/cache/sh/q/b.txt
 counter MOVEDFILES 2
 
+start "a group with a name already on the primary keeps the name it links there on the source when that copy cannot take the xattrs"
+mk disk1 sh/p/a.txt
+mkdir -p /mnt/disk1/sh/q /mnt/cache/sh/p
+ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/q/b.txt
+cp -p /mnt/disk1/sh/p/a.txt /mnt/cache/sh/p/a.txt
+{ row 'move from secondary' f sh/p/a.txt; row 'move from secondary' f sh/q/b.txt; } | list
+err='rsync: [receiver] rsync_xal_set: lsetxattr("/mnt/cache/sh/p/a.txt","user.k") failed: Operation not supported (95)'
+standin rsync "case \"\${*: -1}\" in */.ca.mover.tuning.*) echo '$err' >&2; exit 23 ;; esac"
+run_moves
+cache_is sh sh/p sh/p/a.txt sh/q sh/q/b.txt
+holds disk1 sh sh/p sh/p/a.txt sh/q sh/q/b.txt
+log_has "$err"
+counter MOVEDFILES 0
+
 start "a hardlink group whose folders on the primary are on two filesystems gets a copy on each"
 mk disk1 sh/p/a.txt
 mkdir -p /mnt/disk1/sh/q /mnt/cache/sh/q

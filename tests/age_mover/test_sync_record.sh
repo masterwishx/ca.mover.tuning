@@ -16,8 +16,8 @@ OLD="2020-01-01 00:00:00.123456789"
 MARK=1767323045
 
 # plan [share/path]...: decideMoveActions on these /mnt/cache rows of share sh, which keeps them and syncs from MARK; RULES,
-# TIME (each file's list time), LISTM (0: the share lists ctimes) and SHARESYNC (its own Synchronize) override the defaults;
-# SYNCROWS replaces the share rows whole, as the share loop writes them
+# TIME (each file's list time), LISTM (0: the share lists ctimes), SHARESYNC (its own Synchronize) and SECONDARY (its
+# secondary storage, user0) override the defaults; SYNCROWS replaces the share rows whole, as the share loop writes them
 plan() {
     local p m s n i y
     FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
@@ -29,7 +29,7 @@ plan() {
             m=${TIME:-$m}
             y=f
             [ ! -d "/mnt/cache/$p" ] || y=d
-            printf 'cache|user0|sh|yes|%s|0|0|%s|0|%s|%s|%s|/mnt/cache/%s\n' "$m" "$s" "$n" "$i" "$y" "$p"
+            printf 'cache|%s|sh|yes|%s|0|0|%s|0|%s|%s|%s|/mnt/cache/%s\n' "${SECONDARY:-user0}" "$m" "$s" "$n" "$i" "$y" "$p"
         done
     } >"$FILTERED_FILELIST"
     SHARE_PLAN_RULES=${RULES:-"sh|1|0|0|0|0"} SHARE_SYNC_SETTINGS=${SYNCROWS:-"${SHARESYNC:-$SYNCHRONIZECACHE}|$MARK|${LISTM:-1}|sh"$'\n'}
@@ -128,6 +128,29 @@ log_has 'Not synchronized: something else arrived at "/mnt/user0/sh/c.txt" as it
 recorded
 counter SYNCCONFLICTFILES 1
 counter NOTMOVEDFILES 0
+counter MOVEDFILES 0
+counter SYNCFAILED 0
+
+begin "a file that arrives in its place while it is copied and cannot be put back is named with its kept name, and nothing is recorded" \
+    synchronizeCache yes
+mk cache sh/c.txt
+old sh/c.txt
+plan sh/c.txt
+printf '#!/bin/bash\nmkdir -p /mnt/user0/sh && printf "arrived\\n" >/mnt/user0/sh/c.txt\nexec %q "$@"\n' \
+    "$(PATH=${PATH#"$T/bin:"} command -v rsync)" >"$T/bin/rsync"
+# as on a disk gone read-only after the copy
+printf '#!/bin/bash\ncase "$*" in *.ca.mover.tuning.kept*) echo "mv: cannot move: Read-only file system" >&2; exit 1 ;; esac\nexec %q "$@"\n' \
+    "$(PATH=${PATH#"$T/bin:"} command -v mv)" >"$T/bin/mv"
+chmod 755 "$T/bin/rsync" "$T/bin/mv"
+hash -r
+run_moves
+rm -f "$T/bin/mv"
+hash -r
+check "the file that arrived keeps its content under its kept name" arrived "$(cat /mnt/user0/sh/c.txt.ca.mover.tuning.kept*)"
+log_has 'Not synchronized: something else arrived at "/mnt/user0/sh/c.txt" as it was copied, and could not be put back from "/mnt/user0/sh/c.txt.ca.mover.tuning.kept'
+log_has 'mv: cannot move: Read-only file system'
+recorded
+counter SYNCCONFLICTFILES 1
 counter MOVEDFILES 0
 counter SYNCFAILED 0
 
@@ -461,6 +484,36 @@ getMoverSettings "$MOVERTUNINGCFGFILE" >/dev/null 2>&1
 SYNCROWS=$SHARE_SYNC_SETTINGS plan sh/n.txt
 actions "keep on primary: sh/n.txt"
 rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+
+begin "a share's own access time setting reaches the planner from the share loop: a recorded copy of the same size stays" \
+    synchronizeCache yes
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/sh.cfg"
+printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="yes"' 'atime="yes"' "lastCacheSync=\"$MARK\"" >"$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+mk cache sh/k.txt
+old sh/k.txt
+copy_of sh/k.txt
+mkdir -p "$T/record"
+line_of sh/k.txt >"$SYNC_RECORD"
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+check "the share loop wrote nothing on stderr" "" "$(cat "$T/loop.err")"
+# the global settings (access time off) again, so only the share's row can say the list holds access times
+getMoverSettings "$MOVERTUNINGCFGFILE" >/dev/null 2>&1
+SYNCROWS=$SHARE_SYNC_SETTINGS TIME=$(date -d 2021-01-01 +%s) plan sh/k.txt
+actions "keep on primary: sh/k.txt"
+rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+
+begin "a share whose secondary storage is a pool records its copy by the pool's name, and the next run keeps it" synchronizeCache yes
+mk cache sh/k.txt
+old sh/k.txt
+SECONDARY=other plan sh/k.txt
+actions "sync unrecorded from primary: sh/k.txt"
+run_moves
+content_is /mnt/other/sh/k.txt x
+recorded other/sh/k.txt
+SECONDARY=other plan sh/k.txt
+actions "keep on primary: sh/k.txt"
 
 begin "a record that cannot be read or updated: the run syncs by date only and records nothing" synchronizeCache yes
 mk cache sh/u.txt sh/v.txt
