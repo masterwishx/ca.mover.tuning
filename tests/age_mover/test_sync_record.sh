@@ -549,6 +549,20 @@ recorded other/sh/k.txt
 SECONDARY=other plan sh/k.txt
 actions "keep on primary: sh/k.txt"
 
+for mode in no yes; do
+    begin "an unrecorded sync finds no conflict where an earlier row put a matching copy in its place, Test Mode $mode" \
+        synchronizeCache yes testmode $mode
+    mk cache sh/f.txt
+    mkdir -p /mnt/other/sh /mnt/user0/sh
+    cp -p /mnt/cache/sh/f.txt /mnt/other/sh/f.txt
+    # smaller: the unattended move replaces it
+    printf 'o' >/mnt/user0/sh/f.txt
+    { row 'move unattended to secondary' f sh/f.txt; row 'sync unrecorded from primary' f sh/f.txt; } | list
+    run_moves
+    log_lacks 'Not synchronized'
+    counter SYNCCONFLICTFILES 0
+done
+
 begin "a record that cannot be read or updated: the run syncs by date only and records nothing" synchronizeCache yes
 mk cache sh/u.txt sh/v.txt
 old sh/u.txt

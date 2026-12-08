@@ -2759,12 +2759,11 @@ differentTargets() {
         rel=${f#"$SOURCE/./"}
         if [ ! -e "$SOURCE/$rel" ]; then GONE=$((GONE + 1)); continue; fi
         if ! ontoPrimary && placeHeld "$rel"; then DIFFERS+=("$rel"); continue; fi
-        if [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ]; then
+        # test mode: a place an earlier row's simulated transfer filled holds that file (its size and time), not what is there
+        if [ -n "${TEST_THERE[$DESTINATION/$rel]}" ]; then
+            [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(stat -c '%s %Y' -- "$SOURCE/$rel" 2>/dev/null)" ] || DIFFERS+=("$rel")
+        elif [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ]; then
             same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || DIFFERS+=("$rel")
-        # test mode: a place an earlier row's simulated move filled, with that file's size and time
-        elif [ -n "${TEST_THERE[$DESTINATION/$rel]}" ] &&
-            [ "${TEST_THERE[$DESTINATION/$rel]}" != "$(stat -c '%s %Y' -- "$SOURCE/$rel" 2>/dev/null)" ]; then
-            DIFFERS+=("$rel")
         fi
     done
 }
