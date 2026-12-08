@@ -189,4 +189,8 @@ This was originally created by [Squid](https://github.com/Squidly271).
 
 ### All contributors
 
-[![All contributors](https://contrib.rocks/image?repo=masterwishx/ca.mover.tuning)](https://github.com/masterwishx/ca.mover.tuning/graphs/contributors)
+<!-- markdownlint-disable MD033 -->
+<a href="https://github.com/masterwishx/ca.mover.tuning/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=masterwishx/ca.mover.tuning&columns=15" width="600" alt="All contributors" />
+</a>
+<!-- markdownlint-enable MD033 -->
