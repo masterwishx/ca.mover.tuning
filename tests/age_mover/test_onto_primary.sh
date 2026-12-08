@@ -976,18 +976,22 @@ counter MOVEDFILES 1
 start "a stop of the run alone while a pause holds its copy onto the primary ends the run at once"
 mk disk1 sh/p/f.txt
 row 'move from secondary' f sh/p/f.txt | list
-standin rsync "case \"\$*\" in *.ca.mover.tuning.*) p=\$PPID
+standin rsync "case \"\$*\" in *.ca.mover.tuning.*) echo \$\$ >'$T/copy.pid'; p=\$PPID
     while [ \"\$(cut -d' ' -f4 /proc/\$p/stat)\" != $$ ]; do p=\$(cut -d' ' -f4 /proc/\$p/stat); done
     echo $$ >'$PAUSEFILE'
     ( printf helper >/proc/self/comm; until grep -qF 'Paused: the copy waits for Resume' '$MOVER_LOG'; do [ \$SECONDS -lt 15 ] || exit; sleep 0.1; done; kill -TERM \$p ) </dev/null >/dev/null 2>&1 &
     until [ -e '$T/released' ] || [ \$SECONDS -ge 30 ]; do sleep 0.1 2>/dev/null; done ;; esac"
 # lifts the pause and marks that it did, so a run that waits for its copy still ends; the kill below leaves its sleep,
 # which must not hold a pipe
-rm -f "$T/released"
+rm -f "$T/released" "$T/copy.pid"
 ( sleep 15; : >"$T/released"; rm -f "$PAUSEFILE" ) </dev/null >/dev/null 2>&1 &
 watchdog=$!
 run_moves 'processTheMoves did not return'
 check "the run ended before the pause was lifted" no "$([ -e "$T/released" ] && echo yes || echo no)"
+# gone, or a zombie: the container's PID 1 never reaps an orphan
+copy=$(cat "$T/copy.pid" 2>/dev/null)
+s=$(ps -o stat= -p "$copy" 2>/dev/null)
+check "the stop ended the paused copy" yes "$([ -n "$copy" ] && { [ -z "$s" ] || [ "${s:0:1}" = Z ]; } && echo yes || echo no)"
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
 rm -f "$PAUSEFILE"

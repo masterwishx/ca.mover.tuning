@@ -2108,15 +2108,18 @@ syncRecordOwnDir() {
     [ -d "$dir" ] && [ ! -L "$dir" ] && [ -O "$dir" ] && [ -z "$(find "$dir" -maxdepth 0 -perm /022)" ]
 }
 
-# a move this run cannot note: the record still names the copy it took, which a later run would read as synced, so it goes
-# and that run starts with none (syncRecordUnsave took the copy on the flash drive)
+# a move this run cannot note: the record, and changes a failed merge left for it, still name the copy it took, which a later
+# run would read as synced, so both go and that run starts with none (syncRecordUnsave took the copy on the flash drive)
 syncRecordForget() {
+    local f
     [ "$SYNC_RECORD_FORGOT" != yes ] || return 0
     SYNC_RECORD_FORGOT=yes
-    [ -f "$SYNC_RECORD" ] && syncRecordOwnDir || return 0
-    rm -f -- "$SYNC_RECORD" 2>/dev/null && return
-    mvlogger_t "Warning: cannot remove the sync record %s, which still lists files this run moved: set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them" \
-        "warning" "$(qp "$SYNC_RECORD")"
+    syncRecordOwnDir || return 0
+    for f in "$SYNC_RECORD" "$SYNC_RECORD.changes"; do
+        [ ! -f "$f" ] || rm -f -- "$f" 2>/dev/null ||
+            mvlogger_t "Warning: cannot remove the sync record %s, which still lists files this run moved: set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them" \
+                "warning" "$(qp "$f")"
+    done
 }
 
 # no record in RAM (after a restart): the one its copy on the flash drive holds, dated as the copy; a copy that does not

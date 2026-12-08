@@ -563,6 +563,28 @@ for mode in no yes; do
     counter SYNCCONFLICTFILES 0
 done
 
+begin "with a share's own access time setting on, the share loop lists access times: one before the sync mark keeps a file written since" \
+    synchronizeCache yes
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
+mkdir -p "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+: >"$HELD_FILELIST"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/sh.cfg"
+printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="yes"' 'atime="yes"' "lastCacheSync=\"$MARK\"" >"$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+mk cache sh/k.txt
+copy_of sh/k.txt
+mkdir -p "$T/record"
+line_of sh/k.txt >"$SYNC_RECORD"
+# written after the mark, its size unchanged; last read before it
+touch -m /mnt/cache/sh/k.txt
+touch -a -d "$OLD" /mnt/cache/sh/k.txt
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+check "the share loop wrote nothing on stderr" "" "$(cat "$T/loop.err")"
+getMoverSettings "$MOVERTUNINGCFGFILE" >/dev/null 2>&1
+decideMoveActions >/dev/null 2>"$T/plan.err"
+check "decideMoveActions wrote nothing on stderr" "" "$(cat "$T/plan.err")"
+actions "keep on primary: sh/k.txt"
+rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+
 begin "a record that cannot be read or updated: the run syncs by date only and records nothing" synchronizeCache yes
 mk cache sh/u.txt sh/v.txt
 old sh/u.txt
@@ -684,6 +706,22 @@ cache_is sh sh/p.txt
 log_count 1 "Warning: cannot write to \"$SYNC_RECORD.changes\": this run records nothing more in the sync record"
 check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 log_lacks 'cannot remove the sync record'
+
+begin "a move the run cannot note drops the changes a failed merge left too, so the next run cannot bring back its copy" \
+    synchronizeCache yes
+mk disk1 sh/p.txt
+mkdir -p "$T/record"
+printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' >"$SYNC_RECORD"
+printf '%s\n' '+2|1.0|1.0|user0/sh/p.txt' >"$SYNC_RECORD.changes"
+row 'move from secondary' f sh/p.txt | list
+# as after a load whose merge failed
+SYNC_RECORD_OK=no SYNC_RECORD_FORGOT=""
+run_moves
+cache_is sh sh/p.txt
+check "no changes left" no "$([ -e "$SYNC_RECORD.changes" ] && echo yes || echo no)"
+log_lacks 'cannot remove the sync record'
+plan
+recorded
 
 begin "a record the run cannot update keeps its changes, and the next run applies them" synchronizeCache yes
 mk cache sh/q.txt
