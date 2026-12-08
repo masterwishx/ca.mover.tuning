@@ -11,7 +11,7 @@ standin() {
     hash -r
 }
 start() {
-    rm -f "$T/bin/ln" "$T/bin/mktemp" "$T/bin/stat" "$T/bin/rm" "$T/copied"
+    rm -f "$T/bin/ln" "$T/bin/mv" "$T/bin/mktemp" "$T/bin/stat" "$T/bin/rm" "$T/copied"
     hash -r
     begin "$@"
 }
@@ -188,6 +188,31 @@ for f in 'move from primary:rsync:cache:user0' 'move from secondary:move:disk1:c
     content_is "/mnt/$to/sh/p/a.txt" x
     content_is "/mnt/$to/sh/p/b.txt" y
 done
+
+# an ln that cannot make a hard link, as on an exFAT pool
+no_links() { standin ln 'case " $* " in *" -T "*) echo "ln: failed to create hard link: Operation not permitted" >&2; exit 1 ;; esac'; }
+
+start "a file from the secondary lands on a primary with no hard links (exFAT) by a rename, and no temporary copy stays"
+mk disk1 sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+no_links
+run_moves
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p
+counter MOVEDFILES 1
+log_lacks 'Operation not permitted'
+
+start "on a primary with no hard links, a different file written at the name just before the rename is kept"
+mk disk1 sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+no_links
+standin mv 'case "$*" in *.ca.mover.tuning.*) printf "newer edit\n" >"${@: -1}" ;; esac'
+run_moves
+content_is /mnt/cache/sh/p/f.txt "newer edit"
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p sh/p/f.txt
+counter PRIMARYCONFLICTFILES 1
+counter MOVEDFILES 0
 
 start "a hardlink group from the secondary lands as one file on the primary"
 mk disk1 sh/p/a.txt
@@ -661,8 +686,8 @@ for action in 'move from secondary' 'sync from secondary'; do
 done
 
 # each step that fails leaves the file on the source, no temporary name on the primary, and its error in the log
-for step in stat copy temp link; do
-    start "a $step that fails leaves the file on the source"
+for step in stat copy temp 'link and rename'; do
+    start "a failed $step leaves the file on the source"
     mk disk1 sh/p/f.txt
     row 'move from secondary' f sh/p/f.txt | list
     case $step in
@@ -672,13 +697,15 @@ for step in stat copy temp link; do
         standin rsync "case \"\$*\" in *.ca.mover.tuning.*) echo '$err' >&2; exit 11 ;; esac" ;;
     temp) err="mktemp: failed to create file via template '/mnt/cache/sh/p/.ca.mover.tuning.XXXXXX': Read-only file system"
         standin mktemp "case \"\$*\" in *.ca.mover.tuning.*) echo \"$err\" >&2; exit 1 ;; esac" ;;
-    link) err="ln: failed to create hard link '/mnt/cache/sh/p/f.txt': Invalid cross-device link"
-        standin ln "case \"\$*\" in *.ca.mover.tuning.*) echo \"$err\" >&2; exit 1 ;; esac" ;;
+    link*) err="ln: failed to create hard link '/mnt/cache/sh/p/f.txt': Invalid cross-device link"
+        standin ln "case \"\$*\" in *.ca.mover.tuning.*) echo \"$err\" >&2; exit 1 ;; esac"
+        standin mv "case \"\$*\" in *.ca.mover.tuning.*) echo 'mv: cannot move: Input/output error' >&2; exit 1 ;; esac" ;;
     esac
     run_moves
     holds disk1 sh sh/p sh/p/f.txt
     cache_is sh sh/p
     log_has "$err"
+    case $step in link*) log_has 'mv: cannot move: Input/output error' ;; esac
     log_has 'Did not arrive: "/mnt/disk1/sh/p/f.txt"'
     counter MOVEDFILES 0
     counter NOTMOVEDFILES 1

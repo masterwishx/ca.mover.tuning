@@ -3,13 +3,21 @@
 # The sync record: the real decideMoveActions syncs a kept file whose copy the record lacks, whatever its date, and the real
 # processTheMoves notes each copy and move it verified.
 . "$(dirname "$0")/lib.sh"
+# the share loop's getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
+if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
+    echo "test_sync_record.sh writes /boot/config and /boot is a mount here: start it with tests/age_mover/run.sh" >&2
+    exit 2
+fi
+mkdir -p /boot/config
+printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 
 # before every case's lastCacheSync, so the date rule alone syncs none of the files given it; nanoseconds as a real file has
 OLD="2020-01-01 00:00:00.123456789"
 MARK=1767323045
 
 # plan [share/path]...: decideMoveActions on these /mnt/cache rows of share sh, which keeps them and syncs from MARK; RULES,
-# TIME (each file's list time), LISTM (0: the share lists ctimes) and SHARESYNC (its own Synchronize) override the defaults
+# TIME (each file's list time), LISTM (0: the share lists ctimes) and SHARESYNC (its own Synchronize) override the defaults;
+# SYNCROWS replaces the share rows whole, as the share loop writes them
 plan() {
     local p m s n i y
     FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
@@ -24,7 +32,7 @@ plan() {
             printf 'cache|user0|sh|yes|%s|0|0|%s|0|%s|%s|%s|/mnt/cache/%s\n' "$m" "$s" "$n" "$i" "$y" "$p"
         done
     } >"$FILTERED_FILELIST"
-    SHARE_PLAN_RULES=${RULES:-"sh|1|0|0|0|0"} SHARE_SYNC_SETTINGS="${SHARESYNC:-$SYNCHRONIZECACHE}|$MARK|${LISTM:-1}|sh"$'\n'
+    SHARE_PLAN_RULES=${RULES:-"sh|1|0|0|0|0"} SHARE_SYNC_SETTINGS=${SYNCROWS:-"${SHARESYNC:-$SYNCHRONIZECACHE}|$MARK|${LISTM:-1}|sh"$'\n'}
     decideMoveActions >/dev/null 2>"$T/plan.err"
     check "decideMoveActions wrote nothing on stderr" "" "$(cat "$T/plan.err")"
 }
@@ -42,8 +50,9 @@ recorded() {
     check "the record holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" \
         "$(sed -E "s/$SYNC_RECORD_KEY//" "$SYNC_RECORD" 2>/dev/null | LC_ALL=C sort)"
 }
-# flash_holds <key>...: exactly these keys in the record's copy on the flash drive
+# flash_holds <key>...: the record's copy on the flash drive decompresses whole and holds exactly these keys
 flash_holds() {
+    check "the copy on the flash drive decompresses whole" yes "$(gzip -t "$SYNC_RECORD_FLASH" 2>/dev/null && echo yes || echo no)"
     check "the copy on the flash drive holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" \
         "$(gzip -dc "$SYNC_RECORD_FLASH" 2>/dev/null | sed -E "s/$SYNC_RECORD_KEY//" | LC_ALL=C sort)"
 }
@@ -386,6 +395,21 @@ old sh/n.txt
 SHARESYNC=yes plan sh/n.txt
 actions "sync unrecorded from primary: sh/n.txt"
 
+begin "a share's own Synchronize on under a global off reaches the planner from the share loop" synchronizeCache no
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/sh.cfg"
+printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="yes"' "lastCacheSync=\"$MARK\"" >"$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+mk cache sh/n.txt
+old sh/n.txt
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+check "the share loop wrote nothing on stderr" "" "$(cat "$T/loop.err")"
+# the global settings (Synchronize No) again, so only the share's row can say Yes
+getMoverSettings "$MOVERTUNINGCFGFILE" >/dev/null 2>&1
+SYNCROWS=$SHARE_SYNC_SETTINGS plan sh/n.txt
+actions "sync unrecorded from primary: sh/n.txt"
+rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+
 begin "a record that cannot be read or updated: the run syncs by date only and records nothing" synchronizeCache yes
 mk cache sh/u.txt sh/v.txt
 old sh/u.txt
@@ -633,7 +657,6 @@ plan sh/a.txt
 run_moves
 recorded user0/sh/a.txt
 check "the copy keeps its date" "$KEPT" "$(stat -c %.9Y "$SYNC_RECORD_FLASH" 2>&1)"
-check "the copy still decompresses" yes "$(gzip -t "$SYNC_RECORD_FLASH" 2>/dev/null && echo yes || echo no)"
 flash_holds
 touch -d '23 hours ago' "$SYNC_RECORD_FLASH"
 fresh synchronizeCache yes

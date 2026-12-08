@@ -2784,8 +2784,8 @@ logged() {
     return "$rc"
 }
 
-# Copies an ontoPrimary row's present names, never over a file: per filesystem, a temporary copy linked to each missing
-# name (DIFFERS: those a different file took meanwhile); a move then removes matching sources, none if DIFFERS has one
+# Copies an ontoPrimary row's present names, never over a file: per filesystem, a temporary copy linked (or renamed) to each
+# missing name (DIFFERS: those a different file took meanwhile); a move then removes matching sources, none if DIFFERS has one
 # or installLink failed on one
 installNoReplace() {
     local f rel rc=0 lrc=0 removed=0 need=() have=() dirs=()
@@ -2902,9 +2902,10 @@ primarySplit() {
 # what a run logs for a name of the row that placeHeld, just called on it, leaves where it is
 heldReason() { echo "Left where it is, as the primary holds a file or a link at $(qp "$HELD_AT"), where the mover needs a folder"; }
 
-# installNoReplace's link of name $1 to its filesystem's copy (tmp_of), made first; ln refuses a name something holds
+# installNoReplace's link of name $1 to its filesystem's copy (tmp_of), made first, or the rename of a lone name's copy;
+# neither takes a name something holds
 installLink() {
-    local d=$DESTINATION/${1%/*} dev install_tmp err fp
+    local d=$DESTINATION/${1%/*} dev install_tmp err mv_err="" fp
     [ -d "$d" ] || installMkdir "${1%/*}" || return 1
     installSweep "$d"
     dev=$(stat -L -c %d -- "$d" 2>&1) || { mvlogger "$dev"; return 1; }
@@ -2924,11 +2925,22 @@ installLink() {
     fi
     fp=$(stat -c '%d:%i %s %.9Y' -- "${tmp_of[$dev]}" 2>/dev/null)
     err=$(ln -T -- "${tmp_of[$dev]}" "$DESTINATION/$1" 2>&1) && linked[$1]=$fp && return
+    # a pool with no hard links (exFAT) takes a lone name's copy itself: mv -n renames it onto no name something holds,
+    # and only the copy's own fingerprint at the name, not mv's exit code (it differs by version), shows it landed
+    if [ ${#present[@]} -eq 1 ] && [ ! -e "$DESTINATION/$1" ] && [ ! -L "$DESTINATION/$1" ]; then
+        mv_err=$(mv -n -T -- "${tmp_of[$dev]}" "$DESTINATION/$1" 2>&1)
+        [ "$(stat -c '%d:%i %s %.9Y' -- "$DESTINATION/$1" 2>/dev/null)" != "$fp" ] || {
+            linked[$1]=$fp
+            tmp_of[$dev]=""
+            return 0
+        }
+    fi
     if [ -e "$DESTINATION/$1" ] || [ -L "$DESTINATION/$1" ]; then
         same_copy "$SOURCE/$1" "$DESTINATION/$1" || DIFFERS+=("$1")
         return 0
     fi
     mvlogger "$err"
+    [ -z "$mv_err" ] || mvlogger "$mv_err"
     return 1
 }
 
