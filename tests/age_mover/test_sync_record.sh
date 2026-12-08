@@ -904,7 +904,7 @@ SYNC_RECORD_OK=yes
 run_moves
 check "the copy stays as it is" "$COPIED" "$(stat -c %.9Y "$SYNC_RECORD_FLASH" 2>&1)"
 
-begin "a copy on the flash drive that a run moving a file cannot remove is reported" synchronizeCache yes
+begin "a copy on the flash drive that a run moving a file cannot remove is reported, as a notice too" synchronizeCache yes
 mk cache sh/m.txt
 mkdir -p "$T/record"
 printf '%s\n' '2|1.0|1.0|user0/sh/k.txt' '2|1.0|1.0|user0/sh/m.txt' >"$SYNC_RECORD"
@@ -914,9 +914,24 @@ touch -d '1 hour ago' "$SYNC_RECORD_FLASH"
 row 'move from primary' f sh/m.txt | list
 SYNC_RECORD_OK=yes
 PATH=$T/keepflash:$PATH run_moves
-log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the records of files moved since"
+log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
+notices "warning|Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
 recorded user0/sh/k.txt
 flash_holds user0/sh/k.txt user0/sh/m.txt
+
+begin "a record a move could not update that cannot be removed is reported, with logging off as well" synchronizeCache yes
+mk disk1 sh/p.txt
+mkdir -p "$T/record" "$T/keeprecord"
+printf '%s\n' '2|1.0|1.0|user0/sh/p.txt' >"$SYNC_RECORD"
+# a stand-in rm that cannot remove the record
+printf '#!/bin/bash\n[ "$*" = %q ] && exit 1\nexec %q "$@"\n' "-f -- $SYNC_RECORD" "$(command -v rm)" >"$T/keeprecord/rm"
+chmod 755 "$T/keeprecord/rm"
+row 'move from secondary' f sh/p.txt | list
+SYNC_RECORD_OK=no
+LOGLEVEL=0 PATH=$T/keeprecord:$PATH run_moves
+cache_is sh sh/p.txt
+recorded user0/sh/p.txt
+notices "warning|Warning: cannot remove the sync record \"$SYNC_RECORD\", which still lists files this run moved: set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them"
 
 begin "a run that leaves an empty record leaves no copy on the flash drive" synchronizeCache yes
 mk cache sh/m.txt

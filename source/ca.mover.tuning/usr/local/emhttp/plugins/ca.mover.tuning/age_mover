@@ -2105,7 +2105,8 @@ syncRecordForget() {
     SYNC_RECORD_FORGOT=yes
     [ -f "$SYNC_RECORD" ] && syncRecordOwnDir || return 0
     rm -f -- "$SYNC_RECORD" 2>/dev/null && return
-    mvlogger "Warning: cannot remove the sync record $(qp "$SYNC_RECORD"), which names copies this run moved: a later run can skip their sync"
+    mvlogger_t "Warning: cannot remove the sync record %s, which still lists files this run moved: set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them" \
+        "warning" "$(qp "$SYNC_RECORD")"
 }
 
 # no record in RAM (after a restart): the one its copy on the flash drive holds, dated as the copy; a copy that does not
@@ -2173,7 +2174,8 @@ syncRecordUnsave() {
 syncRecordDrop() {
     [ -f "$SYNC_RECORD_FLASH" ] || return 0
     rm -f -- "$SYNC_RECORD_FLASH" 2>/dev/null && return
-    mvlogger "Warning: cannot remove the sync record's copy $(qp "$SYNC_RECORD_FLASH"): until a later run removes or renews it, a restart brings back the records of files moved since"
+    mvlogger_t "Warning: cannot remove the sync record's copy %s: until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once" \
+        "warning" "$(qp "$SYNC_RECORD_FLASH")"
 }
 
 # applies the changes file ("+" and a record line, or "-" and a key; a key's last line wins) to the record, through a temporary file
