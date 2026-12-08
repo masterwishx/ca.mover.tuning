@@ -229,9 +229,11 @@ mkdir -p /mnt/disk1/sh/e /mnt/cache/sh/p /mnt/cache/sh/e
 cp -a /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
 touch -d 2020-01-01 /mnt/cache/sh/e
 { row 'move from secondary' f sh/p/f.txt; row 'move from secondary' d sh/e; } | list
+e_mtime=$(stat -c %Y /mnt/disk1/sh/e)
 run_moves
 check "the secondary's copy is gone" no "$([ -e /mnt/disk1/sh/p/f.txt ] && echo yes || echo no)"
 log_has 'Moving "/mnt/disk1/./sh/e"'
+check "the primary's folder has the source folder's date" "$e_mtime" "$(stat -c %Y /mnt/cache/sh/e 2>&1)"
 log_lacks 'Left where it is'
 counter PRIMARYCONFLICTFILES 0
 counter NOTMOVEDFILES 0

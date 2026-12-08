@@ -851,6 +851,19 @@ cache_is sh sh/p sh/p/f.txt
 holds disk1 sh sh/p
 counter MOVEDFILES 1
 
+start "a move onto the primary whose file is already there gives its folder the source folder's mode, as rsync --relative"
+mk disk1 sh/p/f.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
+chmod 700 /mnt/disk1/sh/p
+chmod 755 /mnt/cache/sh/p
+row 'move from secondary' f sh/p/f.txt | list
+run_moves
+check "the primary's folder has the source folder's mode" 700 "$(stat -c %a /mnt/cache/sh/p 2>&1)"
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p
+counter MOVEDFILES 1
+
 start "a move onto the primary keeps the source when the matching copy there cannot take its xattrs"
 mk disk1 sh/p/f.txt
 mkdir -p /mnt/cache/sh/p

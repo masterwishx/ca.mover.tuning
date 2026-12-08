@@ -2794,6 +2794,7 @@ installNoReplace() {
     ! presentHeld || return 1
     for f in "${present[@]}"; do
         rel=${f#"$SOURCE/./"}
+        [ -n "${seen[${rel%/*}]}" ] || { seen[${rel%/*}]=1; dirs+=("${rel%/*}"); }
         if [ -e "$DESTINATION/$rel" ] && same_copy "$SOURCE/$rel" "$DESTINATION/$rel"; then
             # an earlier run stopped after linking it can have left its temporary copy beside it
             installSweep "$DESTINATION/${rel%/*}"
@@ -2801,7 +2802,6 @@ installNoReplace() {
             continue
         fi
         need+=("$rel")
-        [ -n "${seen[${rel%/*}]}" ] || { seen[${rel%/*}]=1; dirs+=("${rel%/*}"); }
     done
     if [ ${#need[@]} -gt 0 ]; then
         trap installStop TERM HUP INT
@@ -2809,13 +2809,14 @@ installNoReplace() {
         rc=$lrc
         logged rm -f -- "${INSTALL_TMPS[@]}"
         trap - TERM HUP INT
-        # the folders as rsync --relative leaves them, with the source's mode, owner and date; never where a file is
-        for f in "${!dirs[@]}"; do
-            [ -d "$DESTINATION/${dirs[f]}" ] && dirs[f]=$SOURCE/./${dirs[f]} || unset 'dirs[f]'
-        done
-        [ ${#dirs[@]} -eq 0 ] ||
-            logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/" || rc=1
     fi
+    # the folders as rsync --relative leaves them, with the source's mode, owner and date, for a name already there too;
+    # never where a file is
+    for f in "${!dirs[@]}"; do
+        [ -d "$DESTINATION/${dirs[f]}" ] && dirs[f]=$SOURCE/./${dirs[f]} || unset 'dirs[f]'
+    done
+    [ ${#dirs[@]} -eq 0 ] ||
+        logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/" || rc=1
     # a name installLink failed on keeps every source: the names left would reach the primary later as a separate file
     if [[ "$ACTION" =~ "move" ]] && [ ${#DIFFERS[@]} -eq 0 ] && [ "$lrc" = 0 ]; then
         # as rsync --remove-source-files: a name changed since its copy stays; a copy this run linked has its attributes
