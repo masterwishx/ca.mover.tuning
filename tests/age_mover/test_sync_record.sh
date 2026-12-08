@@ -721,6 +721,7 @@ run_moves
 array_is sh sh/p sh/p/1.txt sh/p/2.txt
 log_count 1 "Warning: cannot write to \"$SYNC_RECORD.changes\": this run records nothing more in the sync record"
 check "the folder in the changes file's place was taken away" no "$([ -d "$SYNC_RECORD.changes" ] && echo yes || echo no)"
+check "no note was written after the failed one" no "$([ -e "$SYNC_RECORD.changes" ] && echo yes || echo no)"
 check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 counter SYNCFAILED 0
 

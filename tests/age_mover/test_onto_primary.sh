@@ -220,11 +220,13 @@ start "a hardlink group from the secondary lands as one file on the primary"
 mk disk1 sh/p/a.txt
 mkdir -p /mnt/disk1/sh/q
 ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/q/b.txt
+setfattr -n user.k -v group /mnt/disk1/sh/p/a.txt
 { row 'move from secondary' f sh/p/a.txt; row 'move from secondary' f sh/q/b.txt; } | list
 run_moves
 cache_is sh sh/p sh/p/a.txt sh/q sh/q/b.txt
 holds disk1 sh sh/p sh/q
 one_file /mnt/cache/sh/p/a.txt /mnt/cache/sh/q/b.txt
+check "the copy has the source's xattr" group "$(getfattr --absolute-names --only-values -n user.k /mnt/cache/sh/p/a.txt 2>&1)"
 counter MOVEDFILES 2
 counter MOVEDSIZE 2
 if [ "${AGE_MOVER_DEBUG:-0}" = 2 ]; then
