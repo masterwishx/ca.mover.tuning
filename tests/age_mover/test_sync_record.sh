@@ -711,11 +711,16 @@ counter VANISHEDFILES 1
 begin "a change that cannot be noted stops the notes for the rest of the run, and the syncs go on" synchronizeCache yes
 mk cache sh/p/1.txt sh/p/2.txt
 plan sh/p/1.txt sh/p/2.txt
-# a folder where the changes file goes
+# a folder where the changes file goes, taken away by the first rsync after the warning: a later note could then be written
 mkdir -p "$SYNC_RECORD.changes"
+# shellcheck disable=SC2016 # the stand-in expands its own $$, $@ and $?
+printf '#!/bin/bash\nprintf hook >/proc/$$/comm\n%q "$@"\nrc=$?\n! grep -qF %q %q || rmdir %q 2>/dev/null\nexit $rc\n' \
+    "$(PATH=${PATH#"$T/bin:"} command -v rsync)" "records nothing more" "$MOVER_LOG" "$SYNC_RECORD.changes" >"$T/bin/rsync"
+chmod 755 "$T/bin/rsync"
 run_moves
 array_is sh sh/p sh/p/1.txt sh/p/2.txt
 log_count 1 "Warning: cannot write to \"$SYNC_RECORD.changes\": this run records nothing more in the sync record"
+check "the folder in the changes file's place was taken away" no "$([ -d "$SYNC_RECORD.changes" ] && echo yes || echo no)"
 check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 counter SYNCFAILED 0
 
