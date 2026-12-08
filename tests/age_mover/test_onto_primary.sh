@@ -86,12 +86,15 @@ start "a move from the secondary copies no file already on the primary, and take
 mk disk1 sh/p/f.txt sh/p/g.txt
 mkdir -p /mnt/cache/sh/p
 cp -a /mnt/disk1/sh/p/g.txt /mnt/cache/sh/p/g.txt
+g=$(stat -c %i /mnt/cache/sh/p/g.txt)
 { row 'move from secondary' f sh/p/f.txt; row 'move from secondary' f sh/p/g.txt; } | list
 standin rsync "printf '%s\n' \"\${@: -2:1}\" >>'$T/copied'"
 run_moves
 cache_is sh sh/p sh/p/f.txt sh/p/g.txt
 holds disk1 sh sh/p
-check "only f.txt was copied" /mnt/disk1/sh/p/f.txt "$(grep -x '/mnt/disk1/sh/p/[fg].txt' "$T/copied")"
+check "f.txt was copied" 1 "$(grep -cx /mnt/disk1/sh/p/f.txt "$T/copied")"
+# a move gives the copy already there the source's attributes through a link to it (installMode), never a new copy
+check "the copy of g.txt already on the primary is the same file" "$g" "$(stat -c %i /mnt/cache/sh/p/g.txt)"
 counter MOVEDFILES 2
 
 start "a group left for a different file during its transfer counts a name gone meanwhile as gone, and keeps its linked name"
