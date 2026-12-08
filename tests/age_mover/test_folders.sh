@@ -447,8 +447,12 @@ folder_rows_one_gone() {
     { row 'move from primary' d sh/p/e; row 'move from primary' d sh/p/g; } | list
     rmdir /mnt/cache/sh/p/g
 }
-# in either run, no walk starts from a folder gone before its turn: it arrived nowhere
-no_walk_from_gone() { [ "${AGE_MOVER_DEBUG:-0}" != 2 ] || dlog_lacks '"/mnt/cache/sh/p/g" is gone from the source'; }
+# in either run, a folder gone before its turn counts as vanished, and no walk starts from it: it arrived nowhere
+no_walk_from_gone() {
+    counter VANISHEDFOLDERS 1
+    counter NOTMOVEDFOLDERS 0
+    [ "${AGE_MOVER_DEBUG:-0}" != 2 ] || dlog_lacks '"/mnt/cache/sh/p/g" is gone from the source'
+}
 for tool in rsync move; do
     want=$'Deleted empty moved folder: /mnt/cache/sh/p\nNot deleting top-level folder: contains 1 file(s), 0 subfolder(s): /mnt/cache/sh'
     [ "$tool" = move ] || want=$'Deleted empty moved folder: /mnt/cache/sh/p/e\n'$want

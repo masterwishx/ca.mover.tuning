@@ -906,6 +906,8 @@ rm /mnt/user0/sh/a.txt
 (array_disk_space() { echo "disk1 100 2"; } && warnMinimumFreeSpace >/dev/null)
 log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to move (5 B) and disk1 has 2 B free for 5 B'
 : >"$MOVER_LOG"
+# a different, smaller copy there: a dated sync still sends the whole file
+printf 'x\n' >/mnt/user0/sh/a.txt
 row 'sync from primary' f sh/a.txt | list
 (array_disk_space() { echo "disk1 100 2"; } && warnMinimumFreeSpace >/dev/null)
 log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to move (5 B) and disk1 has 2 B free for 5 B'
