@@ -482,6 +482,30 @@ LOGLEVEL=0 plan sh/u.txt
 log_lacks 'cannot read or update the sync record'
 notices "warning|Warning: cannot read or update the sync record \"$SYNC_RECORD\": this run does not use it to pick files, and records nothing"
 
+# TOTALS_DUE as start() sets it for a run
+begin "with Notify set to Moved Only, a record that cannot be read gives its notice with the totals of a run that moves something" \
+    synchronizeCache yes notify movedOnly
+mk cache sh/u.txt
+: >"$T/record"
+TOTALS_DUE=yes
+LOGLEVEL=0 plan sh/u.txt
+notices ""
+LOGLEVEL=0 run_moves
+counter MOVEDFILES 1
+ELAPSED_TIME=' 1 sec' reportTotals
+notices "$(printf '%s\n' "warning|Warning: cannot read or update the sync record \"$SYNC_RECORD\": this run does not use it to pick files, and records nothing" \
+    "normal|A total of 1 files and 0 folders representing $(bytes_to_human "$(stat -c %s /mnt/cache/sh/u.txt)") were successfully moved/synced by Mover Tuning plugin. Elapsed time:  1 sec")"
+
+begin "with Notify set to Moved Only, a record that cannot be read gives no notice in a run that moves nothing" \
+    synchronizeCache yes notify movedOnly
+: >"$T/record"
+TOTALS_DUE=yes
+plan
+log_has 'Warning: cannot read or update the sync record'
+run_moves
+ELAPSED_TIME=' 1 sec' reportTotals
+notices ""
+
 begin "a record folder that is a link, or not the run's own, is never written through" synchronizeCache yes
 mk cache sh/u.txt
 rm -rf "$T/elsewhere"

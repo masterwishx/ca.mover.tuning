@@ -120,6 +120,10 @@ PRIMARYCONFLICTFILES=0
 DIFFERNAMES=0
 LINKEDFILES=0
 SYNCFAILED=0
+# a run's warnings that Notify set to Moved Only holds for its totals, as it may yet move something; each ends in \x1e,
+# as a path can hold a newline
+TOTALS_DUE=""
+NOTICES_HELD=""
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once: the end of the run resets only these
 RUN_ONCE_READ=""
 # a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
@@ -262,7 +266,11 @@ unraid_notify() {
     if [[ "$NOTIFY" == "movedOnly" ]] && [[ "$flag" == "success" || "$flag" == "warning" ]]; then
         # what was moved, or in test mode what would be
         local moved=$((MOVEDFILES + MOVEDFOLDERS))
-        if [[ "$moved" -eq 0 ]]; then
+        if [[ "$moved" -eq 0 && "$flag" == "warning" && -n "$TOTALS_DUE" ]]; then
+            NOTICES_HELD+=$message$'\x1e'
+            mvDebuglogger "Moved Only notify mode activated. Nothing moved yet, so the notification waits for the run's totals." "Notify Mode"
+            return 0
+        elif [[ "$moved" -eq 0 ]]; then
             mvDebuglogger "Moved Only notify mode activated. No files were moved, and notifications are disabled." "Notify Mode"
             return 0 # Do not process success messages
         else
@@ -1320,7 +1328,8 @@ copyWatch() {
 # Runs copyWatch while tool $1 moves or syncs the current row, whose present names follow; only a counted file shows
 # its bytes. copyWatchStop must end it before the next status write, so the two never write at once.
 copyWatchStart() {
-    local file=""
+    # the run's process here: inside the & below, $BASHPID is the watcher's own
+    local file="" run=$BASHPID
     COPY_WATCH=""
     if [ "$MOVER_PROGRESS" != no ] && [ "$FILETYPE" = f ] && [ "$STAGE_ROW" = 0 ] && [ $# -ge 2 ]; then
         file=${2//\/.\//\/}
@@ -1333,7 +1342,7 @@ copyWatchStart() {
         mvlogger "Cannot watch this copy: its progress is not shown, and a Pause waits for it to end"
         return 0
     fi
-    copyWatch "$1" "$FILESIZE" "$file" "$BASHPID" &
+    copyWatch "$1" "$FILESIZE" "$file" "$run" &
     COPY_WATCH=$!
 }
 
@@ -3017,11 +3026,14 @@ installMkdir() {
 # before a move removes the source of name $1, rsync --archive --xattrs gives the copy already there the source's owner,
 # mode and xattrs through a temporary link, so a copy changed meanwhile is never replaced; false, error logged, if not
 installMode() {
-    local d=$DESTINATION/$1 t rc=0
+    local d=$DESTINATION/$1 t err rc=0
     t=$(mktemp -- "${d%/*}/$(installTmpName XXXXXX)" 2>&1) || { mvlogger "$t"; return 1; }
-    if ln -f -T -- "$d" "$t" 2>/dev/null; then
+    if err=$(LC_ALL=C ln -f -T -- "$d" "$t" 2>&1); then
         logged rsync --archive --xattrs "$SOURCE/$1" "$t" && [ "$t" -ef "$d" ] || rc=1
-    # a pool with no hard links (exFAT) keeps no xattrs either
+    # a pool with no hard links (exFAT) says "not permitted" and keeps no xattrs either; any other error keeps the source
+    elif [[ "$err" != *": Operation not permitted" ]]; then
+        mvlogger "$err"
+        rc=1
     elif [ "$(stat -c '%u:%g %a' -- "$SOURCE/$1" 2>&1)" != "$(stat -c '%u:%g %a' -- "$d" 2>&1)" ]; then
         logged chown --reference="$SOURCE/$1" -- "$d" && logged chmod --reference="$SOURCE/$1" -- "$d" || rc=1
     fi
@@ -4230,6 +4242,7 @@ start() {
     fi
 
     echo $$ >"$PIDFILE"
+    TOTALS_DUE=yes
 
     # Remove any old /var/run/moversoft.stop files
     if [ -e $SOFTSTOPFILE ]; then
@@ -4430,6 +4443,11 @@ start() {
 
 # the run's totals, in the log and as notices
 reportTotals() {
+    local m held
+    TOTALS_DUE=""
+    mapfile -t -d $'\x1e' held < <(printf '%s' "$NOTICES_HELD")
+    NOTICES_HELD=""
+    for m in "${held[@]}"; do unraid_notify "$m" "warning"; done
     if [ "$TESTMODE" = "yes" ]; then
         if [ $((MOVEDFILES + MOVEDFOLDERS)) -gt 0 ]; then
             unraid_notify "$(translate_text "TEST MODE: A total of %s files and %s folders representing %s would be moved/synced by Mover Tuning plugin. Elapsed time: %s" "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "$ELAPSED_TIME")" "warning"

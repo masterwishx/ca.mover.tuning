@@ -893,6 +893,21 @@ holds disk1 sh sh/p sh/p/f.txt
 log_has "$err"
 counter MOVEDFILES 0
 
+start "a move onto the primary keeps the source when the matching copy there cannot be linked to take its xattrs, as at a link limit"
+mk disk1 sh/p/f.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
+setfattr -n user.k -v new /mnt/disk1/sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+err='ln: failed to create hard link: Too many links'
+standin ln "case \" \$* \" in *\" -T \"*) echo '$err' >&2; exit 1 ;; esac"
+run_moves
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p sh/p/f.txt
+log_has "$err"
+counter MOVEDFILES 0
+counter NOTMOVEDFILES 1
+
 start "a matching copy on the primary that changes before it takes the source's attributes stays, as does the source"
 mk disk1 sh/p/f.txt
 mkdir -p /mnt/cache/sh/p
