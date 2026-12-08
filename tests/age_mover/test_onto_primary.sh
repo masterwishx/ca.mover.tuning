@@ -70,9 +70,11 @@ start "a copy of the same file written on the primary during the transfer lets t
 mk disk1 sh/p/f.txt
 mkdir -p /mnt/cache/sh/p
 row 'move from secondary' f sh/p/f.txt | list
-standin rsync 's=${@: -2:1}; [ "$s" != /mnt/disk1/sh/p/f.txt ] || [ -e /mnt/cache/sh/p/f.txt ] || cp -a "$s" /mnt/cache/sh/p/f.txt'
+standin rsync 's=${@: -2:1}; [ "$s" != /mnt/disk1/sh/p/f.txt ] || [ -e /mnt/cache/sh/p/f.txt ] ||
+    { cp -a "$s" /mnt/cache/sh/p/f.txt; stat -c %i /mnt/cache/sh/p/f.txt >'"'$T/late'"'; }'
 run_moves
 cache_is sh sh/p sh/p/f.txt
+check "the copy written during the transfer stays" "$(cat "$T/late" 2>&1)" "$(stat -c %i /mnt/cache/sh/p/f.txt 2>&1)"
 holds disk1 sh sh/p
 log_lacks 'Left where it is'
 counter MOVEDFILES 1

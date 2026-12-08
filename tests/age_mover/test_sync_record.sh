@@ -410,6 +410,21 @@ SYNCROWS=$SHARE_SYNC_SETTINGS plan sh/n.txt
 actions "sync unrecorded from primary: sh/n.txt"
 rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
 
+begin "a share's own Synchronize off under a global on reaches the planner from the share loop" synchronizeCache yes
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/sh.cfg"
+printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="no"' >"$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+mk cache sh/n.txt
+old sh/n.txt
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+check "the share loop wrote nothing on stderr" "" "$(cat "$T/loop.err")"
+# the global settings (Synchronize Yes) again, so only the share's row can say No
+getMoverSettings "$MOVERTUNINGCFGFILE" >/dev/null 2>&1
+SYNCROWS=$SHARE_SYNC_SETTINGS plan sh/n.txt
+actions "keep on primary: sh/n.txt"
+rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+
 begin "a record that cannot be read or updated: the run syncs by date only and records nothing" synchronizeCache yes
 mk cache sh/u.txt sh/v.txt
 old sh/u.txt
