@@ -2867,8 +2867,9 @@ copyFolders() {
 # or installLink failed on one
 installNoReplace() {
     local f rel fp rc=0 lrc=0 removed=0 need=() have=()
-    # joined: the filesystems whose temporary name installJoin linked to a copy already there, not a copy of this run
-    local -A tmp_of=() linked=() joined=()
+    # joined: the filesystems whose temporary name installJoin linked to a copy already there, not a copy of this run;
+    # moded: the names whose copy has the source's attributes, whose source a move removes
+    local -A tmp_of=() linked=() joined=() moded=()
     DIFFERS=() INSTALL_TMPS=()
     ! presentHeld || return 1
     for f in "${present[@]}"; do
@@ -2888,20 +2889,25 @@ installNoReplace() {
         logged rm -f -- "${INSTALL_TMPS[@]}"
         trap - TERM HUP INT
     fi
-    # for a name already there too
-    copyFolders "${present[@]}" || rc=1
     # a name installLink failed on keeps every source: the names left would reach the primary later as a separate file
     if [[ "$ACTION" =~ "move" ]] && [ ${#DIFFERS[@]} -eq 0 ] && [ "$lrc" = 0 ]; then
-        # as rsync --remove-source-files: a name changed since its copy stays; a name linked to this run's own copy has its
-        # attributes, and one joined to a copy already there (joined holds its fingerprint's device) takes them as that does
+        # a name changed since its copy stays; a name linked to this run's own copy has its attributes, and one joined to a
+        # copy already there (joined holds its fingerprint's device) takes them as that does
         for f in "${present[@]}"; do
             rel=${f#"$SOURCE/./"}
             fp=${linked[$rel]}
             ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" ||
-                { { [ -n "$fp" ] && [ -z "${joined[${fp%%:*}]}" ] || installMode "$rel"; } && logged rm -f -- "$SOURCE/$rel" &&
-                    removed=$((removed + 1)); } || rc=1
+                { { [ -n "$fp" ] && [ -z "${joined[${fp%%:*}]}" ] || installMode "$rel"; } && moded[$rel]=1; } || rc=1
         done
     fi
+    # for a name already there too: after installMode, whose temporary name dates the folder, and before the sources go
+    copyFolders "${present[@]}" || rc=1
+    # as rsync --remove-source-files: a name changed since its copy stays
+    for f in "${present[@]}"; do
+        rel=${f#"$SOURCE/./"}
+        [ -n "${moded[$rel]}" ] || continue
+        ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || { logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
+    done
     # a copy linked before its source changed goes again, unless written since, open, or a name of its group left the source
     [ "$removed" -gt 0 ] || for rel in "${!linked[@]}"; do
         [ -e "$SOURCE/$rel" ] && ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" &&

@@ -587,6 +587,29 @@ check "decideMoveActions wrote nothing on stderr" "" "$(cat "$T/plan.err")"
 actions "keep on primary: sh/k.txt"
 rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
 
+begin "a share's age filter keeps a file the record lacks out of the share loop's list until it is older than the filter's days" \
+    synchronizeCache yes
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
+mkdir -p "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+: >"$HELD_FILELIST"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/sh.cfg"
+printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="yes"' 'age="yes"' 'daysold="5"' "lastCacheSync=\"$MARK\"" \
+    >"$MOVERTUNING_OVERRIDE_CFGFOLDER/sh.cfg"
+mk cache sh/y.txt
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+check "the share loop wrote nothing on stderr" "" "$(cat "$T/loop.err")"
+getMoverSettings "$MOVERTUNINGCFGFILE" >/dev/null 2>&1
+decideMoveActions >/dev/null 2>"$T/plan.err"
+check "decideMoveActions wrote nothing on stderr" "" "$(cat "$T/plan.err")"
+actions ""
+old sh/y.txt
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+getMoverSettings "$MOVERTUNINGCFGFILE" >/dev/null 2>&1
+decideMoveActions >/dev/null 2>"$T/plan.err"
+check "decideMoveActions wrote nothing on stderr" "" "$(cat "$T/plan.err")"
+actions "sync unrecorded from primary: sh/y.txt"
+rm -rf "$CFGPATH" "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+
 begin "a record that cannot be read or updated: the run syncs by date only and records nothing" synchronizeCache yes
 mk cache sh/u.txt sh/v.txt
 old sh/u.txt
