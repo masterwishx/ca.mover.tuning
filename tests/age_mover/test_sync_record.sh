@@ -1218,4 +1218,19 @@ mv "/mnt/user0/sh/$t" /mnt/user0/sh/a.txt
 warn_2b_free
 log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to move (5 B) and disk1 has 2 B free for 5 B'
 
+begin "the free-space warning counts moves and dated syncs without reading them in the shell, one by one"
+mkdir -p /mnt/cache/sh /mnt/user0/sh
+printf 'four\n' >/mnt/cache/sh/a.txt
+printf 'four\n' >/mnt/cache/sh/b.txt
+printf 'four\n' >/mnt/cache/sh/c.txt
+# shell_reads: the reads of the shell's read builtin in one warn_2b_free
+# shellcheck disable=SC2162,SC2329 # read stands in for the builtin and passes its caller's options on
+shell_reads() { : >"$T/reads"; (read() { echo >>"$T/reads"; builtin read "$@"; } && warn_2b_free); wc -l <"$T/reads"; }
+row 'sync unrecorded from primary' f sh/a.txt | list
+alone=$(shell_reads)
+: >"$MOVER_LOG"
+{ row 'sync unrecorded from primary' f sh/a.txt; row 'move from primary' f sh/b.txt; row 'sync from primary' f sh/c.txt; } | list
+check "a move and a dated sync add no read" "$alone" "$(shell_reads)"
+log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to move (5 B) and disk1 has 2 B free for 15 B'
+
 finish

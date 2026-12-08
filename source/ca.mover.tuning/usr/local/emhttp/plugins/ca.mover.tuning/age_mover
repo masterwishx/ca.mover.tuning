@@ -2721,16 +2721,18 @@ warnMinimumFreeSpace() {
         shown="not set"
         [ "$floor" -gt 0 ] && shown=$(page_size $((10#$floorkb * 1000)))
         mvlogger "Warning: [$share] Minimum free space ($shown) is below the largest file to move ($(page_size "$largest")) and $disk has $(page_size "$free") free for $(page_size "$planned"): a file that does not fit fails with \"No space left on device\". Set Minimum free space to at least $(page_size "$largest" up)."
-    done < <(awk -F'|' 'NR > 1 && $13 == "/mnt/user0" && $14 == "f" && $11 ~ /^(move|sync) / {
-        p = $15; for (i = 16; i <= NF; i++) p = p "|" $i
-        # the / after the name keeps a tab that ends it, which read strips from its last field
-        print ($11 == "sync unrecorded from primary") "\t" $2 "\t" $5 "\t" $13 "/" p "/"
-    }' "$MOVER_ACTIONLIST" | while IFS=$'\t' read -r unrecorded share size to; do
-        to=${to%/}
+    done < <({
+        awk -F'|' 'NR > 1 && $13 == "/mnt/user0" && $14 == "f" && $11 ~ /^(move|sync) / && $11 != "sync unrecorded from primary" { print $2 "|" $5 }' "$MOVER_ACTIONLIST"
         # a sync for want of a recorded copy sends nothing where a copy is already there: it is kept or left
-        [ "$unrecorded" = 1 ] && { [ -e "$to" ] || [ -L "$to" ]; } && continue
-        printf '%s|%s\n' "$share" "$size"
-    done | awk -F'|' '{ n = $2 + 0; if (!($1 in max) || n > max[$1]) max[$1] = n; sum[$1] += n } END { for (s in max) print s "|" max[s] "|" sum[s] }')
+        awk -F'|' 'NR > 1 && $13 == "/mnt/user0" && $14 == "f" && $11 == "sync unrecorded from primary" {
+            p = $15; for (i = 16; i <= NF; i++) p = p "|" $i
+            # the / after the name keeps a tab that ends it, which read strips from its last field
+            print $2 "\t" $5 "\t" $13 "/" p "/"
+        }' "$MOVER_ACTIONLIST" | while IFS=$'\t' read -r share size to; do
+            to=${to%/}
+            [ -e "$to" ] || [ -L "$to" ] || printf '%s|%s\n' "$share" "$size"
+        done
+    } | awk -F'|' '{ n = $2 + 0; if (!($1 in max) || n > max[$1]) max[$1] = n; sum[$1] += n } END { for (s in max) print s "|" max[s] "|" sum[s] }')
 }
 
 # Counts names that did not transfer ($1, 1 when unknown; $2 = their bytes, the row's size by default);
