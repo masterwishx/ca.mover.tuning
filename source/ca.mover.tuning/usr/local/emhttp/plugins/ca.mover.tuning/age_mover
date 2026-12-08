@@ -2774,12 +2774,24 @@ differentTargets() {
 # removed
 putBackKept() {
     local k=$DESTINATION/$1$KEPT_SUFFIX
+    # with no suffix, $k is the copy itself
+    [ -n "$KEPT_SUFFIX" ] || return 1
     [ -e "$k" ] || [ -L "$k" ] || return 1
     if same_copy "$SOURCE/$1" "$k" || [ "$k" -ef "$DESTINATION/$1" ]; then
         logged rm -f -- "$k"
         return 1
     fi
     logged mv -f -T -- "$k" "$DESTINATION/$1" || return 2
+}
+
+# true when each name of $@ can take KEPT_SUFFIX within a file system's 255-byte name limit
+keptFits() {
+    # bytes, not characters
+    local LC_ALL=C f n
+    for f; do
+        n=${f##*/}
+        [ $((${#n} + ${#KEPT_SUFFIX})) -le 255 ] || return 1
+    done
 }
 
 # logs line $1 for a name left for something else in its place, up to DIFFER_LIST_MAX names a run
@@ -2828,18 +2840,32 @@ logged() {
     return "$rc"
 }
 
+# gives the folders of names $@ ($SOURCE/./ paths) on the destination their source's mode, owner, date and xattrs, as rsync
+# --relative leaves them; never where a file is, nor for a folder gone from the source
+copyFolders() {
+    local f d dirs=()
+    local -A seen=()
+    for f; do
+        d=${f#"$SOURCE/./"}
+        d=${d%/*}
+        [ -z "${seen[$d]}" ] || continue
+        seen[$d]=1
+        [ -d "$DESTINATION/$d" ] && [ -d "$SOURCE/$d" ] && dirs+=("$SOURCE/./$d")
+    done
+    [ ${#dirs[@]} -eq 0 ] || logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/"
+}
+
 # Copies an ontoPrimary row's present names, never over a file: per filesystem, a temporary copy linked (or renamed) to each
 # missing name (DIFFERS: those a different file took meanwhile); a move then removes matching sources, none if DIFFERS has one
 # or installLink failed on one
 installNoReplace() {
-    local f rel fp rc=0 lrc=0 removed=0 need=() have=() dirs=()
+    local f rel fp rc=0 lrc=0 removed=0 need=() have=()
     # joined: the filesystems whose temporary name installJoin linked to a copy already there, not a copy of this run
-    local -A seen=() tmp_of=() linked=() joined=()
+    local -A tmp_of=() linked=() joined=()
     DIFFERS=() INSTALL_TMPS=()
     ! presentHeld || return 1
     for f in "${present[@]}"; do
         rel=${f#"$SOURCE/./"}
-        [ -n "${seen[${rel%/*}]}" ] || { seen[${rel%/*}]=1; dirs+=("${rel%/*}"); }
         if [ -e "$DESTINATION/$rel" ] && same_copy "$SOURCE/$rel" "$DESTINATION/$rel"; then
             # an earlier run stopped after linking it can have left its temporary copy beside it
             installSweep "$DESTINATION/${rel%/*}"
@@ -2855,13 +2881,8 @@ installNoReplace() {
         logged rm -f -- "${INSTALL_TMPS[@]}"
         trap - TERM HUP INT
     fi
-    # the folders as rsync --relative leaves them, with the source's mode, owner and date, for a name already there too;
-    # never where a file is
-    for f in "${!dirs[@]}"; do
-        [ -d "$DESTINATION/${dirs[f]}" ] && dirs[f]=$SOURCE/./${dirs[f]} || unset 'dirs[f]'
-    done
-    [ ${#dirs[@]} -eq 0 ] ||
-        logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/" || rc=1
+    # for a name already there too
+    copyFolders "${present[@]}" || rc=1
     # a name installLink failed on keeps every source: the names left would reach the primary later as a separate file
     if [[ "$ACTION" =~ "move" ]] && [ ${#DIFFERS[@]} -eq 0 ] && [ "$lrc" = 0 ]; then
         # as rsync --remove-source-files: a name changed since its copy stays; a name linked to this run's own copy has its
@@ -3606,11 +3627,6 @@ processTheMoves() {
             fi
             # a folder row carries only the folder: files that appeared in it since planning were never filtered or checked for use
             [ "$FILETYPE" = "d" ] && RSYNC_CMD+=(--no-recursive --dirs)
-            # an unrecorded sync replaces nothing: a file that arrives at a name while rsync copies is kept (putBackKept)
-            if [ "$ACTION" = "sync unrecorded from primary" ]; then
-                KEPT_SUFFIX=$(installTmpName "kept$SRANDOM")
-                RSYNC_CMD+=(--backup "--suffix=$KEPT_SUFFIX")
-            fi
 
             # print to debug $SYNCED_FILES $FILEPATH
             #mvDebuglogger "SYNCED_FILES= $SYNCED_FILES" "SYNCED_FILES"
@@ -3629,6 +3645,13 @@ processTheMoves() {
                     $4 == mtime && $9 == links && $10 == inode && $11 == action && $12 == src && $13 == dst { p = $15; for (i = 16; i <= NF; i++) p = p "|" $i; print src "/./" p }' "$MOVER_ACTIONLIST")
             else
                 SYNCED_FILES_ARR=("$SOURCE/./$FILEPATH")
+            fi
+            # an unrecorded sync replaces nothing: a file that arrives at a name while rsync copies is kept (putBackKept); a
+            # name too long to take the suffix would fail its row on every run, so that row copies as any sync does
+            KEPT_SUFFIX=""
+            if [ "$ACTION" = "sync unrecorded from primary" ]; then
+                KEPT_SUFFIX=$(installTmpName "kept$SRANDOM")
+                if keptFits "${SYNCED_FILES_ARR[@]}"; then RSYNC_CMD+=(--backup "--suffix=$KEPT_SUFFIX"); else KEPT_SUFFIX=""; fi
             fi
 
             # SYNCED_FILES is a display/count string only, derived from the array so
@@ -3911,6 +3934,8 @@ processTheMoves() {
                 left=$((arrived + vanished + conflicted))
                 # rsync never gets a name that was already gone, so any exit code is its own error, except 24 when names vanished mid-transfer
                 if [ "$rc" != 0 ] && ! { [ "$rc" = 24 ] && [ "$vanished" -gt 0 ]; }; then tool_error=1; fi
+                # rsync --backup with a suffix leaves folder times out, and a put-back changes them: they take the source's, as in a sync
+                [ -z "$KEPT_SUFFIX" ] || copyFolders "${present[@]}" || tool_error=1
                 for rel in "${noted[@]}"; do syncRecordNote "$rel" "$tool_error"; done
             fi
             # the group's bytes count as moved once no name is left on the source and one arrived: until then

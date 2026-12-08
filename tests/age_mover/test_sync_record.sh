@@ -154,6 +154,20 @@ counter SYNCCONFLICTFILES 1
 counter MOVEDFILES 0
 counter SYNCFAILED 0
 
+begin "an unrecorded sync gives the folders it copies into their source's dates, as a sync by date does" synchronizeCache yes
+mk cache sh/n/f.txt
+old sh/n/f.txt
+touch -d 2019-06-01 /mnt/cache/sh/n /mnt/cache/sh
+mkdir -p /mnt/user0/sh
+touch -d 2018-01-01 /mnt/user0/sh
+plan sh/n/f.txt
+actions "sync unrecorded from primary: sh/n/f.txt"
+run_moves
+check "the folder the sync made has its source's date" "$(stat -c %y /mnt/cache/sh/n)" "$(stat -c %y /mnt/user0/sh/n 2>&1)"
+check "the folder already there takes its source's date" "$(stat -c %y /mnt/cache/sh)" "$(stat -c %y /mnt/user0/sh 2>&1)"
+recorded user0/sh/n/f.txt
+counter SYNCFAILED 0
+
 begin "a hardlink group's separate copies on the secondary storage become one file, with no copy kept aside" synchronizeCache yes
 mk cache sh/h/a.txt
 old sh/h/a.txt
@@ -169,6 +183,26 @@ recorded user0/sh/h/a.txt user0/sh/h/b.txt
 log_lacks 'arrived'
 counter SYNCCONFLICTFILES 0
 counter SYNCFAILED 0
+
+begin "a hardlink group's separate copies on the secondary storage, with a name too long to take the kept suffix, become one file" \
+    synchronizeCache yes
+# 80 characters, 240 bytes
+n=$(printf '\xe6\x96\x87%.0s' {1..80})
+mk cache "sh/h/$n"
+old "sh/h/$n"
+ln "/mnt/cache/sh/h/$n" /mnt/cache/sh/h/b.txt
+copy_of "sh/h/$n" sh/h/b.txt
+plan "sh/h/$n" sh/h/b.txt
+actions "sync unrecorded from primary: sh/h/$n
+sync unrecorded from primary: sh/h/b.txt"
+# a locale whose lengths count characters
+LC_ALL=C.UTF-8
+run_moves
+unset LC_ALL
+check "the copies are one file" "$(stat -c %i "/mnt/user0/sh/h/$n")" "$(stat -c %i /mnt/user0/sh/h/b.txt)"
+recorded "user0/sh/h/$n" user0/sh/h/b.txt
+counter SYNCFAILED 0
+counter TOOLERRORFILES 0
 
 begin "a folder in its place on the secondary storage, which a direct write can leave, is left as it is" synchronizeCache yes
 mk cache sh/c.txt
