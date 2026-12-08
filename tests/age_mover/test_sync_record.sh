@@ -1248,14 +1248,14 @@ run_moves
 check "the changes before the transfer" "$(printf '%s\n' -cache/sh/m.txt -user0/sh/m.txt)" "$(cat "$T/changes.before" 2>&1)"
 recorded
 
-begin "a record that cannot note a move nor be removed is named, with its changes, and the move goes on" synchronizeCache yes
+begin "a record that cannot note a move nor be removed is named, with its changes, as a notice too, and the move goes on" synchronizeCache yes
 mk cache sh/n.txt
 mkdir -p "$SYNC_RECORD"
 row 'move from primary' f sh/n.txt | list
 SYNC_RECORD_OK=no
-run_moves
+LOGLEVEL=0 run_moves
 array_is sh sh/n.txt
-log_has "Warning: cannot remove the sync record \"$SYNC_RECORD\" or its changes \"$SYNC_RECORD.changes\", which cannot note this run's moves: delete them before the next run"
+notices "warning|Warning: cannot remove the sync record \"$SYNC_RECORD\" or its changes \"$SYNC_RECORD.changes\", which cannot note this run's moves: delete them before the next run"
 
 begin "test mode keeps the copy on the flash drive, and the record's key, when it moves a file" synchronizeCache yes testmode yes
 mk cache sh/m.txt
@@ -1331,6 +1331,17 @@ run_moves
 recorded
 log_lacks "sync record's copy"
 check "the folder stays" yes "$([ -d "$SYNC_RECORD_FLASH" ] && echo yes || echo no)"
+
+begin "an empty record whose copy on the flash drive cannot be removed says to resynchronize after a restart, as a notice too" synchronizeCache yes
+mkdir -p /mnt/cache/sh/e "$T/record"
+: >"$SYNC_RECORD"
+on_flash
+printf '%s\n' '2|1.0|1.0|user0/sh/m.txt' | gzip >"$SYNC_RECORD_FLASH"
+row 'move from primary' d sh/e | list
+SYNC_RECORD_OK=yes
+LOGLEVEL=0 PATH=$T/keepflash:$PATH run_moves
+flash_holds user0/sh/m.txt
+notices "warning|Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
 
 begin "an empty record removes a copy an earlier run could not" synchronizeCache yes
 mkdir -p /mnt/cache/sh/e "$T/record"

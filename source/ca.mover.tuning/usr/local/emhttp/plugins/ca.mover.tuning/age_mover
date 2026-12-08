@@ -2198,7 +2198,8 @@ syncRecordSave() {
     [ "$TESTMODE" != yes ] && [ -f "$SYNC_RECORD" ] || return 0
     if [ ! -s "$SYNC_RECORD" ]; then
         syncRecordDrop ||
-            mvlogger "Warning: cannot remove the sync record's copy $(qp "$SYNC_RECORD_FLASH"): until a later run removes or renews it, a restart brings back the lines the record dropped since"
+            mvlogger_t "Warning: cannot remove the sync record's copy %s: until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once" \
+                "warning" "$(qp "$SYNC_RECORD_FLASH")"
         return 0
     fi
     if [ -f "$SYNC_RECORD_FLASH" ] && mtime=$(stat -c %Y -- "$SYNC_RECORD_FLASH" 2>/dev/null); then
@@ -2328,7 +2329,8 @@ syncRecordForget() {
     syncRecordRemove
     case $? in
     0) mvlogger "Warning: the sync record $(qp "$SYNC_RECORD") cannot note this run's moves: it is removed, and the next run starts as after a restart" ;;
-    1) mvlogger "Warning: cannot remove the sync record $(qp "$SYNC_RECORD") or its changes $(qp "$SYNC_RECORD.changes"), which cannot note this run's moves: delete them before the next run" ;;
+    1) mvlogger_t "Warning: cannot remove the sync record %s or its changes %s, which cannot note this run's moves: delete them before the next run" \
+        "warning" "$(qp "$SYNC_RECORD")" "$(qp "$SYNC_RECORD.changes")" ;;
     esac
 }
 
