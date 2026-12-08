@@ -2818,11 +2818,12 @@ installNoReplace() {
     fi
     # a name installLink failed on keeps every source: the names left would reach the primary later as a separate file
     if [[ "$ACTION" =~ "move" ]] && [ ${#DIFFERS[@]} -eq 0 ] && [ "$lrc" = 0 ]; then
-        # as rsync --remove-source-files: a name changed since its copy stays
+        # as rsync --remove-source-files: a name changed since its copy stays; a copy this run linked has its attributes
         for f in "${present[@]}"; do
             rel=${f#"$SOURCE/./"}
             ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" ||
-                { installMode "$rel" && logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
+                { { [ -n "${linked[$rel]}" ] || installMode "$rel"; } && logged rm -f -- "$SOURCE/$rel" &&
+                    removed=$((removed + 1)); } || rc=1
         done
     fi
     # a copy linked before its source changed goes again, unless written since, open, or a name of its group left the source
@@ -2971,13 +2972,22 @@ installMkdir() {
         logged chown --reference="$SOURCE/$p" -- "$DESTINATION/$p"
         logged chmod --reference="$SOURCE/$p" -- "$DESTINATION/$p"
     done
+    return 0
 }
 
-# as rsync --archive for a file already there: before a move removes the source of name $1, its copy on the primary
-# takes the source's owner and mode; false, with the error logged, when it cannot
+# before a move removes the source of name $1, rsync --archive --xattrs gives the copy already there the source's owner,
+# mode and xattrs through a temporary link, so a copy changed meanwhile is never replaced; false, error logged, if not
 installMode() {
-    [ "$(stat -c '%u:%g %a' -- "$SOURCE/$1" 2>&1)" != "$(stat -c '%u:%g %a' -- "$DESTINATION/$1" 2>&1)" ] || return 0
-    logged chown --reference="$SOURCE/$1" -- "$DESTINATION/$1" && logged chmod --reference="$SOURCE/$1" -- "$DESTINATION/$1"
+    local d=$DESTINATION/$1 t rc=0
+    t=$(mktemp -- "${d%/*}/$(installTmpName XXXXXX)" 2>&1) || { mvlogger "$t"; return 1; }
+    if ln -f -T -- "$d" "$t" 2>/dev/null; then
+        logged rsync --archive --xattrs "$SOURCE/$1" "$t" && [ "$t" -ef "$d" ] || rc=1
+    # a pool with no hard links (exFAT) keeps no xattrs either
+    elif [ "$(stat -c '%u:%g %a' -- "$SOURCE/$1" 2>&1)" != "$(stat -c '%u:%g %a' -- "$d" 2>&1)" ]; then
+        logged chown --reference="$SOURCE/$1" -- "$d" && logged chmod --reference="$SOURCE/$1" -- "$d" || rc=1
+    fi
+    logged rm -f -- "$t"
+    return $rc
 }
 
 # as rsync --hard-links: links temporary name $1 to a name of the group already on the primary on filesystem $2

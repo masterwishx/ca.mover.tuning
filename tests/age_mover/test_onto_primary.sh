@@ -11,7 +11,7 @@ standin() {
     hash -r
 }
 start() {
-    rm -f "$T/bin/ln" "$T/bin/mv" "$T/bin/mktemp" "$T/bin/stat" "$T/bin/rm" "$T/bin/chown" "$T/copied"
+    rm -f "$T/bin/ln" "$T/bin/mv" "$T/bin/mktemp" "$T/bin/stat" "$T/bin/rm" "$T/bin/chown" "$T/bin/chmod" "$T/copied"
     hash -r
     begin "$@"
 }
@@ -837,14 +837,55 @@ check "the primary's copy has the source's owner and mode" "99:100 600" "$(stat 
 holds disk1 sh sh/p
 counter MOVEDFILES 1
 
-start "a move onto the primary keeps the source when the matching copy there cannot take its owner"
+start "a move onto the primary gives the matching copy already there the source's xattrs, then removes the source"
+mk disk1 sh/p/f.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
+setfattr -n user.k -v new /mnt/disk1/sh/p/f.txt
+setfattr -n user.old -v x /mnt/cache/sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+run_moves
+check "the primary's copy has the source's xattrs" 'user.k="new"' \
+    "$(getfattr -d --absolute-names /mnt/cache/sh/p/f.txt 2>&1 | grep -v '^# file: ' | grep .)"
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p
+counter MOVEDFILES 1
+
+start "a move onto the primary keeps the source when the matching copy there cannot take its xattrs"
+mk disk1 sh/p/f.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+err='rsync: [receiver] rsync_xal_set: lsetxattr("/mnt/cache/sh/p/f.txt","user.k") failed: Operation not supported (95)'
+standin rsync "case \"\${*: -1}\" in */.ca.mover.tuning.*) echo '$err' >&2; exit 23 ;; esac"
+run_moves
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p sh/p/f.txt
+log_has "$err"
+counter MOVEDFILES 0
+
+start "a matching copy on the primary that changes before it takes the source's attributes stays, as does the source"
+mk disk1 sh/p/f.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+standin rsync 'case "${@: -1}" in */.ca.mover.tuning.*) printf "written\n" >>/mnt/cache/sh/p/f.txt ;; esac'
+run_moves
+content_is /mnt/cache/sh/p/f.txt x written
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p sh/p/f.txt
+counter MOVEDFILES 0
+
+start "a move onto a primary with no hard links keeps the source when the matching copy there cannot take its owner"
 mk disk1 sh/p/f.txt
 mkdir -p /mnt/cache/sh/p
 cp -p /mnt/disk1/sh/p/f.txt /mnt/cache/sh/p/f.txt
 chown 99:100 /mnt/disk1/sh/p/f.txt
 row 'move from secondary' f sh/p/f.txt | list
+no_links
 refusing_chown
 run_moves
+cache_is sh sh/p sh/p/f.txt
 holds disk1 sh sh/p sh/p/f.txt
 log_has 'chown: changing ownership of /mnt/cache/sh/p/f.txt: Operation not permitted'
 counter MOVEDFILES 0
@@ -858,6 +899,17 @@ run_moves
 cache_is sh sh/p sh/p/f.txt
 holds disk1 sh sh/p
 log_has 'chown: changing ownership of /mnt/cache/sh/p: Operation not permitted'
+counter MOVEDFILES 1
+
+start "a folder made on the primary whose mode it refuses still takes its file, as with rsync"
+mk disk1 sh/p/f.txt
+row 'move from secondary' f sh/p/f.txt | list
+standin chmod 'case "${@: -1}" in /mnt/cache/*)
+    echo "chmod: changing permissions of ${@: -1}: Operation not permitted" >&2; exit 1 ;; esac'
+run_moves
+cache_is sh sh/p sh/p/f.txt
+holds disk1 sh sh/p
+log_has 'chmod: changing permissions of /mnt/cache/sh/p: Operation not permitted'
 counter MOVEDFILES 1
 
 # last: the run's copy watcher outlives a stopped run here, as the test shell stands in for the run's pid. The stand-in's
