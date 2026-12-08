@@ -2193,13 +2193,16 @@ syncRecordDrop() {
 
 # applies the changes file ("+" and a record line, or "-" and a key; a key's last line wins) to the record, through a temporary file
 syncRecordMerge() {
-    local changes="$SYNC_RECORD.changes" record=$SYNC_RECORD tmp
+    local changes="$SYNC_RECORD.changes" record=$SYNC_RECORD tmp whole
     [ -e "$changes" ] || return 0
     [ -f "$changes" ] || return 1
     [ -e "$record" ] || record=/dev/null
+    # a last note with no newline is one a failed write (a full /tmp) cut short: it is left out
+    whole=$(wc -l <"$changes") || return 1
     tmp=$(mktemp "$SYNC_RECORD.XXXXXX") || return 1
-    awk -v KEY="$SYNC_RECORD_KEY" '
+    awk -v KEY="$SYNC_RECORD_KEY" -v WHOLE="$whole" '
         function key(l) { sub(KEY, "", l); return l }
+        FILENAME == ARGV[1] && FNR > WHOLE { next }
         FILENAME == ARGV[1] { k = substr($0, 2); if ($0 ~ /^[+]/) { line[key(k)] = k } else line[k] = ""; next }
         { k = key($0) }
         !(k in line) || line[k] == $0 { print; delete line[k]; next }
@@ -2720,8 +2723,10 @@ warnMinimumFreeSpace() {
         mvlogger "Warning: [$share] Minimum free space ($shown) is below the largest file to move ($(page_size "$largest")) and $disk has $(page_size "$free") free for $(page_size "$planned"): a file that does not fit fails with \"No space left on device\". Set Minimum free space to at least $(page_size "$largest" up)."
     done < <(awk -F'|' 'NR > 1 && $13 == "/mnt/user0" && $14 == "f" && $11 ~ /^(move|sync) / {
         p = $15; for (i = 16; i <= NF; i++) p = p "|" $i
-        print ($11 == "sync unrecorded from primary") "\t" $2 "\t" $5 "\t" $13 "/" p
+        # the / after the name keeps a tab that ends it, which read strips from its last field
+        print ($11 == "sync unrecorded from primary") "\t" $2 "\t" $5 "\t" $13 "/" p "/"
     }' "$MOVER_ACTIONLIST" | while IFS=$'\t' read -r unrecorded share size to; do
+        to=${to%/}
         # a sync for want of a recorded copy sends nothing where a copy is already there: it is kept or left
         [ "$unrecorded" = 1 ] && { [ -e "$to" ] || [ -L "$to" ]; } && continue
         printf '%s|%s\n' "$share" "$size"

@@ -71,6 +71,8 @@ cp -a /mnt/cache/sh/r/new.txt /mnt/user0/sh/r/old.txt
 line_of sh/r/old.txt >"$SYNC_RECORD"
 plan sh/r/new.txt
 actions "sync unrecorded from primary: sh/r/new.txt"
+counter TOTALFILES 1
+counter TOTALPRIMARYSIZE 2
 run_moves
 cache_is sh sh/r sh/r/new.txt
 array_is sh sh/r sh/r/new.txt sh/r/old.txt
@@ -735,6 +737,19 @@ check "no record yet" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 plan
 recorded user0/sh/q.txt
 
+begin "a note a failed write cut short is left out, and the notes before it are applied" synchronizeCache yes
+mk cache sh/A sh/b.txt
+old sh/A sh/b.txt
+copy_of sh/A sh/b.txt
+mkdir -p "$T/record"
+# as a note for sh/ABCDEF cut after "sh/A" leaves it, when sh/A has that file's size and date; its copy is gone
+printf '+%s\n+%s' "$(line_of sh/b.txt)" "$(line_of sh/A)" >"$SYNC_RECORD.changes"
+rm /mnt/user0/sh/A
+plan sh/A sh/b.txt
+actions "sync unrecorded from primary: sh/A
+keep on primary: sh/b.txt"
+recorded user0/sh/b.txt
+
 begin "the next load removes a temporary record a stopped merge left, and keeps the changes" synchronizeCache yes
 mkdir -p "$T/record"
 printf 'x\n' >"$SYNC_RECORD.Ab12Cd"
@@ -1146,21 +1161,38 @@ recorded
 counter TOOLERRORFILES 2
 counter SYNCFAILED 1
 
+# warn_2b_free: warnMinimumFreeSpace with disk1 holding 2 B free
+warn_2b_free() { (array_disk_space() { echo "disk1 100 2"; } && warnMinimumFreeSpace >/dev/null); }
+
 begin "the free-space warning counts a dated sync's bytes, and a sync for want of a recorded copy's only with no copy there"
 mkdir -p /mnt/cache/sh /mnt/user0/sh
 printf 'four\n' >/mnt/cache/sh/a.txt
 cp -a /mnt/cache/sh/a.txt /mnt/user0/sh/a.txt
 row 'sync unrecorded from primary' f sh/a.txt | list
-(array_disk_space() { echo "disk1 100 2"; } && warnMinimumFreeSpace >/dev/null)
+warn_2b_free
 log_lacks 'Minimum free space'
 rm /mnt/user0/sh/a.txt
-(array_disk_space() { echo "disk1 100 2"; } && warnMinimumFreeSpace >/dev/null)
+warn_2b_free
 log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to move (5 B) and disk1 has 2 B free for 5 B'
 : >"$MOVER_LOG"
 # a different, smaller copy there: a dated sync still sends the whole file
 printf 'x\n' >/mnt/user0/sh/a.txt
 row 'sync from primary' f sh/a.txt | list
-(array_disk_space() { echo "disk1 100 2"; } && warnMinimumFreeSpace >/dev/null)
+warn_2b_free
+log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to move (5 B) and disk1 has 2 B free for 5 B'
+
+begin "the free-space warning looks for the copy of a name that ends in a tab by its whole name"
+t=$'a.txt\t'
+mkdir -p /mnt/cache/sh /mnt/user0/sh
+printf 'four\n' >"/mnt/cache/sh/$t"
+cp -a "/mnt/cache/sh/$t" "/mnt/user0/sh/$t"
+row 'sync unrecorded from primary' f "sh/$t" | list
+warn_2b_free
+log_lacks 'Minimum free space'
+: >"$MOVER_LOG"
+# the name without its tab is another file: the copy is still to send
+mv "/mnt/user0/sh/$t" /mnt/user0/sh/a.txt
+warn_2b_free
 log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to move (5 B) and disk1 has 2 B free for 5 B'
 
 finish
