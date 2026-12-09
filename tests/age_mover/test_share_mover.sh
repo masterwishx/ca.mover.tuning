@@ -359,6 +359,19 @@ log_has 'already running'
 log_lacks 'Processing sh share'
 cache_is sh sh/a.txt
 
+# in Test Mode: in a real run, forgetrecord's own check stops it first
+share 'another mover runs and the log cannot be written, as on a full /var/log: a run in Test Mode still stops, leaving the pid file' yes testmode yes
+mk cache sh/a.txt
+bg mover sleep 30
+echo $! >/var/run/mover.pid
+(cd "$T/cwd" && bash "$SM" sh) >/dev/full 2>/dev/null
+rc=$?
+check 'share_mover exited 1' 1 "$rc"
+check 'the pid file names the other mover' "$!" "$(cat /var/run/mover.pid 2>&1)"
+kill $! 2>/dev/null
+wait $! 2>/dev/null
+cache_is sh sh/a.txt
+
 share 'the pid file holds the running mover with spaces, then a second line' yes
 mk cache sh/a.txt
 bg mover sleep 30

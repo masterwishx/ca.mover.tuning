@@ -102,7 +102,10 @@ running() {
     local pid
     pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
     # shellcheck disable=SC2009 # pgrep -f would match any mover, not only this pid
-    [ -n "$pid" ] && ps h "$pid" | grep -q mover && mvlogger "already running"
+    [ -n "$pid" ] && ps h "$pid" | grep -q mover || return 1
+    # whatever the log write does: a full /var/log must not let a second move start
+    mvlogger "already running"
+    return 0
 }
 ! running || exit 1
 
