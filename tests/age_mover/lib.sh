@@ -113,6 +113,15 @@ case "$*" in
     find "$d/zfs.store/$n" -mindepth 1 -maxdepth 1 -exec mv -t "$f" {} +
     echo "$l" >>"$d/zfs"
     ;;
+# mounted: $T/zfs's paths; not mounted: zfs.off's that zfs lacks; canmount=off: $T/zfs.container's
+"list -H -o mounted,canmount,mountpoint -t filesystem")
+    declare -A on=()
+    while IFS=$'\t' read -r p _; do [ -z "$p" ] || { on[$p]=1; printf 'yes\ton\t%s\n' "$p"; }; done < <(cat "$d/zfs" 2>/dev/null)
+    while IFS=$'\t' read -r p _; do
+        [ -z "$p" ] || [ -n "${on[$p]:-}" ] || { on[$p]=1; printf 'no\ton\t%s\n' "$p"; }
+    done < <(cat "$d/zfs.off" 2>/dev/null)
+    while IFS= read -r p; do printf 'no\toff\t%s\n' "$p"; done < <(cat "$d/zfs.container" 2>/dev/null)
+    ;;
 # the dataset's files go with it; OpenZFS removes its folder only when nothing is in it
 "destroy "*) rmdir -- "$(entry "$d/zfs.off" | tail -n 1 | cut -f1)" 2>/dev/null; rm -rf -- "$d/zfs.store/$n" ;;
 *) echo "zfs stand-in has no answer for: zfs $*" >&2; exit 1 ;;
@@ -233,9 +242,16 @@ setting() {
     MOVER_PROGRESS=yes
 }
 
+# age_mover's top-level associative arrays, which globals.sh leaves out: global and empty, as at a run's start
+arrays() {
+    local a
+    while IFS= read -r a; do unset "$a" && declare -gA "$a"; done < <(sed -n 's/^declare -A \([A-Z_][A-Z0-9_]*\)=()$/\1/p' "$AM")
+}
+
 # fresh [key value]...: age_mover's start values and the case's settings, on the folders as they are
 fresh() {
     . "$T/globals.sh"
+    arrays
     IS_CRON=1 # after the start values: as under cron, nothing goes to syslog
     setting debuglogging "$DEBUGLOGGING" "$@"
 }

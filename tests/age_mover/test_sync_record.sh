@@ -1608,6 +1608,66 @@ recorded user0/sh/a.txt user0/sh/b.txt user0/sh/new.txt
 counter STALEREMOVED 0
 counter STALENOTREMOVED 0
 
+begin "a share whose primary pool was replaced by a new one keeps the copies of files recorded before its folder there was made, though a new file synced" synchronizeCache yes
+stale sh/a.txt sh/b.txt
+# the new pool's folder of the share is made after their syncs, past the coarse clock's tick
+sleep 0.1
+mk cache sh/new.txt
+row 'sync unrecorded from primary' f sh/new.txt | list
+prune
+array_is sh sh/a.txt sh/b.txt sh/new.txt
+recorded user0/sh/a.txt user0/sh/b.txt user0/sh/new.txt
+counter STALENOTREMOVED 2
+log_has 'Warning: [sh] 2 files recorded as synchronized before "/mnt/cache/sh" was made are gone from it: their copies on user0 are kept, as files of the storage it replaced. If the files were deleted, delete them from the share too.'
+log_lacks 'none of the files recorded as synchronized'
+: | list
+prune
+array_is sh sh/a.txt sh/b.txt sh/new.txt
+counter STALEREMOVED 0
+
+begin "the files of a ZFS dataset not mounted keep their copies and keys; one deleted on a mounted dataset or in a canmount=off one loses it" synchronizeCache yes
+kept sh/keep.txt sh/child/a.txt sh/up/u.txt
+stale sh/gone.txt sh/up/c.txt sh/box/b.txt
+printf '%s\n' /mnt/cache /mnt/cache/sh/child /mnt/cache/sh/up >"$T/zfs"
+echo /mnt/cache/sh/box >"$T/zfs.container"
+zfs unmount cache/sh/child
+: | list
+prune
+array_is sh sh/child sh/child/a.txt sh/keep.txt sh/up sh/up/u.txt
+recorded user0/sh/child/a.txt user0/sh/keep.txt user0/sh/up/u.txt
+counter STALEREMOVED 3
+counter STALENOTREMOVED 0
+
+begin "a share whose own ZFS dataset is not mounted keeps every copy and key, with no warning that its files are gone" synchronizeCache yes
+kept sh/a.txt
+stale sh/b.txt
+printf '%s\n' /mnt/cache /mnt/cache/sh >"$T/zfs"
+zfs unmount cache/sh
+: | list
+prune
+array_is sh sh/a.txt sh/b.txt
+recorded user0/sh/a.txt user0/sh/b.txt
+counter STALENOTREMOVED 0
+log_lacks 'none of the files recorded as synchronized'
+
+begin "when zfs cannot list datasets, a share on a ZFS pool keeps its copies that run, and one on another pool loses its stale copy" synchronizeCache yes
+kept sh/keep.txt
+stale sh/gone.txt
+mk other sh2/keep.txt
+mkdir -p /mnt/user0/sh2 && cp -a /mnt/other/sh2/keep.txt /mnt/user0/sh2/keep.txt
+printf '%s|user0/sh2/keep.txt\n' "$(stat -c '%s|%.9Y|%.9Z' /mnt/user0/sh2/keep.txt)" >>"$SYNC_RECORD"
+stale sh2/gone.txt
+echo /mnt/cache >"$T/zfs"
+echo list >"$T/zfs.fail"
+echo 'the ZFS modules cannot be loaded' >"$T/zfs.reason"
+: | list
+PRUNE_SHARES=$'cache|user0|sh\nother|user0|sh2'
+SYNC_RECORD_OK=yes
+run_moves
+array_is sh sh/gone.txt sh/keep.txt sh2 sh2/keep.txt
+recorded user0/sh/gone.txt user0/sh/keep.txt user0/sh2/keep.txt
+log_has "Warning: [sh] its copies on user0 are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: cannot list 'filesystem': the ZFS modules cannot be loaded"
+
 begin "with a pool as the secondary, a file gone from the primary but on the array keeps its copy, and one gone from both loses it" synchronizeCache yes
 mkdir -p "$T/record" /mnt/user0/sh
 mk cache sh/keep.txt

@@ -2421,6 +2421,13 @@ syncRecordBornAfter() {
     return 1
 }
 
+# 0 when record line $1 (size|mtime|ctime) was written before time $2 (seconds with 9 decimals); false when $2 is empty
+syncRecordBefore() {
+    local synced=${1##*|} num='^[1-9][0-9]*\.[0-9]{9}$'
+    # checked first: (( )) would run what a line holds
+    [[ "$2" =~ $num && "$synced" =~ $num ]] && ((${synced/./} < ${2/./}))
+}
+
 # 0 when name $1 is in none of the folders $2...; 2, with stat's error in the caller's said, when one cannot check it.
 # stat's error, not a test, tells a deleted file from one a failing pool cannot read
 syncRecordGone() {
@@ -2449,14 +2456,30 @@ syncRecordPruneUnsave() {
 # removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
 # and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed
 syncRecordPrune() {
-    local pool secondary share from root entries left entry path target n said store shares=$PRUNE_SHARES
+    local pool secondary share from root entries left older born entry path target n said store hide mounted can at
+    local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
     local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
+    local -a hidden
     [ -s "$SYNC_RECORD" ] || shares=""
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
-        from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 stale=() gone=() stores=()
+        from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 older=0 stale=() gone=() stores=() hidden=()
         # a secondary not mounted: the keys of its stale copies wait for it
         [ -d "$root" ] || continue
+        # its ZFS datasets not mounted, the share's own too, hide their files: listed once a run
+        if [ -z "$listed" ] && is_zfs_pool "$pool"; then
+            listed=yes
+            datasets=$(zfs list -H -o mounted,canmount,mountpoint -t filesystem 2>&1) || zfs_failed=yes
+        fi
+        if [ -n "$zfs_failed" ] && is_zfs_pool "$pool"; then
+            mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
+            continue
+        fi
+        [ -n "$zfs_failed" ] || while IFS=$'\t' read -r mounted can at; do
+            [ "$mounted" = no ] && [ "$can" != off ] && [[ "$at/" == "$from/"* ]] && hidden+=("${at#"$from"}/")
+        done <<<"$datasets"
+        # a file recorded before the share's folder on the primary was made is one of the storage it replaced, not deleted
+        born=$(stat -c %.9W -- "$from" 2>/dev/null)
         # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
         # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
         for store in "${pools[@]}" user0; do
@@ -2468,12 +2491,25 @@ syncRecordPrune() {
             path=${entry#*$'\t'} entry=${entry%%$'\t'*}
             entries=$((entries + 1))
             if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
+            for hide in "${hidden[@]}"; do
+                [[ "/$path" != "$hide"* ]] || continue 2
+            done
             for store in "${stores[@]}"; do
                 if [ -e "$store/$path" ] || [ -L "$store/$path" ]; then continue 2; fi
             done
-            if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
+            if [ ! -e "$root/$path" ] && [ ! -L "$root/$path" ]; then
+                gone+=("$path")
+            elif syncRecordBefore "$entry" "$born"; then
+                older=$((older + 1))
+            else
+                stale+=("$entry"$'\t'"$path")
+            fi
         done < <(awk -v P="$secondary/$share/" -v KEY="$SYNC_RECORD_KEY" '{ k = $0; sub(KEY, "", k) }
             index(k, P) == 1 { print substr($0, 1, length($0) - length(k) - 1) "\t" substr(k, length(P) + 1) }' "$SYNC_RECORD")
+        if [ "$older" -gt 0 ]; then
+            mvlogger "Warning: [$share] $older files recorded as synchronized before $(qp "$from") was made are gone from it: their copies on $secondary are kept, as files of the storage it replaced. If the files were deleted, delete them from the share too."
+            STALENOTREMOVED=$((STALENOTREMOVED + older))
+        fi
         n=${#stale[@]}
         [ "$TESTMODE" != yes ] || gone=()
         # a pool not mounted, or one another pool replaced as the share's primary, holds none: never read as all deleted

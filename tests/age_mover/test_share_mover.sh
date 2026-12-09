@@ -59,9 +59,10 @@ bg() {
 # run <exit status> [stderr]: share_mover sh (or $NAME), through with_scripts when WRAP is set, as mover.php starts it; its output
 # without mvlogger's date as the log; stderr must be exactly the given text, nothing by default
 run() {
-    local rc wrap=()
-    [ -z "${WRAP:-}" ] || wrap=(bash "$WS")
-    (cd "$T/cwd" && "${wrap[@]}" bash "$SM" "${NAME:-sh}") >"$T/out" 2>"$T/err"
+    local rc cmd=(bash "$SM")
+    # with_scripts gets share_mover's path, as mover.php gives it
+    [ -z "${WRAP:-}" ] || cmd=(bash "$WS" "$SM")
+    (cd "$T/cwd" && "${cmd[@]}" "${NAME:-sh}") >"$T/out" 2>"$T/err"
     rc=$?
     sed -E 's/^[A-Z][a-z]{2} [ 0-9][0-9] [0-9:]{8} Share mover: //' "$T/out" >"$MOVER_LOG"
     check "$([ -n "${WRAP:-}" ] && echo with_scripts || echo share_mover) exited $1" "$1" "$rc"
@@ -579,6 +580,26 @@ array_is sh sh/a.txt
 scripts_ran before after
 syslog_is "${SCRIPTS_LOG[@]}"
 notices ''
+
+# testmode -: no testmode in the plugin config, which share_mover reads as yes
+for mode in yes -; do
+    lost "with_scripts in Test Mode (testmode $mode): the per-share Move lists its files and leaves the record and its copy on the flash drive as they were" yes testmode "$mode"
+    WRAP=1 run 0
+    keys 'the record' "$RECORD" "${KEPT[@]}"
+    there "$RECORD.changes"
+    keys "the record's copy on the flash drive" "$FLASH" "${ALL[@]}"
+    cache_is sh sh/keep.txt sh/x.txt
+    array_is sh sh/d.txt sh/keep.txt
+    scripts_ran before after
+done
+
+lost "with_scripts around Unraid's mover, which has no Test Mode: the record drops x.txt, whose copy was lost, before the mover starts" yes testmode yes
+printf '#!/bin/bash\nexit 0\n' >"$T/stuck/mover" && chmod 755 "$T/stuck/mover"
+bash "$WS" "$T/stuck/mover" start >/dev/null 2>&1
+check 'with_scripts exited' 0 "$?"
+keys 'the record' "$RECORD" "${KEPT[@]}"
+keys "the record's copy on the flash drive" "$FLASH" "${KEPT[@]}"
+scripts_ran before after
 
 lost 'with_scripts while another mover runs: nothing runs, and the record stays' yes
 bg mover sleep 30
