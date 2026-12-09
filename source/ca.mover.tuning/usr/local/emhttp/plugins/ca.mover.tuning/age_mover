@@ -153,10 +153,11 @@ LAST_DIR=""
 LAST_COUNT=-1
 LAST_FOLDER_COUNT=-1
 declare -A POOL_FSTYPE_CACHE=()
-# Test Mode's record as a real run would have it, for its planner (syncRecordView) and prune: the keys a real run would
-# drop (syncRecordMoving, and syncRecordPrune at its start) or note (syncRecordNote), and the shares' lines it would
-# write; an empty value, one undone since
-declare -A TEST_DROPPED=()
+# the record as a real run would have it, for the planner (syncRecordView) and prune: the keys it drops at its start but
+# cannot write while the flash drive's copy stays (syncRecordPrune); in Test Mode also those a real run would drop
+# (syncRecordMoving, syncRecordPrune at its start) or note (syncRecordNote), and the shares' lines it would write. An
+# empty value: one undone since
+declare -A VIEW_DROPPED=()
 declare -A TEST_SYNCED=()
 declare -A TEST_ORIGIN=()
 # per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|age filter days|move size
@@ -2155,15 +2156,15 @@ syncRecordLoad() {
         "warning" "$(qp "$SYNC_RECORD")"
 }
 
-# SYNC_RECORD_VIEW: the record the planner reads, none when this run does not use it; in Test Mode, a copy without the
-# keys a real run's start drops (TEST_DROPPED), for the caller to remove, or the record when no copy can be made (logged)
+# SYNC_RECORD_VIEW: the record the planner reads, none when this run does not use it; a copy without the keys this run's
+# start drops (VIEW_DROPPED), for the caller to remove, or the record when no copy can be made (logged)
 syncRecordView() {
     local view
     SYNC_RECORD_VIEW=""
     [ "$SYNC_RECORD_OK" = yes ] || return 0
     SYNC_RECORD_VIEW=$SYNC_RECORD
-    [ "$TESTMODE" = yes ] && [ "${#TEST_DROPPED[@]}" -gt 0 ] || return 0
-    if view=$(mktemp) && printf '%s\n' "${!TEST_DROPPED[@]}" | awk -v KEY="$SYNC_RECORD_KEY" '
+    [ "${#VIEW_DROPPED[@]}" -gt 0 ] || return 0
+    if view=$(mktemp) && printf '%s\n' "${!VIEW_DROPPED[@]}" | awk -v KEY="$SYNC_RECORD_KEY" '
         FILENAME == "-" { drop[$0]; next }
         { k = $0; sub(KEY, "", k) }
         !(k in drop)' - "$SYNC_RECORD" >"$view"; then
@@ -2171,7 +2172,7 @@ syncRecordView() {
         return 0
     fi
     [ -z "$view" ] || rm -f -- "$view"
-    mvlogger "TEST MODE: cannot copy the sync record without the keys a real run drops at its start: this preview plans from the record as it is"
+    mvlogger "Warning: cannot copy the sync record without the keys this run drops at its start: it plans from the record as it is"
 }
 
 # the record in RAM, with its copy on the flash drive after a restart and its changes applied; false when it cannot be read
@@ -2315,7 +2316,7 @@ syncRecordNote() {
     "sync from primary" | "sync unrecorded from primary" | "sync unattended to secondary")
         # a copy gone again, or one rsync reported an error for ($2), is left out, so a later run syncs it again
         [ "$2" = 0 ] || return 0
-        if [ "$TESTMODE" = yes ]; then TEST_SYNCED[$key]=1 TEST_DROPPED[$key]=""; return 0; fi
+        if [ "$TESTMODE" = yes ]; then TEST_SYNCED[$key]=1 VIEW_DROPPED[$key]=""; return 0; fi
         line=$(stat -c '%s|%.9Y|%.9Z' "$DESTINATION/$1" 2>/dev/null) || return 0
         # a copy another writer changed since the arrival check is not the sync's: left out, so a later run checks it
         [ "${line%%.*}" = "$(stat -c '%s|%Y' "$SOURCE/$1" 2>/dev/null)" ] || return 0
@@ -2334,7 +2335,7 @@ syncRecordChange() {
 
 # before the transfer of move row names $@ (share/path): a stop after it must not leave the moved file's only copy
 # recorded as a synchronized one, so its keys go first, or the record when it cannot note them; Test Mode notes them in
-# TEST_DROPPED. A name Unraid's move leaves on the source keeps its keys, unless MOVED=yes: it arrived all the same
+# VIEW_DROPPED. A name Unraid's move leaves on the source keeps its keys, unless MOVED=yes: it arrived all the same
 syncRecordMoving() {
     local rel key lines="" from=${SOURCE#/mnt/}
     [ "$FILETYPE" = f ] && [ $# -gt 0 ] || return 0
@@ -2343,7 +2344,7 @@ syncRecordMoving() {
     for rel; do
         [ -n "${MOVED-}" ] || ! unraidMoveLeaves "$rel" || continue
         for key in "$from/$rel" "${DESTINATION#/mnt/}/$rel"; do
-            if [ "$TESTMODE" = yes ]; then TEST_DROPPED[$key]=1 TEST_SYNCED[$key]=""; else lines+=$'\n'"-$key"; fi
+            if [ "$TESTMODE" = yes ]; then VIEW_DROPPED[$key]=1 TEST_SYNCED[$key]=""; else lines+=$'\n'"-$key"; fi
         done
     done
     [ -n "$lines" ] || return 0
@@ -2545,8 +2546,8 @@ syncRecordPrune() {
         # shell tests alone, no command per file gone: on a pool not mounted, every recorded file of the share is gone
         while IFS= read -r entry; do
             path=${entry#*$'\t'} entry=${entry%%$'\t'*}
-            # a key a real run would have dropped by now
-            [ -z "${TEST_DROPPED[$secondary/$share/$path]-}" ] || continue
+            # in Test Mode, a key a real run would have dropped by now; a real run's stays, so the folder's line waits
+            [ "$TESTMODE" != yes ] || [ -z "${VIEW_DROPPED[$secondary/$share/$path]-}" ] || continue
             entries=$((entries + 1))
             if [ -n "$other" ]; then
                 # its key stays only while the file in its place has the size and date its copy was synchronized with
@@ -2578,11 +2579,14 @@ syncRecordPrune() {
         # the keys first: one merge writes them and the folder's line, so no record holds the line over those keys. The
         # flash drive's copy goes before: a key a restart brought back could have the prune remove a file moved since
         if [ -n "$other" ] && [ "$TESTMODE" = yes ]; then
-            for path in "${moved[@]}"; do TEST_DROPPED[$secondary/$share/$path]=1 TEST_SYNCED[$secondary/$share/$path]=""; done
+            for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1 TEST_SYNCED[$secondary/$share/$path]=""; done
             TEST_ORIGIN[$secondary/$share]="$pool|$born"
         elif [ -n "$other" ] && { [ "${#moved[@]}" = 0 ] || syncRecordPruneUnsave; }; then
             for path in "${moved[@]}"; do syncRecordChange "-$secondary/$share/$path" || return; done
             syncRecordChange "+$pool|$born||$secondary/$share" || return
+        elif [ -n "$other" ]; then
+            # the keys and line stay recorded, but the planner must not read a key of another folder's copy as this one's
+            for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1; done
         fi
         n=${#stale[@]}
         [ "$TESTMODE" != yes ] || gone=()

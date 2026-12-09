@@ -1201,11 +1201,15 @@ SYNC_RECORD_OK=no
 # a writer waits on the pipe: its mark says that something opened the pipe to read it
 (exec 3>"$SYNC_RECORD" && : >"$T/piperead") &
 writer=$!
-# opens the pipe both ways after 30 s, which lets a run that waits on it go on, and marks it
-(sleep 30; exec 3<>"$SYNC_RECORD"; sleep 1) &
+# opens the pipe both ways after 30 s, which lets a run that waits on it go on; it marks that it did, first
+(sleep 30; : >"$T/pipetimeout"; exec 3<>"$SYNC_RECORD"; sleep 1) &
 opener=$!
 run_moves
-check "nothing opened the pipe to read it" no "$([ -e "$T/piperead" ] && echo yes || echo no)"
+if [ -e "$T/pipetimeout" ]; then
+    check "the run ended before the 30 s fallback opened the pipe" no yes
+else
+    check "nothing opened the pipe to read it" no "$([ -e "$T/piperead" ] && echo yes || echo no)"
+fi
 array_is sh sh/n.txt
 kill "$opener" 2>/dev/null
 # the writer still waits unless something read the pipe: opening it lets the writer go
@@ -1214,7 +1218,7 @@ if kill -0 "$writer" 2>/dev/null; then
     exec 4<&-
 fi
 wait "$writer" "$opener" 2>/dev/null
-rm -f "$T/piperead"
+rm -f "$T/piperead" "$T/pipetimeout"
 
 begin "a record in a folder not the mover's that cannot be marked holds the run's moves" synchronizeCache yes
 mk cache sh/n.txt
@@ -1756,6 +1760,25 @@ origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 run_moves
 content_is /mnt/user0/sh/a.txt x
 recorded user0/sh/keep.txt
+
+begin "a share whose copies were synchronized from another pool, which now holds an older file in a copy's place, does not sync it over that copy while the record's copy on the flash drive cannot be removed" synchronizeCache yes
+for p in sh/a.txt sh/keep.txt; do mk cache "$p" && old "$p" && copy_of "$p"; done
+mkdir -p "$T/record"
+for p in sh/a.txt sh/keep.txt; do line_of "$p" >>"$SYNC_RECORD"; done
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+on_flash
+gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
+printf 'older\n' >/mnt/cache/sh/a.txt
+touch -d '2019-01-01 00:00:00' /mnt/cache/sh/a.txt
+PRUNE_SHARES='cache|user0|sh'
+PATH=$T/keepflash:$PATH plan sh/a.txt sh/keep.txt
+actions "sync unrecorded from primary: sh/a.txt
+keep on primary: sh/keep.txt"
+check "the planner's copy of the record is removed" "" "$(grep -rl 'user0/sh/keep.txt' "$TMPDIR" 2>/dev/null)"
+PATH=$T/keepflash:$PATH run_moves
+content_is /mnt/user0/sh/a.txt x
+recorded user0/sh/a.txt user0/sh/keep.txt
+origin 'other|1.000000000'
 
 begin "Test Mode plans as a real run for a share whose copies were synchronized from another pool, which now holds an older file in a copy's place, and changes no record" synchronizeCache yes testmode yes
 for p in sh/a.txt sh/keep.txt; do mk cache "$p" && old "$p" && copy_of "$p"; done
