@@ -1488,6 +1488,18 @@ for mode in no yes; do
     log_has "Warning: [sh] none of the files recorded as synchronized is left in"
 done
 
+for mode in no yes; do
+    begin "a run that synchronizes a file before the stale-copy check counts it as left on the primary, as Test Mode says: Test Mode $mode" \
+        synchronizeCache yes testmode $mode
+    stale sh/a.txt
+    mk cache sh/new.txt
+    row 'sync unrecorded from primary' f sh/new.txt | list
+    prune
+    counter STALEREMOVED 1
+    log_lacks "none of the files recorded as synchronized is left in"
+    if [ "$mode" = yes ]; then log_has 'TEST MODE: Would remove "/mnt/user0/sh/a.txt"'; else array_is sh sh/new.txt; fi
+done
+
 begin "a recorded file gone from the primary has its copy removed and its key dropped, with the folders this empties" synchronizeCache yes
 kept sh/keep.txt sh/nocopy.txt
 rm /mnt/user0/sh/nocopy.txt
@@ -1744,6 +1756,46 @@ origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 run_moves
 content_is /mnt/user0/sh/a.txt x
 recorded user0/sh/keep.txt
+
+begin "Test Mode plans as a real run for a share whose copies were synchronized from another pool, which now holds an older file in a copy's place, and changes no record" synchronizeCache yes testmode yes
+for p in sh/a.txt sh/keep.txt; do mk cache "$p" && old "$p" && copy_of "$p"; done
+mkdir -p "$T/record"
+for p in sh/a.txt sh/keep.txt; do line_of "$p" >>"$SYNC_RECORD"; done
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+printf 'older\n' >/mnt/cache/sh/a.txt
+touch -d '2019-01-01 00:00:00' /mnt/cache/sh/a.txt
+PRUNE_SHARES='cache|user0|sh'
+plan sh/a.txt sh/keep.txt
+actions "sync unrecorded from primary: sh/a.txt
+keep on primary: sh/keep.txt"
+recorded user0/sh/a.txt user0/sh/keep.txt
+origin 'other|1.000000000'
+check "the planner's copy of the record is removed" "" "$(grep -rl 'user0/sh/keep.txt' "$TMPDIR" 2>/dev/null)"
+run_moves
+content_is /mnt/user0/sh/a.txt x
+recorded user0/sh/a.txt user0/sh/keep.txt
+
+for mode in no yes; do
+    begin "a share whose copies were synchronized from another pool, with a file synchronized in the run, keeps none of its copies as another folder's at the run's end, as Test Mode says: Test Mode $mode" \
+        synchronizeCache yes testmode $mode
+    for p in sh/keep.txt sh/new.txt; do mk cache "$p" && old "$p" && copy_of "$p"; done
+    mkdir -p "$T/record"
+    line_of sh/keep.txt >"$SYNC_RECORD"
+    printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+    PRUNE_SHARES='cache|user0|sh'
+    plan sh/keep.txt sh/new.txt
+    actions "keep on primary: sh/keep.txt
+sync unrecorded from primary: sh/new.txt"
+    run_moves
+    log_lacks "as the share's files"
+    if [ "$mode" = yes ]; then
+        recorded user0/sh/keep.txt
+        origin 'other|1.000000000'
+    else
+        recorded user0/sh/keep.txt user0/sh/new.txt
+        origin "cache|$(stat -c %.9W /mnt/cache/sh)"
+    fi
+done
 
 begin "a share whose copies were synchronized from another pool loses the record's copy on the flash drive before their keys, so a restart cannot bring one back" synchronizeCache yes
 kept sh/keep.txt
