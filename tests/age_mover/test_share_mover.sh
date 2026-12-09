@@ -469,7 +469,9 @@ for s in before after; do printf '#!/bin/bash\necho %s >>%q\n' "$s" "$T/scripts/
 # a Before script that sets Test Mode to $TO, as Apply on the settings page while it runs
 # shellcheck disable=SC2016 # the script expands its own $TO
 printf '#!/bin/bash\necho before >>%q\nsed -i "s/^testmode=.*/testmode=\\"$TO\\"/" %q\n' "$T/scripts/ran" "$CFG" >"$T/scripts/toggle"
-chmod 755 "$T/bin/logger" "$T/scripts/before" "$T/scripts/after" "$T/scripts/toggle"
+# a Before script that moves keep.txt's copy off the array, as an archiving script might
+printf '#!/bin/bash\necho before >>%q\nmv /mnt/user0/sh/keep.txt %q\n' "$T/scripts/ran" "$T/archived.txt" >"$T/scripts/takecopy"
+chmod 755 "$T/bin/logger" "$T/scripts/before" "$T/scripts/after" "$T/scripts/toggle" "$T/scripts/takecopy"
 export MT_BEFORE_SCRIPT=$T/scripts/before MT_AFTER_SCRIPT=$T/scripts/after
 # stuck <path>: an rm that removes the other operands and fails on that one, as on a flash drive gone read-only, for
 # PATH=$T/stuck:$PATH
@@ -500,7 +502,8 @@ EOF
 # wrapped <case> [key value]...: share, with no sync record, syslog line, notice, script run or stand-in
 wrapped() {
     share "$@"
-    rm -rf "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" "$T/syslog" "$NOTIFY_LOG" "$T/scripts/ran" "$T"/stuck/* "$T/second" "$T/seen"
+    rm -rf "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" "$T/syslog" "$NOTIFY_LOG" "$T/scripts/ran" "$T"/stuck/* "$T/second" "$T/seen" \
+        "$T/archived.txt"
 }
 # lost <case> [key value]...: wrapped, then on share sh: keep.txt synchronized, d.txt synchronized and then deleted from
 # the pool, x.txt's copy on the array lost since its sync. The record holds keep.txt's and d.txt's lines and one of a
@@ -642,15 +645,22 @@ keys 'the record' "$RECORD" "${KEPT[@]}"
 keys "the record's copy on the flash drive" "$FLASH" "${KEPT[@]}"
 scripts_ran before after
 
-lost "with_scripts around Unraid's mover: the record's copy on the flash drive cannot be removed, so nothing runs" yes
+lost "with_scripts around Unraid's mover: the record drops the key of a copy the Before script moves away, before the mover starts" yes
+printf '#!/bin/bash\ncat %q %q 2>/dev/null | grep -c /keep.txt >%q\nexit 0\n' "$RECORD" "$RECORD.changes" "$T/seen" >"$T/stuck/mover" && chmod 755 "$T/stuck/mover"
+MT_BEFORE_SCRIPT=$T/scripts/takecopy bash "$WS" "$T/stuck/mover" start >/dev/null 2>&1
+check 'with_scripts exited' 0 "$?"
+check "keep.txt's keys when the mover started" 0 "$(cat "$T/seen" 2>&1)"
+scripts_ran before after
+
+lost "with_scripts around Unraid's mover: the record's copy on the flash drive cannot be removed, so the mover does not start" yes
 stuck "$FLASH"
 printf '#!/bin/bash\n: >%q\n' "$T/seen" >"$T/stuck/mover" && chmod 755 "$T/stuck/mover"
 PATH=$T/stuck:$PATH bash "$WS" "$T/stuck/mover" start >/dev/null 2>&1
 check 'with_scripts exited' 1 "$?"
 gone "$T/seen"
 keys "the record's copy on the flash drive" "$FLASH" "${ALL[@]}"
-scripts_ran
-syslog_is "Mover Tuning: ${NOT_STARTED/\%s/\"$FLASH\"}"
+scripts_ran before after
+syslog_is "${SCRIPTS_LOG[@]:0:2}" "Mover Tuning: ${NOT_STARTED/\%s/\"$FLASH\"}" "${SCRIPTS_LOG[@]:2}"
 notices "warning|${NOT_STARTED/\%s/$FLASH}"
 
 lost 'with_scripts while another mover runs: the per-share Move does not start, and the record stays' yes

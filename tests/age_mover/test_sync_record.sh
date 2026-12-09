@@ -1285,6 +1285,32 @@ run_moves
 check "the copy stays as it is" "$COPIED" "$(stat -c %.9Y "$SYNC_RECORD_FLASH" 2>&1)"
 recorded user0/sh/m.txt
 
+begin "with Unraid's move, a synchronized file whose copy is there stays on the primary and keeps its key" synchronizeCache yes movefilesTool move
+mk cache sh/m.txt
+copy_of sh/m.txt
+mkdir -p "$T/record"
+line_of sh/m.txt >"$SYNC_RECORD"
+row 'move from primary' f sh/m.txt | list
+SYNC_RECORD_OK=yes
+run_moves
+cache_is sh sh/m.txt
+recorded user0/sh/m.txt
+
+begin "with Unraid's move, a synchronized file whose copy went as the move began moves all the same and loses its key" synchronizeCache yes movefilesTool move
+mk cache sh/m.txt
+copy_of sh/m.txt
+mkdir -p "$T/record"
+line_of sh/m.txt >"$SYNC_RECORD"
+mv /usr/libexec/unraid/move "$T/move.real"
+printf '#!/bin/bash\nrm -f /mnt/user0/sh/m.txt\nexec %q "$@"\n' "$T/move.real" >/usr/libexec/unraid/move
+chmod 755 /usr/libexec/unraid/move
+row 'move from primary' f sh/m.txt | list
+SYNC_RECORD_OK=yes
+run_moves
+mv "$T/move.real" /usr/libexec/unraid/move
+array_is sh sh/m.txt
+recorded
+
 begin "a run that cannot remove the record's copy on the flash drive moves no file, and still synchronizes" synchronizeCache yes
 mk cache sh/m.txt sh/s.txt
 mkdir -p "$T/record"
@@ -1449,6 +1475,18 @@ prune() {
     SYNC_RECORD_OK=yes
     run_moves
 }
+
+for mode in no yes; do
+    begin "a run that moves the last recorded file left on the primary keeps the copy of one gone from it, as Test Mode says: Test Mode $mode" \
+        synchronizeCache yes testmode $mode
+    kept sh/keep.txt
+    stale sh/a.txt
+    row 'move from primary' f sh/keep.txt | list
+    prune
+    array_is sh sh/a.txt sh/keep.txt
+    counter STALENOTREMOVED 1
+    log_has "Warning: [sh] none of the files recorded as synchronized is left in"
+done
 
 begin "a recorded file gone from the primary has its copy removed and its key dropped, with the folders this empties" synchronizeCache yes
 kept sh/keep.txt sh/nocopy.txt

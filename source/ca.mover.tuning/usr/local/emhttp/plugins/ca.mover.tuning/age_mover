@@ -153,6 +153,8 @@ LAST_DIR=""
 LAST_COUNT=-1
 LAST_FOLDER_COUNT=-1
 declare -A POOL_FSTYPE_CACHE=()
+# the keys a Test Mode move would drop before its transfer (syncRecordMoving), which its prune reads as dropped
+declare -A TEST_DROPPED=()
 # per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|age filter days|move size
 # minimum in bytes|move all (0/1)" lines for decideMoveActions
 SHARE_PLAN_RULES=""
@@ -2228,7 +2230,7 @@ syncRecordUnsave() {
     [ "$TESTMODE" != yes ] || return 0
     # not opened when this run could not read it: in a folder not the mover's it may be a pipe, which awk would wait on
     [ "$SYNC_RECORD_OK" = yes ] || record=/dev/null
-    # the keys syncRecordMoving drops; with a record this run could not read, or an error, any file's move counts
+    # the keys syncRecordMoving may drop; with a record this run could not read, or an error, any file's move counts
     awk -F'|' -v KEY="$SYNC_RECORD_KEY" -v ANY="$([ "$SYNC_RECORD_OK" = yes ] || echo 1)" '
         FILENAME == ARGV[1] { sub(KEY, ""); recorded[$0]; next }
         FNR > 1 && $11 ~ /^move / && $14 == "f" {
@@ -2306,13 +2308,20 @@ syncRecordChange() {
 }
 
 # before the transfer of move row names $@ (share/path): a stop after it must not leave the moved file's only copy
-# recorded as a synchronized one, so its keys go first, or the record when it cannot note them
+# recorded as a synchronized one, so its keys go first, or the record when it cannot note them; Test Mode notes them in
+# TEST_DROPPED. A name Unraid's move leaves on the source keeps its keys, unless MOVED=yes: it arrived all the same
 syncRecordMoving() {
-    local rel lines="" from=${SOURCE#/mnt/}
-    [ "$FILETYPE" = f ] && [ "$TESTMODE" != yes ] && [ $# -gt 0 ] || return 0
+    local rel key lines="" from=${SOURCE#/mnt/}
+    [ "$FILETYPE" = f ] && [ $# -gt 0 ] || return 0
     # the record names a copy on an array disk, or on /mnt/user, by user0
     [[ ! "$from" =~ ^(disk[0-9]+|user)$ ]] || from=user0
-    for rel; do lines+=$'\n'"-$from/$rel"$'\n'"-${DESTINATION#/mnt/}/$rel"; done
+    for rel; do
+        [ -n "${MOVED-}" ] || ! unraidMoveLeaves "$rel" || continue
+        for key in "$from/$rel" "${DESTINATION#/mnt/}/$rel"; do
+            if [ "$TESTMODE" = yes ]; then TEST_DROPPED[$key]=1; else lines+=$'\n'"-$key"; fi
+        done
+    done
+    [ -n "$lines" ] || return 0
     [ "$SYNC_RECORD_OK" = yes ] && syncRecordChange "${lines#$'\n'}" || syncRecordForget
 }
 
@@ -2504,6 +2513,8 @@ syncRecordPrune() {
         # shell tests alone, no command per file gone: on a pool not mounted, every recorded file of the share is gone
         while IFS= read -r entry; do
             path=${entry#*$'\t'} entry=${entry%%$'\t'*}
+            # a key this Test Mode run's moves would have dropped by now
+            [ -z "${TEST_DROPPED[$secondary/$share/$path]-}" ] || continue
             entries=$((entries + 1))
             if [ -n "$other" ]; then
                 # its key stays only while the file in its place has the size and date its copy was synchronized with
@@ -3210,6 +3221,13 @@ ontoPrimary() { towardPrimary && [ "$FILETYPE" = f ]; }
 
 # a row Unraid's move takes: a sync always goes to rsync
 byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]]; }
+
+# Unraid's move never replaces what is at the target: file row name $1 (share/path) stays on the source, as in Test Mode
+# when an earlier row would have put a file there
+unraidMoveLeaves() {
+    byUnraidMove && [ "$FILETYPE" = f ] &&
+        { [ -e "$DESTINATION/$1" ] || [ -L "$DESTINATION/$1" ] || [ -n "${TEST_THERE[$DESTINATION/$1]-}" ]; }
+}
 
 # logs the names in DIFFERS (listDiffer caps them) and leaves the row, with GONE of its names gone from the source; a
 # staged move leaves the count to its sync row
@@ -4261,9 +4279,7 @@ processTheMoves() {
             elif [ "$TESTMODE" = "yes" ]; then
                 for f in "${present[@]}"; do
                     rel=${f#"$SOURCE/./"}
-                    # Unraid's move never replaces what is at the target: the file stays, as a real run reports
-                    if byUnraidMove && [ "$FILETYPE" = "f" ] && { [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ] ||
-                        [ -n "${TEST_THERE[$DESTINATION/$rel]}" ]; }; then
+                    if unraidMoveLeaves "$rel"; then
                         arrived=$((arrived - 1)) stayed=$((stayed + 1))
                         [ "$STAGE_ROW" = 0 ] || STAGED_STAYED[$chain_key|$rel]=1
                         mvlogger "TEST MODE: Would stay on the source, as Unraid's move does not replace $(qp "$DESTINATION/$rel"): $(qp "$SOURCE/$rel")"
@@ -4345,6 +4361,8 @@ processTheMoves() {
                 # rsync --backup with a suffix leaves folder times out, and a put-back changes them: they take the source's, as in a sync
                 [ -z "$KEPT_SUFFIX" ] || copyFolders "${present[@]}" || tool_error=1
                 for rel in "${noted[@]}"; do syncRecordNote "$rel" "$tool_error"; done
+                # with Unraid's move, a name whose target was there arrived only if the target went meanwhile: its keys go now
+                ! byUnraidMove || MOVED=yes syncRecordMoving "${noted[@]}"
             fi
             # the group's bytes count as moved once no name is left on the source and one arrived: until then
             # its space was not freed, and a group that was entirely gone moved nothing
