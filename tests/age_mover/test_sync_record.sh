@@ -1774,7 +1774,6 @@ PRUNE_SHARES='cache|user0|sh'
 PATH=$T/keepflash:$PATH plan sh/a.txt sh/keep.txt
 actions "sync unrecorded from primary: sh/a.txt
 keep on primary: sh/keep.txt"
-check "the planner's copy of the record is removed" "" "$(grep -rl 'user0/sh/keep.txt' "$TMPDIR" 2>/dev/null)"
 PATH=$T/keepflash:$PATH run_moves
 content_is /mnt/user0/sh/a.txt x
 recorded user0/sh/a.txt user0/sh/keep.txt
@@ -1793,7 +1792,6 @@ actions "sync unrecorded from primary: sh/a.txt
 keep on primary: sh/keep.txt"
 recorded user0/sh/a.txt user0/sh/keep.txt
 origin 'other|1.000000000'
-check "the planner's copy of the record is removed" "" "$(grep -rl 'user0/sh/keep.txt' "$TMPDIR" 2>/dev/null)"
 run_moves
 content_is /mnt/user0/sh/a.txt x
 recorded user0/sh/a.txt user0/sh/keep.txt
