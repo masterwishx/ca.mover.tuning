@@ -1818,20 +1818,56 @@ sync unrecorded from primary: sh/new.txt"
     fi
 done
 
+# nobirth: a stat in $T/record/nobirth that gives no birth time for /mnt/cache/sh, as on ReiserFS; begin removes it
+nobirth() {
+    mkdir -p "$T/record/nobirth" &&
+        printf '#!/bin/bash\n[ "$*" = "-c %%.9W -- /mnt/cache/sh" ] && { echo 0; exit 0; }\nexec %q "$@"\n' "$(command -v stat)" >"$T/record/nobirth/stat" &&
+        chmod 755 "$T/record/nobirth/stat"
+}
+
 begin "a share whose folder on the primary has no birth time, as on ReiserFS, keeps its copies and keys, as one made anew would look the same" synchronizeCache yes
 kept sh/keep.txt
 stale sh/a.txt
-# the line a run wrote with no birth time; begin removes the stat stand-in's folder with $T/record's
+# the line a run wrote with no birth time
 printf 'cache|0||user0/sh\n' >>"$SYNC_RECORD"
-mkdir -p "$T/record/nobirth"
-printf '#!/bin/bash\n[ "$*" = "-c %%.9W -- /mnt/cache/sh" ] && { echo 0; exit 0; }\nexec %q "$@"\n' "$(command -v stat)" >"$T/record/nobirth/stat"
-chmod 755 "$T/record/nobirth/stat"
+nobirth
 : | list
 PATH=$T/record/nobirth:$PATH prune
 array_is sh sh/a.txt sh/keep.txt
 recorded user0/sh/a.txt user0/sh/keep.txt
 origin 'cache|0'
 log_has 'Warning: [sh] its copies on user0 are kept, as the file system of "/mnt/cache/sh" gives no birth time to tell it from a folder made anew'
+
+begin "a share moved to a pool with no birth time, which holds an older file in a copy's place, does not sync it over that copy" synchronizeCache yes
+for p in sh/a.txt sh/keep.txt; do mk cache "$p" && old "$p" && copy_of "$p"; done
+mkdir -p "$T/record"
+for p in sh/a.txt sh/keep.txt; do line_of "$p" >>"$SYNC_RECORD"; done
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+printf 'older\n' >/mnt/cache/sh/a.txt
+touch -d '2019-01-01 00:00:00' /mnt/cache/sh/a.txt
+nobirth
+PRUNE_SHARES='cache|user0|sh'
+PATH=$T/record/nobirth:$PATH plan sh/a.txt sh/keep.txt
+actions "sync unrecorded from primary: sh/a.txt
+keep on primary: sh/keep.txt"
+recorded user0/sh/keep.txt
+origin 'cache|0'
+PATH=$T/record/nobirth:$PATH run_moves
+content_is /mnt/user0/sh/a.txt x
+recorded user0/sh/keep.txt
+
+begin "a soft stop while the removal checks the copies of files gone from both storages leaves the keys not yet checked" synchronizeCache yes
+kept sh/keep.txt
+stale sh/g1.txt sh/g2.txt
+rm /mnt/user0/sh/g1.txt /mnt/user0/sh/g2.txt
+# a stat that asks for a soft stop as it checks g1.txt's copy; begin removes it with $T/record
+mkdir -p "$T/record/stopping"
+printf '#!/bin/bash\ncase "$*" in *" /mnt/user0/sh/g1.txt") : >%q ;; esac\nexec %q "$@"\n' "$SOFTSTOPFILE" "$(command -v stat)" >"$T/record/stopping/stat"
+chmod 755 "$T/record/stopping/stat"
+: | list
+PATH=$T/record/stopping:$PATH prune
+recorded user0/sh/g2.txt user0/sh/keep.txt
+log_has "Soft Stopping requested"
 
 begin "a share whose copies were synchronized from another pool loses the record's copy on the flash drive before their keys, so a restart cannot bring one back" synchronizeCache yes
 kept sh/keep.txt
