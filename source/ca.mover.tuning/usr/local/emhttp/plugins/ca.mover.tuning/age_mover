@@ -2476,11 +2476,11 @@ softStopAsked() {
 
 syncRecordPrune() {
     local pool secondary share from root entries left kept born was other entry path target n said store hide show
-    local mounted at
+    local mounted at x zfs_pools
     local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
     local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
     local -a hidden shown moved
-    local -A origin=()
+    local -A origin=() roots=()
     [ -s "$SYNC_RECORD" ] || shares=""
     # a share's own line, keyed secondary/share: the pool and birth time of the folder its copies were synchronized from
     [ -z "$shares" ] || while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(awk -v KEY="$SYNC_RECORD_KEY" '
@@ -2489,11 +2489,21 @@ syncRecordPrune() {
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
         from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 kept=0 other=""
-        stale=() gone=() stores=() hidden=() shown=() moved=()
+        stale=() gone=() stores=() hidden=() shown=() moved=() roots=() zfs_pools=""
         # a secondary not mounted: the keys of its stale copies wait for it
         [ -d "$root" ] || continue
-        # its ZFS datasets not mounted, the share's own too, hide their files: listed once a run
-        if [ -z "$listed" ] && is_zfs_pool "$pool"; then
+        # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
+        # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
+        roots[$pool]=1
+        for store in "${pools[@]}" user0; do
+            store=${store##*/} store=${store%.cfg}
+            [ "$store" != "$pool" ] && [ "$store" != "$secondary" ] || continue
+            stores+=("/mnt/$store/$share")
+            if [ "$store" != user0 ]; then roots[$store]=1; else for x in /mnt/disk[0-9]*; do [ ! -d "$x" ] || roots[${x#/mnt/}]=1; done; fi
+        done
+        for x in "${!roots[@]}"; do ! is_zfs_pool "$x" || zfs_pools+=" $x"; done
+        # the ZFS datasets not mounted on those pools and the primary, the share's own too, hide their files: listed once a run
+        if [ -z "$listed" ] && [ -n "$zfs_pools" ]; then
             listed=yes
             datasets=$(zfs list -H -o mounted,mountpoint -t filesystem 2>&1) || zfs_failed=yes
         fi
@@ -2502,14 +2512,15 @@ syncRecordPrune() {
                 mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
             continue
         fi
-        # a file is the deepest dataset's over it: one not mounted, canmount=off too, may hold it
+        # a file is the deepest dataset's over it on its pool: one not mounted, canmount=off too, may hold it
         [ -n "$zfs_failed" ] || while IFS=$'\t' read -r mounted at; do
-            [[ "$at/" == "$from/"* ]] || continue
-            if [ "$mounted" = no ]; then hidden+=("${at#"$from"}/"); else shown+=("${at#"$from"}/"); fi
+            x=${at#/mnt/} x=${x%%/*}
+            [ -n "$x" ] && [ -n "${roots[$x]-}" ] && [[ "$at/" == "/mnt/$x/$share/"* ]] || continue
+            if [ "$mounted" = no ]; then hidden+=("$x"$'\t'"${at#"/mnt/$x/$share"}/"); else shown+=("$x"$'\t'"${at#"/mnt/$x/$share"}/"); fi
         done <<<"$datasets"
-        # the share's own dataset not mounted: its keys wait for it
+        # the share's own dataset on the primary not mounted: its keys wait for it
         for hide in "${hidden[@]}"; do
-            [ "$hide" != / ] || continue 2
+            [ "$hide" != "$pool"$'\t'/ ] || continue 2
         done
         # another folder than its copies' (another pool, one replaced) or none recorded: the copy may be its file's only
         # one. One stat cannot read: the line waits
@@ -2524,12 +2535,10 @@ syncRecordPrune() {
         fi
         [ -z "$born" ] || [ "$was" = "$pool|$born" ] || other=yes
         [ -n "$other" ] || [ -z "${PRUNE_ORIGINS-}" ] || continue
-        # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
-        # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
-        for store in "${pools[@]}" user0; do
-            store=${store##*/} store=${store%.cfg}
-            [ "$store" != "$pool" ] && [ "$store" != "$secondary" ] && stores+=("/mnt/$store/$share")
-        done
+        if [ -n "$zfs_failed" ] && [ -z "$other" ] && [ -n "$zfs_pools" ]; then
+            mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list the datasets of${zfs_pools} to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
+            continue
+        fi
         # shell tests alone, no command per file gone: on a pool not mounted, every recorded file of the share is gone
         while IFS= read -r entry; do
             ! softStopAsked || return 0
@@ -2546,9 +2555,10 @@ syncRecordPrune() {
             fi
             if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
             for hide in "${hidden[@]}"; do
-                [[ "/$path" == "$hide"* ]] || continue
+                [[ "/$path" == "${hide#*$'\t'}"* ]] || continue
                 for show in "${shown[@]}"; do
-                    [ "${#show}" -le "${#hide}" ] || [[ "/$path" != "$show"* ]] || continue 2
+                    [ "${show%%$'\t'*}" != "${hide%%$'\t'*}" ] || [ "${#show}" -le "${#hide}" ] ||
+                        [[ "/$path" != "${show#*$'\t'}"* ]] || continue 2
                 done
                 continue 2
             done

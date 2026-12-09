@@ -1977,7 +1977,7 @@ origin
 counter STALENOTREMOVED 0
 log_lacks 'none of the files recorded as synchronized'
 
-begin "when zfs cannot list datasets, a share on a ZFS pool keeps its copies that run, and one on another pool loses its stale copy" synchronizeCache yes
+begin "when zfs cannot list datasets, a share on a ZFS pool keeps its copies that run, and so does one with a ZFS pool among its other pools" synchronizeCache yes
 kept sh/keep.txt
 stale sh/gone.txt
 mk other sh2/keep.txt
@@ -1993,9 +1993,40 @@ echo 'the ZFS modules cannot be loaded' >"$T/zfs.reason"
 PRUNE_SHARES=$'cache|user0|sh\nother|user0|sh2'
 SYNC_RECORD_OK=yes
 run_moves
-array_is sh sh/gone.txt sh/keep.txt sh2 sh2/keep.txt
-recorded user0/sh/gone.txt user0/sh/keep.txt user0/sh2/keep.txt
+array_is sh sh/gone.txt sh/keep.txt sh2 sh2/gone.txt sh2/keep.txt
+recorded user0/sh/gone.txt user0/sh/keep.txt user0/sh2/gone.txt user0/sh2/keep.txt
 log_has "Warning: [sh] its copies on user0 are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: cannot list 'filesystem': the ZFS modules cannot be loaded"
+log_has "Warning: [sh2] its copies on user0 are kept this run, as zfs cannot list the datasets of cache to tell one not mounted from deleted files: cannot list 'filesystem': the ZFS modules cannot be loaded"
+
+begin "a file moved into a ZFS dataset not mounted on another pool keeps its copy and key, under a deeper one mounted on the primary too; one gone from all loses it" synchronizeCache yes
+kept sh/keep.txt sh/child/a.txt sh/child/sub/b.txt
+stale sh/gone.txt
+printf '%s\n' /mnt/cache /mnt/cache/sh/child/sub /mnt/other /mnt/other/sh/child >"$T/zfs"
+mkdir -p /mnt/other/sh/child/sub && mv /mnt/cache/sh/child/a.txt /mnt/other/sh/child/a.txt &&
+    mv /mnt/cache/sh/child/sub/b.txt /mnt/other/sh/child/sub/b.txt
+zfs unmount other/sh/child
+: | list
+prune
+array_is sh sh/child sh/child/a.txt sh/child/sub sh/child/sub/b.txt sh/keep.txt
+recorded user0/sh/child/a.txt user0/sh/child/sub/b.txt user0/sh/keep.txt
+counter STALEREMOVED 1
+
+begin "with a pool as the secondary, a file moved into a ZFS dataset not mounted on an array disk keeps its copy and key" synchronizeCache yes
+mkdir -p "$T/record" /mnt/user0/sh
+mk cache sh/keep.txt
+mk other sh/keep.txt sh/child/a.txt sh/gone.txt
+for p in sh/keep.txt sh/child/a.txt sh/gone.txt; do printf '%s|other/%s\n' "$(stat -c '%s|%.9Y|%.9Z' "/mnt/other/$p")" "$p" >>"$SYNC_RECORD"; done
+printf 'cache|%s||other/sh\n' "$(stat -c %.9W /mnt/cache/sh)" >>"$SYNC_RECORD"
+printf '%s\n' /mnt/disk1 /mnt/disk1/sh/child >"$T/zfs"
+mkdir -p /mnt/disk1/sh/child && cp -a /mnt/other/sh/child/a.txt /mnt/disk1/sh/child/a.txt
+zfs unmount disk1/sh/child
+: | list
+PRUNE_SHARES='cache|other|sh'
+SYNC_RECORD_OK=yes
+run_moves
+holds other sh sh/child sh/child/a.txt sh/keep.txt
+recorded other/sh/child/a.txt other/sh/keep.txt
+log_has 'Removed "/mnt/other/sh/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 
 begin "with a pool as the secondary, a file gone from the primary but on the array keeps its copy, and one gone from both loses it" synchronizeCache yes
 mkdir -p "$T/record" /mnt/user0/sh
