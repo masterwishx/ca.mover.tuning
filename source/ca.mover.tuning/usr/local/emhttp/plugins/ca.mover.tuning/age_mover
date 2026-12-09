@@ -2526,6 +2526,13 @@ syncRecordPrune() {
         # another folder than its copies' (another pool, one replaced) or none recorded: the copy may be its file's only
         # one. One stat cannot read: the line waits
         born=$(stat -c %.9W -- "$from" 2>/dev/null) || born=""
+        # with no birth time (stat says 0, as on ReiserFS), nothing tells this folder from one made anew: the share's copies
+        # and keys stay
+        if [ -n "$born" ] && [[ ! "$born" =~ ^[1-9][0-9]*\.[0-9]{9}$ ]]; then
+            [ -n "${PRUNE_ORIGINS-}" ] ||
+                mvlogger "Warning: [$share] its copies on $secondary are kept, as the file system of $(qp "$from") gives no birth time to tell it from a folder made anew"
+            continue
+        fi
         was=${TEST_ORIGIN[$secondary/$share]-${origin[$secondary/$share]-}}
         [ -z "$born" ] || [ "$was" = "$pool|$born" ] || other=yes
         [ -n "$other" ] || [ -z "${PRUNE_ORIGINS-}" ] || continue
