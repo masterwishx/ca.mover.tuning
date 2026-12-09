@@ -6,16 +6,16 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PLUGIN=$HERE/../../source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
 AM=${AM:-$PLUGIN/age_mover}
 T=${T:-/tmp/age_mover_test} # test_folders.sh runs its plain-user half with its own T
-ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other)
+ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other /mnt/other2)
 
-# a mount at or under /mnt would put the host's files under the wipe, and one at a stand-in's path or above it the
-# host's own under the stand-in; an unreadable mount table refuses too
+# a mount at or under /mnt or /tmp (the test folders, and the sync record's) would put the host's files under the wipe,
+# and one at a stand-in's path or above it the host's own under the stand-in; an unreadable mount table refuses too
 no_host_mount() {
-    awk '$5 == "/mnt" || index($5, "/mnt/") == 1 || $5 ~ "^/usr(/bin(/php)?|/libexec(/unraid(/move)?)?)?$" ||
+    awk '$5 ~ "^/(mnt|tmp)(/|$)" || $5 ~ "^/usr(/bin(/php)?|/libexec(/unraid(/move)?)?)?$" ||
         $5 ~ "^/usr/local(/emhttp(/webGui(/scripts(/notify)?)?)?)?$" { exit 1 }' /proc/self/mountinfo
 }
 if [ "${AGE_MOVER_TEST:-}" != 1 ] || [ ! -e /.dockerenv ] || ! no_host_mount; then
-    echo "lib.sh deletes ${ROOTS[*]} and writes /usr/bin/php, /usr/libexec/unraid/move and /usr/local/emhttp/webGui/scripts/notify: start" \
+    echo "lib.sh deletes ${ROOTS[*]} and folders in /tmp, and writes /usr/bin/php, /usr/libexec/unraid/move and /usr/local/emhttp/webGui/scripts/notify: start" \
         "the tests with tests/age_mover/run.sh" >&2
     exit 2
 fi
@@ -36,6 +36,11 @@ while IFS= read -r p; do
     root=${p#/mnt/} root=${root%%/*}
     rel=${p#/mnt/"$root"/} to=/mnt/cache
     [ "$root" = cache ] && to=/mnt/user0
+    # as Unraid 7.4.1's move: a file whose target exists stays, whatever the target, and the exit code is still 0
+    if [ ! -d "$p" ] && { [ -e "$to/$rel" ] || [ -L "$to/$rel" ]; }; then
+        echo "move: $p File exists"
+        continue
+    fi
     mkdir -p "$to/${rel%/*}"
     if [ -d "$p" ] && [ ! -L "$p" ]; then
         mkdir -p "$to/$rel" && rmdir "$p" 2>/dev/null
@@ -206,6 +211,8 @@ LOGFOLDER=$T MOVER_LOG=$T/log MOVER_DEBUG_LOG=$T/dlog
 MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTSTOPFILE=$T/softstop SOFTSTOP_ACK=false
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
+SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz
+eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
 export MT_CFG_LOCK=$T/cfg.lock # cfg.sh's config lock, in the test folder
 DEBUGLOGGING=no
@@ -237,8 +244,9 @@ begin() {
     CASE=$1
     shift
     rm -rf "${ROOTS[@]}" "$SOFTSTOPFILE" "$PAUSEFILE" "$T/row_error" "$T/zfs" "$T/zfs".* "$T/after_rsync" "$T/bin/rsync" \
-        "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.*
-    mkdir -p /mnt/cache /mnt/user0
+        "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot"
+    # as on Unraid, the flash drive is there; the copy's folder in it is not
+    mkdir -p /mnt/cache /mnt/user0 "$T/boot"
     fresh "$@"
 }
 
@@ -300,10 +308,13 @@ row() {
 }
 
 # list: the rows on stdin as the action list; as in the planner, a hardlink group's size counts on its first name only
-list() { { echo "$HDR"; awk -F'|' -v OFS='|' '$9 > 1 && seen[$12 "|" $9 "|" $10 "|" $4]++ { $5 = 0 } 1'; } >"$MOVER_ACTIONLIST"; }
+list() {
+    { echo "$HDR"; awk -F'|' -v OFS='|' '$9 > 1 && seen[$12 "|" $9 "|" $10 "|" $4]++ { $5 = 0 } 1'; } >"$MOVER_ACTIONLIST" ||
+        echo "list: awk or the write of the action list failed" >>"$T/row_error"
+}
 
 # run_moves [stderr]: processTheMoves after the totals the planner counts per direction (a staged move to the primary is
-# counted by its sync row); stderr must be exactly the given text, nothing by default
+# counted by its sync row); stderr must be exactly the given text, nothing by default. START_AT dates the run's start
 run_moves() {
     read -r TOTALPRIMARYFILES TOTALPRIMARYFOLDERS TOTALPRIMARYSIZE TOTALSECONDARYFILES TOTALSECONDARYFOLDERS TOTALSECONDARYSIZE \
         TOTALUNATTENDEDFILES TOTALUNATTENDEDFOLDERS TOTALUNATTENDEDSIZE < <(awk -F'|' '
@@ -311,7 +322,7 @@ run_moves() {
         NR == FNR { if ($11 == "sync unattended to secondary") staged[path()] = 1; next }
         FNR == 1 { next }
         { d = "" }
-        $11 == "move from primary" || $11 == "sync from primary" { d = "p" }
+        $11 == "move from primary" || $11 == "sync from primary" || $11 == "sync unrecorded from primary" { d = "p" }
         $11 == "move from secondary" || $11 == "sync from secondary" { d = "s" }
         $11 ~ /unattended/ && !($11 == "move unattended to primary" && (path() in staged)) { d = "u" }
         d != "" { n[d ($14 == "d" ? "d" : "f")]++; sz[d] += $5 }
@@ -319,7 +330,7 @@ run_moves() {
     ' "$MOVER_ACTIONLIST" "$MOVER_ACTIONLIST")
     TOTALFILES=$((TOTALPRIMARYFILES + TOTALSECONDARYFILES + TOTALUNATTENDEDFILES))
     TOTALFOLDERS=$((TOTALPRIMARYFOLDERS + TOTALSECONDARYFOLDERS + TOTALUNATTENDEDFOLDERS))
-    START_TIME=$EPOCHSECONDS
+    START_TIME=${START_AT:-$EPOCHSECONDS}
     : >"$MOVER_LOG"
     : >"$MOVER_DEBUG_LOG"
     rm -f "$T/counters"
@@ -349,6 +360,15 @@ holds() { local r=$1; shift; check "$r holds exactly${*:+ $*}" "$( (($#)) && pri
 cache_is() { holds cache "$@"; }
 array_is() { holds user0 "$@"; }
 links() { check "$2 on the array has $1 links" "$1" "$(stat -c %h "/mnt/user0/$2" 2>&1)"; }
+# one_file <path> <path>: the two names are one file and it has no other link
+one_file() { check "$1 and $2 are one file of 2 links" "2 2 yes" "$(stat -c %h -- "$1" "$2" 2>&1 | paste -sd' ') $([ "$1" -ef "$2" ] && echo yes || echo no)"; }
+# content_is <path> <line>...: a regular file, not a link, whose bytes are exactly these lines
+content_is() {
+    local f=$1 got="not a regular file"
+    shift
+    if [ -f "$f" ] && [ ! -L "$f" ]; then got=$(printf '%s\n' "$@" | cmp - "$f" 2>&1) && got=same; fi
+    check "$f holds: $*" same "$got"
+}
 counter() { check "$1 is $2" "$2" "${!1}"; }
 log() { sed -E 's/^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} //' "$MOVER_LOG"; }
 log_has() { check "log has: $1" 1 "$(log | grep -cF -- "$1" | sed 's/^[1-9][0-9]*$/1/')"; }

@@ -9,7 +9,9 @@
 ; (Yes, No, Apply, Done, ...) are not repeated here.
 
 %s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=%s files and %s folders representing %s could not be moved/synced by Mover Tuning plugin.
-%s files and %s folders were movedsynced, but rsync reported errors for them Check the Mover Tuning log=%s files and %s folders were moved/synced, but rsync reported errors for them. Check the Mover Tuning log.
+%s files and %s folders were movedsynced, but rsync reported errors for them If Mover Tuning logs its actions, its log has the errors=%s files and %s folders were moved/synced, but rsync reported errors for them. If Mover Tuning logs its actions, its log has the errors.
+%s files were not synchronized something else is already in their place or on their way on the secondary storage If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.
+%s files were not moved or synchronized to the primary storage something else is already in their place there, and the share shows that If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s files were not moved or synchronized to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.
 Action=
 a file is hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=a file is hidden under it: stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there: keep both copies and compare them
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it: stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there: keep both copies and compare them
@@ -200,6 +202,9 @@ User shares not enabled=User shares not enabled!
 Very Low=
 View=
 Want to support the developer and say Thank You=Want to support the developer and say **Thank You**?
+Warning cannot read or update the sync record %s this run does not use it to pick files, and records nothing=Warning: cannot read or update the sync record %s: this run does not use it to pick files, and records nothing.
+Warning cannot remove the sync record %s, which still lists files this run moved set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them=Warning: cannot remove the sync record %s, which still lists files this run moved: set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them.
+Warning cannot remove the sync records copy %s until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once=Warning: cannot remove the sync record's copy %s: until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once.
 Watchdog trigger level=
 Watchdog trigger level raised to %1 to stay above the moving threshold=Watchdog trigger level raised to %1 to stay above the moving threshold.
 We=
@@ -473,8 +478,11 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 <p>Reading and modification will still occur on Primary. Sync files based on maximum size optionally can be used.</p>
 <p><u>Note:</u></p>
 <ul>
-  <li><strong>ONLY modified files</strong> since the last sync are <strong>synchronized</strong>.</li>
   <li><strong>ONLY files</strong> that stay on the cache pool after the run are <strong>synchronized</strong>.</li>
+  <li>A file is synchronized when it changed since the last sync, or, whatever its date, when the mover has not recorded a copy of it yet (a renamed file, or a new one copied in with an old date) or when it no longer matches the copy recorded (a file replaced by one with an old date; with Use CTIME or Use ATIME on, only a change of size shows). Without a record (on the first run, for example) it checks every file once; that run can take as long as a Resynchronize. The record is kept in RAM, with a copy on the flash drive that a run renews when the record changed and the copy is about a day old, or when the run moves a file the record holds: after a restart, the record goes back to that copy, so files synchronized since then can be synchronized again. If the record cannot be read when a run starts, that run picks files by date only (or all of them, with Resynchronize) and records nothing; if it cannot be updated during a run, the run still syncs what it picked but records no more.</li>
+  <li>A file synchronized only for want of a recorded copy never replaces something else already in its place on Secondary, or at the place of a folder on its way there: that is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to synchronize the file.</li>
+  <li>With an age filter, a new file is first synchronized once it is older than the filter's days. A <strong>Move All</strong> run ignores the filter: a file it leaves on Primary, one in use for example, can be synchronized whatever its age.</li>
+  <li>Deleting or renaming a synchronized file on Primary leaves its old copy on Secondary, where it shows in the share again.</li>
 </ul>
 :end
 
@@ -490,9 +498,9 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 
 :mover_tune_resynchronizecache_plug:
 <p>This will resynchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>All files will be synchronized again independently of modification time.</p>
+<p>Every file the filters list that stays on Primary is synchronized again, whatever its modification time (the sync size limit still applies); a copy on Secondary whose size or modification time differs is replaced. A file younger than the age filter's days is not listed yet, except on a <strong>Move All</strong> run, which ignores the filter.</p>
 <p>It resynchronizes the shares that synchronize, through <strong>Synchronize Primary files to Secondary</strong> here or in a share's own Mover Tuning settings, and is greyed out while no share does.</p>
-<p>After lowering the number of days of the age filter, or setting it to No or Auto, set this to <strong>Run once</strong>: files the filter held back are not synchronized otherwise.</p>
+<p>After lowering the number of days of the age filter, or setting it to No or Auto, the next run synchronizes the files the filter held back and now lets through, if they have no recorded copy or changed since it. With <strong>CTIME</strong> or <strong>ATIME</strong> in use, the record compares only the size: set this to <strong>Run once</strong> if a held-back file may have been edited without a change of size. Set it to <strong>Run once</strong> too if that run warns that it cannot read the sync record.</p>
 <p>This can be a long operation. Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
 :end
 

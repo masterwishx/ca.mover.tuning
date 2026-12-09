@@ -251,8 +251,7 @@ log_shows() { log | grep -qF -- "$1"; }
 
 # a watcher whose wait never ends before its stop holds nothing, so a Pause would not reach the copy
 begin "a pause during an rsync copy holds the copy within the watcher's seconds, and its stop lets the copy go on"
-# the watchers of runs a case above stopped: their $$ is this shell, which lives on, so they would hold this copy too
-pkill -TERM -P 1 -f "$0"
+# the watchers of runs a case above stopped end within a second of their run
 for ((i = 0; i < 50; i++)); do pgrep -P 1 -f "$0" >/dev/null || break; sleep 0.1; done
 check "no watcher left by an earlier case" "" "$(pgrep -P 1 -f "$0")"
 mkdir -p "$T/copy"
@@ -275,6 +274,32 @@ pkill -KILL -P "$copy"
 kill -KILL "$copy" 2>/dev/null
 wait "$copy" 2>/dev/null
 rm -rf "$T/copy"
+
+# Unraid's mover stop signals the run alone, which leaves its watcher to see the run end
+begin "a run that ends during an rsync copy ends its copy watcher, which lets the copy it held go on"
+# gone, or a zombie: a container's PID 1 may never reap the orphan
+ended() { local s; s=$(ps -o stat= -p "$1"); [ "${s:0:1}" = Z ] || [ -z "$s" ]; }
+mkdir -p "$T/copy"
+printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
+"$T/copy/rsync" >/dev/null 2>&1 &
+copy=$!
+echo $$ >"$PAUSEFILE"
+(copyWatchStart rsync && echo "$COPY_WATCH" >"$T/watcher" && exec sleep 30) 2>/dev/null &
+run=$!
+# disowned, so its end by TERM prints nothing
+disown "$run"
+within_5s copy_is T
+check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
+kill -TERM "$run"
+w=$(cat "$T/watcher")
+within_5s ended "$w"
+check "the watcher ended within 5 s of the run" yes "$(ended "$w" && echo yes || echo no)"
+within_5s copy_is on
+check "the copy went on" yes "$(copy_is on && echo yes || echo no)"
+pkill -KILL -P "$copy"
+kill -KILL "$copy" 2>/dev/null
+wait "$copy" 2>/dev/null
+rm -rf "$T/copy" "$T/watcher"
 
 # a process pgrep lists can end before its TERM, or between its TERM and CONT: a pid no process can have stands for the
 # first, so no real one is signalled, and a kill that waits after each TERM until its process has gone for the second

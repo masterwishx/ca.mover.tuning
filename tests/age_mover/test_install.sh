@@ -3,6 +3,7 @@
 # The plg's post-install step on a saved config, taken from the real plg by xmllint, a real XML parser, on Unraid
 # 7.2.1, with the plugin's files copied in place; php and update_cron are stand-ins. PLG=<file> runs another plg. The step's
 # pgrep finds age_mover in this test's paths, so it always takes its "run in progress" branch and keeps /var/run's files.
+# The remove step runs last, with pgrep (no run alive) and removepkg stand-ins first in PATH.
 . "$(dirname "$0")/lib.sh"
 PLG=$(realpath "${PLG:-$HERE/../../plugins/ca.mover.tuning.plg}")
 CFG=/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg
@@ -16,12 +17,21 @@ fi
 for f in "${STANDINS[@]}"; do
     [ ! -e "$f" ] || grep -qx '# test_install.sh stand-in' "$f" || { echo "test_install.sh: $f is not this test's stand-in" >&2; exit 2; }
 done
-trap 'rm -rf /boot/config /usr/local/emhttp/plugins/ca.mover.tuning /usr/local/sbin/age_mover /etc/unraid-version "${STANDINS[@]}"' EXIT
+# the sync record's paths, as age_mover names them
+RECORD=$(sed -n 's/^SYNC_RECORD="\(.*\)"$/\1/p' "$AM")
+FLASH=$(sed -n 's/^SYNC_RECORD_FLASH="\(.*\)"$/\1/p' "$AM")
+[ -n "$RECORD" ] && [ -n "$FLASH" ] || { echo "test_install.sh: no SYNC_RECORD or SYNC_RECORD_FLASH read from $AM" >&2; exit 2; }
+trap 'rm -rf /boot/config /usr/local/emhttp/plugins/ca.mover.tuning /usr/local/sbin/age_mover /etc/unraid-version "${STANDINS[@]}" "${RECORD%/*}" "${FLASH%/*}"' EXIT
 
 xmllint --noent --xpath 'string(//comment()[contains(., "The '\''post-install'\'' script")]/following-sibling::FILE[1]/INLINE)' "$PLG" \
     >"$T/post_install.sh"
 if ! grep -q 'Updating config file' "$T/post_install.sh"; then
     echo "test_install.sh: no post-install step read from $PLG" >&2
+    exit 2
+fi
+xmllint --noent --xpath 'string(//FILE[@Method="remove"]/INLINE)' "$PLG" >"$T/remove.sh"
+if ! grep -q 'aborting plugin removal' "$T/remove.sh"; then
+    echo "test_install.sh: no remove step read from $PLG" >&2
     exit 2
 fi
 VERSION=$(xmllint --noent --xpath 'string(/PLUGIN/@version)' "$PLG")
@@ -276,5 +286,49 @@ rc=$?
 mv "$T/cfg.sh.away" /usr/local/emhttp/plugins/ca.mover.tuning/cfg.sh
 check "it stops, and says why" "1|1" "$rc|$(grep -c 'cfg\.sh' "$T/err")"
 check "the config is as it was" "$(printf '%s\n' 'logging="yes"' 'version="2026.01.01"')" "$(cat "$CFG")"
+
+mkdir -p "$T/remove.bin"
+printf '#!/bin/sh\nexit 1\n' >"$T/remove.bin/pgrep"
+printf '#!/bin/sh\necho "removepkg $*" >>%q\n' "$T/install.calls" >"$T/remove.bin/removepkg"
+chmod 755 "$T/remove.bin/pgrep" "$T/remove.bin/removepkg"
+# run_remove <case>: the plg's remove step; its output is the log
+run_remove() {
+    CASE=$1
+    local rc
+    (cd "$T/cwd" && PATH=$T/remove.bin:$PATH bash "$T/remove.sh") >"$MOVER_LOG" 2>"$T/err"
+    rc=$?
+    check "the step exited 0" 0 "$rc"
+    check "stderr held nothing" "" "$(cat "$T/err")"
+}
+
+rm -rf /boot/config "${RECORD%/*}" "${FLASH%/*}"
+mkdir -p "${CFG%/*}" "${RECORD%/*}" "${FLASH%/*}"
+printf 'logging="yes"\n' >"$CFG"
+for f in "$RECORD" "$RECORD.changes" "$FLASH" "$FLASH.tmp" "$FLASH.bad"; do : >"$f"; done
+run_remove "the remove step deletes the sync record, its copies on the flash drive and both their folders, and keeps the settings"
+check "the settings are all that stays in the config folder" "${CFG##*/}" "$(ls -A "${CFG%/*}")"
+check "the record's folder is gone" no "$([ -e "${RECORD%/*}" ] && echo yes || echo no)"
+check "the copies' folder is gone" no "$([ -e "${FLASH%/*}" ] && echo yes || echo no)"
+
+mkdir -p "${FLASH%/*}"
+: >"${FLASH%/*}/other"
+: >"$FLASH"
+run_remove "the remove step deletes the copy on the flash drive and keeps its folder when it holds another file"
+check "the other file stays" other "$(ls -A "${FLASH%/*}")"
+rm -rf "${FLASH%/*}"
+
+rm -rf "$T/elsewhere"
+mkdir -p "$T/elsewhere"
+: >"$T/elsewhere/x"
+ln -s "$T/elsewhere" "${RECORD%/*}"
+run_remove "the remove step keeps a record folder that is a link"
+check "the link and what it points to stay" "x" "$(ls -A "${RECORD%/*}/")"
+# T is shared with the other test files
+rm -rf "${RECORD%/*}" "$T/elsewhere"
+mkdir -m 700 "${RECORD%/*}"
+: >"$RECORD"
+chown 4242 "${RECORD%/*}"
+run_remove "the remove step keeps a record folder someone else made"
+check "the folder and its file stay" "${RECORD##*/}" "$(ls -A "${RECORD%/*}")"
 
 finish
