@@ -1964,18 +1964,21 @@ recorded user0/sh/box/b.txt user0/sh/child/a.txt user0/sh/keep.txt user0/sh/up/u
 counter STALEREMOVED 3
 counter STALENOTREMOVED 0
 
-begin "a share whose own ZFS dataset is not mounted keeps every copy and key, with no warning that its files are gone" synchronizeCache yes
-kept sh/a.txt
-stale sh/b.txt
-printf '%s\n' /mnt/cache /mnt/cache/sh >"$T/zfs"
-zfs unmount cache/sh
-: | list
-ORIGIN=none prune
-array_is sh sh/a.txt sh/b.txt
-recorded user0/sh/a.txt user0/sh/b.txt
-origin
-counter STALENOTREMOVED 0
-log_lacks 'none of the files recorded as synchronized'
+# cache: the pool's root dataset, of which the share is a plain folder
+for ds in cache/sh cache; do
+    begin "a share in a ZFS dataset not mounted ($ds) keeps every copy and key, with no warning that its files are gone" synchronizeCache yes
+    kept sh/a.txt
+    stale sh/b.txt
+    printf '%s\n' /mnt/cache "/mnt/$ds" | uniq >"$T/zfs"
+    zfs unmount "$ds"
+    : | list
+    ORIGIN=none prune
+    array_is sh sh/a.txt sh/b.txt
+    recorded user0/sh/a.txt user0/sh/b.txt
+    origin
+    counter STALENOTREMOVED 0
+    log_lacks 'none of the files recorded as synchronized'
+done
 
 begin "when zfs cannot list datasets, a share on a ZFS pool keeps its copies that run, and so does one with a ZFS pool among its other pools" synchronizeCache yes
 kept sh/keep.txt
@@ -2010,6 +2013,35 @@ prune
 array_is sh sh/child sh/child/a.txt sh/child/sub sh/child/sub/b.txt sh/keep.txt
 recorded user0/sh/child/a.txt user0/sh/child/sub/b.txt user0/sh/keep.txt
 counter STALEREMOVED 1
+
+begin "a file moved into a plain folder of another pool whose root ZFS dataset is not mounted keeps its copy and key; one deleted in a deeper dataset mounted there loses it" synchronizeCache yes
+kept sh/keep.txt sh/a.txt
+stale sh/deep/d.txt
+printf '%s\n' /mnt/cache /mnt/other /mnt/other/sh/deep >"$T/zfs"
+mkdir -p /mnt/other/sh && mv /mnt/cache/sh/a.txt /mnt/other/sh/a.txt
+zfs unmount other
+# other/sh/deep stays mounted: its folder, which the stand-in's unmount took with the root's files
+mkdir -p /mnt/other/sh/deep
+: | list
+prune
+array_is sh sh/a.txt sh/keep.txt
+recorded user0/sh/a.txt user0/sh/keep.txt
+counter STALEREMOVED 1
+
+begin "a file moved into a ZFS dataset not mounted on another pool whose root is not mounted either keeps its copy and key, as does any file the root may hold" synchronizeCache yes
+kept sh/keep.txt sh/child/a.txt
+stale sh/gone.txt
+# the other pools read as mounted, not ZFS
+printf '/mnt/cache\tbtrfs\n/mnt/other2\tbtrfs\n' >"$T/mounts"
+printf '%s\n' /mnt/other /mnt/other/sh/child >"$T/zfs"
+mkdir -p /mnt/other/sh/child && mv /mnt/cache/sh/child/a.txt /mnt/other/sh/child/a.txt
+zfs unmount other/sh/child
+zfs unmount other
+: | list
+prune
+array_is sh sh/child sh/child/a.txt sh/gone.txt sh/keep.txt
+recorded user0/sh/child/a.txt user0/sh/gone.txt user0/sh/keep.txt
+counter STALEREMOVED 0
 
 begin "with a pool as the secondary, a file moved into a ZFS dataset not mounted on an array disk keeps its copy and key" synchronizeCache yes
 mkdir -p "$T/record" /mnt/user0/sh

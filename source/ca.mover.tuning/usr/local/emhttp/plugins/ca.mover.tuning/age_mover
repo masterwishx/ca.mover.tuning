@@ -2465,18 +2465,34 @@ syncRecordPruneUnsave() {
     return 1
 }
 
-# removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
-# and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed,
-# and of those synchronized from another folder of the share, whose copies it keeps. PRUNE_ORIGINS=yes: only the latter
 # true once a soft stop is asked for, which it logs once a run
 softStopAsked() {
     [ -e "$SOFTSTOPFILE" ] || return 1
     [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
 }
 
+# 0 when path $1, from a pool's root, is in a ZFS dataset not mounted on pool $2 (with no $2, on any) of syncRecordPrune's
+# hidden that no deeper one mounted there, in its shown, holds: the deepest dataset over a file holds it
+zfsHidden() {
+    local hide show
+    for hide in "${hidden[@]}"; do
+        [ -z "${2-}" ] || [ "${hide%%$'\t'*}" = "$2" ] || continue
+        [[ "$1" == "${hide#*$'\t'}"* ]] || continue
+        for show in "${shown[@]}"; do
+            [ "${show%%$'\t'*}" != "${hide%%$'\t'*}" ] || [ "${#show}" -le "${#hide}" ] ||
+                [[ "$1" != "${show#*$'\t'}"* ]] || continue 2
+        done
+        return 0
+    done
+    return 1
+}
+
+# removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
+# and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed,
+# and of those synchronized from another folder of the share, whose copies it keeps. PRUNE_ORIGINS=yes: only the latter
 syncRecordPrune() {
-    local pool secondary share from root entries left kept born was other entry path target n said store hide show
-    local mounted at x zfs_pools
+    local pool secondary share from root entries left kept born was other entry path target n said store
+    local mounted at x zfs_pools unread
     local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
     local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
     local -a hidden shown moved
@@ -2489,7 +2505,7 @@ syncRecordPrune() {
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
         from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 kept=0 other=""
-        stale=() gone=() stores=() hidden=() shown=() moved=() roots=() zfs_pools=""
+        stale=() gone=() stores=() hidden=() shown=() moved=() roots=() zfs_pools="" unread=""
         # a secondary not mounted: the keys of its stale copies wait for it
         [ -d "$root" ] || continue
         # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
@@ -2501,9 +2517,12 @@ syncRecordPrune() {
             stores+=("/mnt/$store/$share")
             if [ "$store" != user0 ]; then roots[$store]=1; else for x in /mnt/disk[0-9]*; do [ ! -d "$x" ] || roots[${x#/mnt/}]=1; done; fi
         done
-        for x in "${!roots[@]}"; do ! is_zfs_pool "$x" || zfs_pools+=" $x"; done
-        # the ZFS datasets not mounted on those pools and the primary, the share's own too, hide their files: listed once a run
-        if [ -z "$listed" ] && [ -n "$zfs_pools" ]; then
+        for x in "${!roots[@]}"; do
+            if ! pool_fstype "$x"; then unread=yes; elif [ "$POOLFSTYPE" = zfs ]; then zfs_pools+=" $x"; fi
+        done
+        # the ZFS datasets not mounted on those pools and the primary, a pool's root and the share's own too, hide their files:
+        # listed once a run, also when a pool's file system cannot be read, as with its root dataset not mounted
+        if [ -z "$listed" ] && [ -n "$zfs_pools$unread" ]; then
             listed=yes
             datasets=$(zfs list -H -o mounted,mountpoint -t filesystem 2>&1) || zfs_failed=yes
         fi
@@ -2512,16 +2531,15 @@ syncRecordPrune() {
                 mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
             continue
         fi
-        # a file is the deepest dataset's over it on its pool: one not mounted, canmount=off too, may hold it
+        # the share's datasets and its pools' roots, each as its pool's name, a tab, then its path from the pool's root
         [ -n "$zfs_failed" ] || while IFS=$'\t' read -r mounted at; do
             x=${at#/mnt/} x=${x%%/*}
-            [ -n "$x" ] && [ -n "${roots[$x]-}" ] && [[ "$at/" == "/mnt/$x/$share/"* ]] || continue
-            if [ "$mounted" = no ]; then hidden+=("$x"$'\t'"${at#"/mnt/$x/$share"}/"); else shown+=("$x"$'\t'"${at#"/mnt/$x/$share"}/"); fi
+            [ -n "$x" ] && [ -n "${roots[$x]-}" ] || continue
+            [ "$at" = "/mnt/$x" ] || [[ "$at/" == "/mnt/$x/$share/"* ]] || continue
+            if [ "$mounted" = no ]; then hidden+=("$x"$'\t'"${at#"/mnt/$x"}/"); else shown+=("$x"$'\t'"${at#"/mnt/$x"}/"); fi
         done <<<"$datasets"
-        # the share's own dataset on the primary not mounted: its keys wait for it
-        for hide in "${hidden[@]}"; do
-            [ "$hide" != "$pool"$'\t'/ ] || continue 2
-        done
+        # the share's folder on the primary in a dataset not mounted: its keys wait for it
+        ! zfsHidden "/$share/" "$pool" || continue
         # another folder than its copies' (another pool, one replaced) or none recorded: the copy may be its file's only
         # one. One stat cannot read: the line waits
         born=$(stat -c %.9W -- "$from" 2>/dev/null) || born=""
@@ -2554,14 +2572,7 @@ syncRecordPrune() {
                 continue
             fi
             if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
-            for hide in "${hidden[@]}"; do
-                [[ "/$path" == "${hide#*$'\t'}"* ]] || continue
-                for show in "${shown[@]}"; do
-                    [ "${show%%$'\t'*}" != "${hide%%$'\t'*}" ] || [ "${#show}" -le "${#hide}" ] ||
-                        [[ "/$path" != "${show#*$'\t'}"* ]] || continue 2
-                done
-                continue 2
-            done
+            ! zfsHidden "/$share/$path" || continue
             for store in "${stores[@]}"; do
                 if [ -e "$store/$path" ] || [ -L "$store/$path" ]; then continue 2; fi
             done
