@@ -200,10 +200,10 @@ if [ -n "$(cat "${0%/bin/rmdir}/zfs" "${0%/bin/rmdir}/zfs.private" 2>/dev/null |
 fi
 exec /bin/rmdir "$@"
 EOF
-# a path in $T/mounts is mounted: begin lists the pools'
+# a path in $T/mounts is mounted: begin lists the pools'; with no list (a suite with no begin), none is
 cat >"$T/bin/mountpoint" <<'EOF'
 #!/bin/bash
-grep -qxF -- "${*: -1}" "${0%/bin/mountpoint}/mounts"
+grep -qsxF -- "${*: -1}" "${0%/bin/mountpoint}/mounts"
 EOF
 chmod 755 "$T/bin/findmnt" "$T/bin/mountpoint" "$T/bin/zfs" "$T/bin/mount" "$T/bin/umount" "$T/bin/rmdir"
 PATH=$T/bin:$PATH
