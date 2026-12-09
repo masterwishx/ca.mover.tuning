@@ -2369,35 +2369,46 @@ syncRecordLost() {
 }
 
 # before Unraid's move, which leaves the record as it is: a file it puts back where a recorded copy was lost would read as
-# that copy, and the prune would remove it. Exits 1, so no move runs, while another move runs or such a key stays
+# that copy, and the prune would remove it. Exits 1, so no move runs, while another move runs, such a key stays or a soft
+# stop was asked for
 forgetRecord() {
-    local stuck=$SYNC_RECORD_FLASH pid lost MOVER_LOG=/dev/null
-    local template="The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again."
+    local pid MOVER_LOG=/dev/null
     pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
     # shellcheck disable=SC2009 # share_mover's check: pgrep -f would match any mover, not only this pid
     if [ -n "$pid" ] && ps h "$pid" | grep -q mover; then
         logger -t move -- "Mover Tuning: the move did not start: another move is running"
         exit 1
     fi
-    # held as start() holds it: no Mover Tuning run, nor another such move, starts while the record changes
+    # held as start() holds it: no Mover Tuning run, nor another such move, starts while the record changes. softstop
+    # takes this pid for a run's, so its stop file goes with the pid file, as in startRefused
     echo $$ >"$PIDFILE"
-    trap '[ "$(cat "$PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$PIDFILE"' EXIT
+    trap '[ "$(cat "$PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$PIDFILE" "$SOFTSTOPFILE"' EXIT
     START_TIME=$(date +%s)
+    syncRecordForgetLost || exit 1
+    [ -e "$SOFTSTOPFILE" ] || exit 0
+    logger -t move -- "Mover Tuning: the move did not start: a soft stop was asked for"
+    exit 1
+}
+
+# forgetRecord's change of the record: 1, logged and notified, while a key of a lost copy stays
+syncRecordForgetLost() {
+    local stuck=$SYNC_RECORD_FLASH lost
+    local template="The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again."
     if syncRecordRead; then
         lost=$(syncRecordLost)
-        [ -n "$lost" ] || exit 0
+        [ -n "$lost" ] || return 0
         # the flash drive's copy first, as in syncRecordPruneUnsave; syncRecordSave writes it again
-        syncRecordDrop && printf '%s\n' "$lost" 2>/dev/null >>"$SYNC_RECORD.changes" && syncRecordMerge && { syncRecordSave; exit 0; }
+        syncRecordDrop && printf '%s\n' "$lost" 2>/dev/null >>"$SYNC_RECORD.changes" && syncRecordMerge && { syncRecordSave; return 0; }
     fi
     if syncRecordDrop; then
         syncRecordRemove
         case $? in
         0)
             logger -t move -- "Mover Tuning: removed the sync record $(qp "$SYNC_RECORD"), as it cannot drop only the files whose copy on the secondary storage is missing: the next run checks each synchronized file again"
-            exit 0
+            return 0
             ;;
         # none a run reads, as in a folder the mover does not trust
-        2) exit 0 ;;
+        2) return 0 ;;
         esac
         stuck=$SYNC_RECORD
         # with no record, a run still reads the changes (syncRecordMerge)
@@ -2407,7 +2418,7 @@ forgetRecord() {
     logger -t move -- "Mover Tuning: $(fill_template "$template" "$(qp "$stuck")")"
     NOTIFY=$(cfg_read "$MOVERTUNINGCFGFILE" notify)
     unraid_notify "$(translate_text "$template" "$stuck")" failure
-    exit 1
+    return 1
 }
 
 # 0 while $1's size and date are still those of $2, the copy a sync recorded, its birth time, when known, is not after

@@ -458,8 +458,9 @@ done
 RECORD=$(sed -n 's/^SYNC_RECORD="\(.*\)"$/\1/p' "${WS%/*}/age_mover")
 FLASH=$(sed -n 's/^SYNC_RECORD_FLASH="\(.*\)"$/\1/p' "${WS%/*}/age_mover")
 UNTRUSTED=$(sed -n 's/^SYNC_RECORD_UNTRUSTED="\(.*\)"$/\1/p' "${WS%/*}/age_mover")
-[ -n "$RECORD" ] && [ -n "$FLASH" ] && [ -n "$UNTRUSTED" ] ||
-    { echo "test_share_mover.sh: no SYNC_RECORD, SYNC_RECORD_FLASH or SYNC_RECORD_UNTRUSTED read from ${WS%/*}/age_mover" >&2; exit 2; }
+STOPFILE=$(sed -n 's/^SOFTSTOPFILE="\(.*\)"$/\1/p' "${WS%/*}/age_mover")
+[ -n "$RECORD" ] && [ -n "$FLASH" ] && [ -n "$UNTRUSTED" ] && [ -n "$STOPFILE" ] ||
+    { echo "test_share_mover.sh: no SYNC_RECORD, SYNC_RECORD_FLASH, SYNC_RECORD_UNTRUSTED or SOFTSTOPFILE read from ${WS%/*}/age_mover" >&2; exit 2; }
 cat >"$T/bin/logger" <<EOF
 #!/bin/bash
 printf '%s\n' "\${@: -1}" >>"$T/syslog"
@@ -499,11 +500,21 @@ exec $(command -v mktemp) "\$@"
 EOF
     chmod 755 "$T/stuck/mktemp"
 }
-# wrapped <case> [key value]...: share, with no sync record, syslog line, notice, script run or stand-in
+# soft_stop: a mktemp, for PATH=$T/stuck:$PATH, whose first call (in forgetrecord's merge) asks for a soft stop, as the
+# page's Soft Stop does while forgetrecord holds the pid file
+soft_stop() {
+    cat >"$T/stuck/mktemp" <<EOF
+#!/bin/bash
+[ -e "$T/second" ] || "${WS%/*}/age_mover" softstop >"$T/second" 2>&1
+exec $(command -v mktemp) "\$@"
+EOF
+    chmod 755 "$T/stuck/mktemp"
+}
+# wrapped <case> [key value]...: share, with no sync record, syslog line, notice, script run, stand-in or soft stop
 wrapped() {
     share "$@"
     rm -rf "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" "$T/syslog" "$NOTIFY_LOG" "$T/scripts/ran" "$T"/stuck/* "$T/second" "$T/seen" \
-        "$T/archived.txt"
+        "$T/archived.txt" "$STOPFILE"
 }
 # lost <case> [key value]...: wrapped, then on share sh: keep.txt synchronized, d.txt synchronized and then deleted from
 # the pool, x.txt's copy on the array lost since its sync. The record holds keep.txt's and d.txt's lines and one of a
@@ -692,6 +703,23 @@ array_is sh sh/d.txt sh/keep.txt
 scripts_ran before after
 syslog_is "${SCRIPTS_LOG[@]:0:2}" 'Mover Tuning: the move did not start: another move is running' "${SCRIPTS_LOG[@]:2}"
 
+for cmd in share_mover mover; do
+    lost "with_scripts around $cmd: a soft stop asked for while the record changes keeps the move from starting, and its stop file goes" yes
+    soft_stop
+    if [ "$cmd" = share_mover ]; then
+        PATH=$T/stuck:$PATH WRAP=1 run 1
+        cache_is sh sh/keep.txt sh/x.txt
+        array_is sh sh/d.txt sh/keep.txt
+    else
+        printf '#!/bin/bash\n: >%q\n' "$T/seen" >"$T/stuck/mover" && chmod 755 "$T/stuck/mover"
+        PATH=$T/stuck:$PATH bash "$WS" "$T/stuck/mover" start >/dev/null 2>&1
+        check 'with_scripts exited' 1 "$?"
+        gone "$T/seen"
+    fi
+    gone "$STOPFILE"
+    syslog_is "${SCRIPTS_LOG[@]:0:2}" 'Mover Tuning: the move did not start: a soft stop was asked for' "${SCRIPTS_LOG[@]:2}"
+done
+
 lost "with_scripts: the record's copy on the flash drive cannot be removed, so the per-share Move does not start" yes
 stuck "$FLASH"
 PATH=$T/stuck:$PATH WRAP=1 run 1
@@ -784,5 +812,5 @@ syslog_is "${SCRIPTS_LOG[@]}"
 notices ''
 
 rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid /usr/local/sbin/mdcmd "$T/cfg.before" /etc/unraid-version "${RECORD%/*}" \
-    "${FLASH%/*}" "$UNTRUSTED" "$T/bin/logger"
+    "${FLASH%/*}" "$UNTRUSTED" "$T/bin/logger" "$STOPFILE"
 finish
