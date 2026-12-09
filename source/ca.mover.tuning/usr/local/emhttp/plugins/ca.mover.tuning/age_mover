@@ -2468,6 +2468,12 @@ syncRecordPruneUnsave() {
 # removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
 # and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed,
 # and of those synchronized from another folder of the share, whose copies it keeps. PRUNE_ORIGINS=yes: only the latter
+# true once a soft stop is asked for, which it logs once a run
+softStopAsked() {
+    [ -e "$SOFTSTOPFILE" ] || return 1
+    [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
+}
+
 syncRecordPrune() {
     local pool secondary share from root entries left kept born was other entry path target n said store hide show
     local mounted at
@@ -2526,6 +2532,7 @@ syncRecordPrune() {
         done
         # shell tests alone, no command per file gone: on a pool not mounted, every recorded file of the share is gone
         while IFS= read -r entry; do
+            ! softStopAsked || return 0
             path=${entry#*$'\t'} entry=${entry%%$'\t'*}
             # in Test Mode, a key a real run would have dropped by now; a real run's stays, so the folder's line waits
             [ "$TESTMODE" != yes ] || [ -z "${VIEW_DROPPED[$secondary/$share/$path]-}" ] || continue
@@ -2583,10 +2590,7 @@ syncRecordPrune() {
             stale=()
         fi
         for path in "${gone[@]}"; do
-            if [ -e "$SOFTSTOPFILE" ]; then
-                [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
-                return 0
-            fi
+            ! softStopAsked || return 0
             # [ -e ] is false also for a copy stat cannot read: only stat's error tells a copy that is gone
             syncRecordGone "$path" "$root"
             case $? in
@@ -2603,10 +2607,7 @@ syncRecordPrune() {
         for entry in "${stale[@]}"; do
             path=${entry#*$'\t'} entry=${entry%%$'\t'*}
             target=$root/$path
-            if [ -e "$SOFTSTOPFILE" ]; then
-                [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
-                return 0
-            fi
+            ! softStopAsked || return 0
             # all checked right before the removal: the file may be back on a pool, its copy changed
             syncRecordGone "$path" "$from" "${stores[@]}"
             case $? in
