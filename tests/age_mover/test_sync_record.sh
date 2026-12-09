@@ -1427,8 +1427,18 @@ kept() { local p; mkdir -p "$T/record"; for p; do mk cache "$p" && copy_of "$p" 
 stale() { local p; mkdir -p "$T/record"; for p; do mk user0 "$p" && line_of "$p" >>"$SYNC_RECORD"; done; }
 # settled: the record's own line of share sh, as a run before this one wrote it
 settled() { printf 'cache|%s||user0/sh\n' "$(stat -c %.9W /mnt/cache/sh)" >>"$SYNC_RECORD"; }
-# prune [share]...: a run of the listed rows, with these shares (sh by default) listed as the share loop lists them
-prune() { PRUNE_SHARES=$(printf 'cache|user0|%s\n' "${@:-sh}"); SYNC_RECORD_OK=yes; run_moves; }
+# prune [share]...: a run of the listed rows, with these shares (sh by default) listed as the share loop lists them; each
+# recorded share's own line is as a run before this one wrote it, unless ORIGIN=none or the record has one
+prune() {
+    local s
+    for s in "${@:-sh}"; do
+        [ "${ORIGIN:-}" = none ] || [ ! -s "$SYNC_RECORD" ] || [ ! -d "/mnt/cache/$s" ] || grep -q "[|][|]user0/$s\$" "$SYNC_RECORD" ||
+            printf 'cache|%s||user0/%s\n' "$(stat -c %.9W "/mnt/cache/$s")" "$s" >>"$SYNC_RECORD"
+    done
+    PRUNE_SHARES=$(printf 'cache|user0|%s\n' "${@:-sh}")
+    SYNC_RECORD_OK=yes
+    run_moves
+}
 
 begin "a recorded file gone from the primary has its copy removed and its key dropped, with the folders this empties" synchronizeCache yes
 kept sh/keep.txt sh/nocopy.txt
@@ -1583,11 +1593,14 @@ prune
 check "the copy on the flash drive stays" yes "$([ -f "$SYNC_RECORD_FLASH" ] && echo yes || echo no)"
 array_is sh sh/changed.txt sh/gone.txt sh/keep.txt
 recorded user0/sh/both.txt user0/sh/changed.txt user0/sh/gone.txt user0/sh/keep.txt
-origin
 log_has 'TEST MODE: Would remove "/mnt/user0/sh/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(printf '%s\n' 'warning|TEST MODE: No files would be moved/synced by Mover Tuning plugin. Elapsed time:  1 sec' \
     'warning|TEST MODE: 1 copies on the secondary storage of files gone from the primary storage would be removed.')"
+# a share with no line of its own gets none in Test Mode
+sed -i '/[|][|]user0[/]sh$/d' "$SYNC_RECORD"
+ORIGIN=none prune
+origin
 
 begin "a share with none of its recorded files left on the primary, as on a pool not mounted, keeps its copies, in a failure notice" synchronizeCache yes notify errorsOnly
 mkdir -p /mnt/cache/sh
@@ -1620,7 +1633,7 @@ counter STALENOTREMOVED 0
 begin "a share whose folder on its pool is made anew, as on a pool replaced, keeps the copies of files not in it, as its files, and no longer records them" synchronizeCache yes
 kept sh/a.txt sh/b.txt
 : | list
-prune
+ORIGIN=none prune
 origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 # a new pool of the same name: the share's folder there is made after the first, past the coarse clock's tick
 rm -r /mnt/cache/sh
@@ -1633,7 +1646,7 @@ recorded user0/sh/new.txt
 origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 0
 counter STALENOTREMOVED 0
-log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew"
+log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which"
 
 begin "a share whose copies were synchronized from another pool keeps those of files not on its pool, whose folder is older and holds a recorded file" synchronizeCache yes
 kept sh/keep.txt
@@ -1641,28 +1654,49 @@ stale sh/a.txt sh/b.txt sh/c.txt
 rm /mnt/user0/sh/c.txt
 # the pool they were synchronized from, since removed
 printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
-on_flash
-gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
 : | list
 prune
 array_is sh sh/a.txt sh/b.txt sh/keep.txt
 recorded user0/sh/keep.txt
-flash_holds user0/sh/keep.txt
 origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 0
 counter STALENOTREMOVED 0
-log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew"
+log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which"
 
-begin "the files of a ZFS dataset not mounted keep their copies and keys; one deleted on a mounted dataset or in a canmount=off one loses it" synchronizeCache yes
+begin "a share first synchronized in a run that a soft stop ends before its line keeps the copies of files not in its folder made anew" synchronizeCache yes
+kept sh/keep.txt
+stale sh/a.txt sh/b.txt
+settled
+mk cache sh2/x.txt
+row 'sync from primary' f sh2/x.txt | list
+mkdir -p "$T/prunerm"
+printf '#!/bin/sh\n%q "$@" || exit\ncase "$*" in */sh/a.txt) : >%q ;; esac\n' "$(command -v rm)" "$SOFTSTOPFILE" >"$T/prunerm/rm"
+chmod 755 "$T/prunerm/rm"
+PATH=$T/prunerm:$PATH ORIGIN=none prune sh sh2
+log_has 'Soft Stopping requested'
+recorded user0/sh/b.txt user0/sh/keep.txt user0/sh2/x.txt
+check "sh2's lines after the soft stop" 0 "$(grep -c '[|][|]user0/sh2$' "$SYNC_RECORD")"
+rm -f -- "$SOFTSTOPFILE"
+rm -r /mnt/cache/sh2
+sleep 0.1
+mk cache sh2/y.txt
+row 'sync from primary' f sh2/y.txt | list
+ORIGIN=none prune sh2
+array_is sh sh/b.txt sh/keep.txt sh2 sh2/x.txt sh2/y.txt
+recorded user0/sh/b.txt user0/sh/keep.txt user0/sh2/y.txt
+check "sh2's line" "cache|$(stat -c %.9W /mnt/cache/sh2)" "$(sed -nE 's#^([^|]*[|][^|]*)[|][|]user0/sh2$#\1#p' "$SYNC_RECORD")"
+log_has "[sh2] kept 1 copies on user0 of files not in \"/mnt/cache/sh2\", as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which"
+
+begin "the files of a ZFS dataset not mounted, canmount=off too, keep their copies and keys; one deleted on a mounted dataset, inside one not mounted too, loses it" synchronizeCache yes
 kept sh/keep.txt sh/child/a.txt sh/up/u.txt
-stale sh/gone.txt sh/up/c.txt sh/box/b.txt
-printf '%s\n' /mnt/cache /mnt/cache/sh/child /mnt/cache/sh/up >"$T/zfs"
+stale sh/gone.txt sh/up/c.txt sh/box/b.txt sh/box/in/i.txt
+printf '%s\n' /mnt/cache /mnt/cache/sh/child /mnt/cache/sh/up /mnt/cache/sh/box/in >"$T/zfs"
 echo /mnt/cache/sh/box >"$T/zfs.container"
 zfs unmount cache/sh/child
 : | list
 prune
-array_is sh sh/child sh/child/a.txt sh/keep.txt sh/up sh/up/u.txt
-recorded user0/sh/child/a.txt user0/sh/keep.txt user0/sh/up/u.txt
+array_is sh sh/box sh/box/b.txt sh/child sh/child/a.txt sh/keep.txt sh/up sh/up/u.txt
+recorded user0/sh/box/b.txt user0/sh/child/a.txt user0/sh/keep.txt user0/sh/up/u.txt
 counter STALEREMOVED 3
 counter STALENOTREMOVED 0
 
@@ -1672,7 +1706,7 @@ stale sh/b.txt
 printf '%s\n' /mnt/cache /mnt/cache/sh >"$T/zfs"
 zfs unmount cache/sh
 : | list
-prune
+ORIGIN=none prune
 array_is sh sh/a.txt sh/b.txt
 recorded user0/sh/a.txt user0/sh/b.txt
 origin
@@ -1686,6 +1720,8 @@ mk other sh2/keep.txt
 mkdir -p /mnt/user0/sh2 && cp -a /mnt/other/sh2/keep.txt /mnt/user0/sh2/keep.txt
 printf '%s|user0/sh2/keep.txt\n' "$(stat -c '%s|%.9Y|%.9Z' /mnt/user0/sh2/keep.txt)" >>"$SYNC_RECORD"
 stale sh2/gone.txt
+settled
+printf 'other|%s||user0/sh2\n' "$(stat -c %.9W /mnt/other/sh2)" >>"$SYNC_RECORD"
 echo /mnt/cache >"$T/zfs"
 echo list >"$T/zfs.fail"
 echo 'the ZFS modules cannot be loaded' >"$T/zfs.reason"
@@ -1703,6 +1739,7 @@ mk cache sh/keep.txt
 mk other sh/keep.txt sh/arr.txt sh/gone.txt
 cp -a /mnt/other/sh/arr.txt /mnt/user0/sh/arr.txt
 for p in sh/keep.txt sh/arr.txt sh/gone.txt; do printf '%s|other/%s\n' "$(stat -c '%s|%.9Y|%.9Z' "/mnt/other/$p")" "$p" >>"$SYNC_RECORD"; done
+printf 'cache|%s||other/sh\n' "$(stat -c %.9W /mnt/cache/sh)" >>"$SYNC_RECORD"
 : | list
 PRUNE_SHARES='cache|other|sh'
 SYNC_RECORD_OK=yes

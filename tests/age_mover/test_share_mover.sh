@@ -496,6 +496,8 @@ lost() {
     {
         for f in keep d; do printf '%s|user0/sh/%s.txt\n' "$(stat -c '%s|%.9Y|%.9Z' "/mnt/user0/sh/$f.txt")" "$f"; done
         echo '1|1.000000000|1.000000000|nopool/sh/z.txt'
+        # the share's own line, as a run before this one wrote it
+        printf 'cache|%s||user0/sh\n' "$(stat -c %.9W /mnt/cache/sh)"
     } >"$RECORD"
     printf '+%s|user0/sh/x.txt\n' "$(stat -c '%s|%.9Y|%.9Z' /mnt/cache/sh/x.txt)" >"$RECORD.changes"
     { cat "$RECORD"; sed 's/^+//' "$RECORD.changes"; } | gzip >"$FLASH"
@@ -509,10 +511,10 @@ next_run() {
     : | list
     run_moves
 }
-# keys <what> <file> [key]...: the record (or its copy on the flash drive, a .gz) holds exactly these keys
+# keys <what> <file> [key]...: the record (or its copy on the flash drive, a .gz) holds exactly these keys of files
 keys() {
     check "$1 holds ${*:3}" "$(printf '%s\n' "${@:3}")" \
-        "$( { if [[ "$2" == *.gz ]]; then gzip -dc -- "$2"; else cat -- "$2"; fi; } 2>&1 | sed -E 's/^([^|]*[|]){3}//' | LC_ALL=C sort)"
+        "$( { if [[ "$2" == *.gz ]]; then gzip -dc -- "$2"; else cat -- "$2"; fi; } 2>&1 | sed -E 's/^([^|]*[|]){3}//' | grep '/.*/' | LC_ALL=C sort)"
 }
 syslog_is() { check "syslog: ${*:-nothing}" "$( (($#)) && printf '%s\n' "$@")" "$(cat "$T/syslog" 2>/dev/null)"; }
 scripts_ran() { check "scripts run: ${*:-none}" "$( (($#)) && printf '%s\n' "$@")" "$(cat "$T/scripts/ran" 2>/dev/null)"; }
