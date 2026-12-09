@@ -45,16 +45,21 @@ old() { local p; for p; do touch -d "$OLD" "/mnt/cache/$p"; done; }
 copy_of() { local p; for p; do mkdir -p "/mnt/user0/${p%/*}" && cp -a "/mnt/cache/$p" "/mnt/user0/$p"; done; }
 # line_of <share/path>: the record line of its copy on /mnt/user0 as stat sees it now
 line_of() { printf '%s|user0/%s\n' "$(stat -c '%s|%.9Y|%.9Z' "/mnt/user0/$1")" "$1"; }
-# recorded <key>...: exactly these keys in the record
+# recorded <key>...: exactly these keys of files in the record (a share's own line: origin)
 recorded() {
     check "the record holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" \
-        "$(sed -E "s/$SYNC_RECORD_KEY//" "$SYNC_RECORD" 2>/dev/null | LC_ALL=C sort)"
+        "$(sed -E "s/$SYNC_RECORD_KEY//" "$SYNC_RECORD" 2>/dev/null | grep '/.*/' | LC_ALL=C sort)"
 }
-# flash_holds <key>...: the record's copy on the flash drive decompresses whole and holds exactly these keys
+# flash_holds <key>...: the record's copy on the flash drive decompresses whole and holds exactly these keys of files
 flash_holds() {
     check "the copy on the flash drive decompresses whole" yes "$(gzip -t "$SYNC_RECORD_FLASH" 2>/dev/null && echo yes || echo no)"
     check "the copy on the flash drive holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" \
-        "$(gzip -dc "$SYNC_RECORD_FLASH" 2>/dev/null | sed -E "s/$SYNC_RECORD_KEY//" | LC_ALL=C sort)"
+        "$(gzip -dc "$SYNC_RECORD_FLASH" 2>/dev/null | sed -E "s/$SYNC_RECORD_KEY//" | grep '/.*/' | LC_ALL=C sort)"
+}
+# origin [pool|birth time]: the record's own line of share sh on user0, the folder its copies came from; none by default
+origin() {
+    check "the record's line of sh: ${1:-none}" "${1:-}" \
+        "$(sed -nE 's#^([^|]*[|][^|]*)[|][|]user0/sh$#\1#p' "$SYNC_RECORD" 2>/dev/null)"
 }
 # on_flash: the copy's folder on the flash drive, which a run makes with its first copy
 on_flash() { mkdir -p "${SYNC_RECORD_FLASH%/*}"; }
@@ -1420,6 +1425,8 @@ log_has 'Warning: [sh] Minimum free space (not set) is below the largest file to
 # kept <share/path>...: a file on the primary and its recorded copy; stale <share/path>...: a recorded copy alone
 kept() { local p; mkdir -p "$T/record"; for p; do mk cache "$p" && copy_of "$p" && line_of "$p" >>"$SYNC_RECORD"; done; }
 stale() { local p; mkdir -p "$T/record"; for p; do mk user0 "$p" && line_of "$p" >>"$SYNC_RECORD"; done; }
+# settled: the record's own line of share sh, as a run before this one wrote it
+settled() { printf 'cache|%s||user0/sh\n' "$(stat -c %.9W /mnt/cache/sh)" >>"$SYNC_RECORD"; }
 # prune [share]...: a run of the listed rows, with these shares (sh by default) listed as the share loop lists them
 prune() { PRUNE_SHARES=$(printf 'cache|user0|%s\n' "${@:-sh}"); SYNC_RECORD_OK=yes; run_moves; }
 
@@ -1437,6 +1444,7 @@ row 'sync from primary' f sh/new.txt | list
 prune
 array_is sh sh/keep.txt sh/linked.txt sh/new.txt sh/p sh/p/.placeholder
 recorded user0/sh/keep.txt user0/sh/linked.txt user0/sh/linkonly.txt user0/sh/new.txt user0/sh/nocopy.txt
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 2
 log_has 'Removed "/mnt/user0/sh/a/b/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 ELAPSED_TIME=' 1 sec' reportTotals
@@ -1575,6 +1583,7 @@ prune
 check "the copy on the flash drive stays" yes "$([ -f "$SYNC_RECORD_FLASH" ] && echo yes || echo no)"
 array_is sh sh/changed.txt sh/gone.txt sh/keep.txt
 recorded user0/sh/both.txt user0/sh/changed.txt user0/sh/gone.txt user0/sh/keep.txt
+origin
 log_has 'TEST MODE: Would remove "/mnt/user0/sh/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(printf '%s\n' 'warning|TEST MODE: No files would be moved/synced by Mover Tuning plugin. Elapsed time:  1 sec' \
@@ -1608,22 +1617,41 @@ recorded user0/sh/a.txt user0/sh/b.txt user0/sh/new.txt
 counter STALEREMOVED 0
 counter STALENOTREMOVED 0
 
-begin "a share whose primary pool was replaced by a new one keeps the copies of files recorded before its folder there was made, though a new file synced" synchronizeCache yes
-stale sh/a.txt sh/b.txt
-# the new pool's folder of the share is made after their syncs, past the coarse clock's tick
+begin "a share whose folder on its pool is made anew, as on a pool replaced, keeps the copies of files not in it, as its files, and no longer records them" synchronizeCache yes
+kept sh/a.txt sh/b.txt
+: | list
+prune
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
+# a new pool of the same name: the share's folder there is made after the first, past the coarse clock's tick
+rm -r /mnt/cache/sh
 sleep 0.1
 mk cache sh/new.txt
 row 'sync unrecorded from primary' f sh/new.txt | list
 prune
 array_is sh sh/a.txt sh/b.txt sh/new.txt
-recorded user0/sh/a.txt user0/sh/b.txt user0/sh/new.txt
-counter STALENOTREMOVED 2
-log_has 'Warning: [sh] 2 files recorded as synchronized before "/mnt/cache/sh" was made are gone from it: their copies on user0 are kept, as files of the storage it replaced. If the files were deleted, delete them from the share too.'
-log_lacks 'none of the files recorded as synchronized'
+recorded user0/sh/new.txt
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
+counter STALEREMOVED 0
+counter STALENOTREMOVED 0
+log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew"
+
+begin "a share whose copies were synchronized from another pool keeps those of files not on its pool, whose folder is older and holds a recorded file" synchronizeCache yes
+kept sh/keep.txt
+stale sh/a.txt sh/b.txt sh/c.txt
+rm /mnt/user0/sh/c.txt
+# the pool they were synchronized from, since removed
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+on_flash
+gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
 : | list
 prune
-array_is sh sh/a.txt sh/b.txt sh/new.txt
+array_is sh sh/a.txt sh/b.txt sh/keep.txt
+recorded user0/sh/keep.txt
+flash_holds user0/sh/keep.txt
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 0
+counter STALENOTREMOVED 0
+log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew"
 
 begin "the files of a ZFS dataset not mounted keep their copies and keys; one deleted on a mounted dataset or in a canmount=off one loses it" synchronizeCache yes
 kept sh/keep.txt sh/child/a.txt sh/up/u.txt
@@ -1647,6 +1675,7 @@ zfs unmount cache/sh
 prune
 array_is sh sh/a.txt sh/b.txt
 recorded user0/sh/a.txt user0/sh/b.txt
+origin
 counter STALENOTREMOVED 0
 log_lacks 'none of the files recorded as synchronized'
 
@@ -1795,7 +1824,7 @@ prune
 counter STALEREMOVED 0
 counter STALENOTREMOVED 12
 check "every copy stays" 13 "$(ls /mnt/user0/sh | wc -l)"
-check "every key stays" 13 "$(wc -l <"$SYNC_RECORD")"
+check "every key stays" 13 "$(grep -c '/.*/' "$SYNC_RECORD")"
 log_has 'Warning: [sh] 12 of the 13 files recorded as synchronized are gone from "/mnt/cache/sh" with a copy still on user0'
 
 begin "a copy that cannot be removed stays recorded and is counted, one whose file is back stays, and a soft stop leaves the rest" synchronizeCache yes
@@ -1820,6 +1849,7 @@ for at in gone changed removed; do
     begin "a change the removal cannot note ends the removal: $at" synchronizeCache yes
     kept sh/keep.txt
     stale sh/a.txt sh/b.txt
+    settled
     left="sh sh/b.txt sh/keep.txt"
     case $at in
     gone) rm /mnt/user0/sh/a.txt ;;
@@ -1891,7 +1921,7 @@ prune
 counter STALEKEPT 102
 counter STALENOTREMOVED 0
 check "every copy stays" 102 "$(find /mnt/user0/sh/s -type f | wc -l)"
-check "every key stays" 103 "$(wc -l <"$SYNC_RECORD")"
+check "every key stays" 103 "$(grep -c '/.*/' "$SYNC_RECORD")"
 log_count 100 'Remove stale copies on Secondary is No'
 log_has 'Also kept: 2 more copies of files gone from the primary storage, not listed'
 log_lacks 'files recorded as synchronized are gone'

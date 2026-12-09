@@ -2421,13 +2421,6 @@ syncRecordBornAfter() {
     return 1
 }
 
-# 0 when record line $1 (size|mtime|ctime) was written before time $2 (seconds with 9 decimals); false when $2 is empty
-syncRecordBefore() {
-    local synced=${1##*|} num='^[1-9][0-9]*\.[0-9]{9}$'
-    # checked first: (( )) would run what a line holds
-    [[ "$2" =~ $num && "$synced" =~ $num ]] && ((${synced/./} < ${2/./}))
-}
-
 # 0 when name $1 is in none of the folders $2...; 2, with stat's error in the caller's said, when one cannot check it.
 # stat's error, not a test, tells a deleted file from one a failing pool cannot read
 syncRecordGone() {
@@ -2454,16 +2447,24 @@ syncRecordPruneUnsave() {
 }
 
 # removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
-# and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed
+# and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed,
+# and of those synchronized from another folder of the share, whose copies it keeps
 syncRecordPrune() {
-    local pool secondary share from root entries left older born entry path target n said store hide mounted can at
+    local pool secondary share from root entries left kept born was other entry path target n said store hide
+    local mounted can at
     local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
     local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
-    local -a hidden
+    local -a hidden moved
+    local -A origin=()
     [ -s "$SYNC_RECORD" ] || shares=""
+    # a share's own line, keyed secondary/share: the pool and birth time of the folder its copies were synchronized from
+    [ -z "$shares" ] || while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(awk -v KEY="$SYNC_RECORD_KEY" '
+        { k = $0; sub(KEY, "", k) }
+        k ~ /^[^\/]+\/[^\/]+$/ { split($0, f, "|"); print k "\t" f[1] "|" f[2] }' "$SYNC_RECORD")
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
-        from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 older=0 stale=() gone=() stores=() hidden=()
+        from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 kept=0 other=""
+        stale=() gone=() stores=() hidden=() moved=()
         # a secondary not mounted: the keys of its stale copies wait for it
         [ -d "$root" ] || continue
         # its ZFS datasets not mounted, the share's own too, hide their files: listed once a run
@@ -2478,8 +2479,15 @@ syncRecordPrune() {
         [ -n "$zfs_failed" ] || while IFS=$'\t' read -r mounted can at; do
             [ "$mounted" = no ] && [ "$can" != off ] && [[ "$at/" == "$from/"* ]] && hidden+=("${at#"$from"}/")
         done <<<"$datasets"
-        # a file recorded before the share's folder on the primary was made is one of the storage it replaced, not deleted
-        born=$(stat -c %.9W -- "$from" 2>/dev/null)
+        # the share's own dataset not mounted: its keys wait for it
+        for hide in "${hidden[@]}"; do
+            [ "$hide" != / ] || continue 2
+        done
+        # another folder than its copies' (another pool, or one replaced): the copy may be its file's only one. One stat
+        # cannot read: the line waits
+        born=$(stat -c %.9W -- "$from" 2>/dev/null) || born=""
+        was=${origin[$secondary/$share]-}
+        [ -z "$born" ] || [ -z "$was" ] || [ "$was" = "$pool|$born" ] || other=yes
         # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
         # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
         for store in "${pools[@]}" user0; do
@@ -2491,24 +2499,28 @@ syncRecordPrune() {
             path=${entry#*$'\t'} entry=${entry%%$'\t'*}
             entries=$((entries + 1))
             if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
+            if [ -n "$other" ]; then
+                moved+=("$path")
+                if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then kept=$((kept + 1)); fi
+                continue
+            fi
             for hide in "${hidden[@]}"; do
                 [[ "/$path" != "$hide"* ]] || continue 2
             done
             for store in "${stores[@]}"; do
                 if [ -e "$store/$path" ] || [ -L "$store/$path" ]; then continue 2; fi
             done
-            if [ ! -e "$root/$path" ] && [ ! -L "$root/$path" ]; then
-                gone+=("$path")
-            elif syncRecordBefore "$entry" "$born"; then
-                older=$((older + 1))
-            else
-                stale+=("$entry"$'\t'"$path")
-            fi
+            if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
         done < <(awk -v P="$secondary/$share/" -v KEY="$SYNC_RECORD_KEY" '{ k = $0; sub(KEY, "", k) }
             index(k, P) == 1 { print substr($0, 1, length($0) - length(k) - 1) "\t" substr(k, length(P) + 1) }' "$SYNC_RECORD")
-        if [ "$older" -gt 0 ]; then
-            mvlogger "Warning: [$share] $older files recorded as synchronized before $(qp "$from") was made are gone from it: their copies on $secondary are kept, as files of the storage it replaced. If the files were deleted, delete them from the share too."
-            STALENOTREMOVED=$((STALENOTREMOVED + older))
+        [ "$kept" = 0 ] ||
+            mvlogger "[$share] kept $kept copies on $secondary of files not in $(qp "$from"), as the share's files: they were synchronized from another folder, on another pool or made anew"
+        # the keys first, and gone from the flash drive's copy: the folder's line over them would let a later run remove
+        # those copies. A first line lost with a restart is only written again
+        if [ -n "$born" ] && [ "$was" != "$pool|$born" ] && [ "$TESTMODE" != yes ] &&
+            { [ -z "$other" ] || syncRecordPruneUnsave; }; then
+            for path in "${moved[@]}"; do syncRecordChange "-$secondary/$share/$path" || return; done
+            syncRecordChange "+$pool|$born||$secondary/$share" || return
         fi
         n=${#stale[@]}
         [ "$TESTMODE" != yes ] || gone=()
