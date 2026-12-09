@@ -1646,7 +1646,7 @@ recorded user0/sh/new.txt
 origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 0
 counter STALENOTREMOVED 0
-log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which"
+log_has "[sh] kept 2 copies on user0 as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and \"/mnt/cache/sh\" holds no file of their size and date in their place"
 
 begin "a share whose copies were synchronized from another pool keeps those of files not on its pool, whose folder is older and holds a recorded file" synchronizeCache yes
 kept sh/keep.txt
@@ -1661,7 +1661,41 @@ recorded user0/sh/keep.txt
 origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 0
 counter STALENOTREMOVED 0
-log_has "[sh] kept 2 copies on user0 of files not in \"/mnt/cache/sh\", as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which"
+log_has "[sh] kept 2 copies on user0 as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and \"/mnt/cache/sh\" holds no file of their size and date in their place"
+
+begin "a share whose copies were synchronized from another pool keeps the copy of a file not the same in its place, unrecorded, so it stays when that file is deleted" synchronizeCache yes
+kept sh/a.txt sh/keep.txt
+# the file in a.txt's place on the share's pool is not the one its copy was synchronized from
+printf 'other\n' >/mnt/cache/sh/a.txt
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+: | list
+prune
+recorded user0/sh/keep.txt
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
+log_has "[sh] kept 1 copies on user0 as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and \"/mnt/cache/sh\" holds no file of their size and date in their place"
+rm /mnt/cache/sh/a.txt
+: | list
+prune
+array_is sh sh/a.txt sh/keep.txt
+content_is /mnt/user0/sh/a.txt x
+counter STALEREMOVED 0
+
+begin "a share whose copies were synchronized from another pool, which now holds an older file in a copy's place, does not sync it over that copy" synchronizeCache yes
+for p in sh/a.txt sh/keep.txt; do mk cache "$p" && old "$p" && copy_of "$p"; done
+mkdir -p "$T/record"
+for p in sh/a.txt sh/keep.txt; do line_of "$p" >>"$SYNC_RECORD"; done
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+printf 'older\n' >/mnt/cache/sh/a.txt
+touch -d '2019-01-01 00:00:00' /mnt/cache/sh/a.txt
+PRUNE_SHARES='cache|user0|sh'
+plan sh/a.txt sh/keep.txt
+actions "sync unrecorded from primary: sh/a.txt
+keep on primary: sh/keep.txt"
+recorded user0/sh/keep.txt
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
+run_moves
+content_is /mnt/user0/sh/a.txt x
+recorded user0/sh/keep.txt
 
 begin "a share first synchronized in a run that a soft stop ends before its line keeps the copies of files not in its folder made anew" synchronizeCache yes
 kept sh/keep.txt
@@ -1685,7 +1719,7 @@ ORIGIN=none prune sh2
 array_is sh sh/b.txt sh/keep.txt sh2 sh2/x.txt sh2/y.txt
 recorded user0/sh/b.txt user0/sh/keep.txt user0/sh2/y.txt
 check "sh2's line" "cache|$(stat -c %.9W /mnt/cache/sh2)" "$(sed -nE 's#^([^|]*[|][^|]*)[|][|]user0/sh2$#\1#p' "$SYNC_RECORD")"
-log_has "[sh2] kept 1 copies on user0 of files not in \"/mnt/cache/sh2\", as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which"
+log_has "[sh2] kept 1 copies on user0 as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and \"/mnt/cache/sh2\" holds no file of their size and date in their place"
 
 begin "the files of a ZFS dataset not mounted, canmount=off too, keep their copies and keys; one deleted on a mounted dataset, inside one not mounted too, loses it" synchronizeCache yes
 kept sh/keep.txt sh/child/a.txt sh/up/u.txt

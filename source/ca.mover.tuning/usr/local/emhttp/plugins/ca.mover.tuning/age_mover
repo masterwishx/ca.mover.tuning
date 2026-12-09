@@ -2138,7 +2138,10 @@ syncRecordDistrust() {
 # updated: the planner then picks files without it, and the run records nothing
 syncRecordLoad() {
     SYNC_RECORD_OK=yes
-    syncRecordRead && return
+    if syncRecordRead; then
+        # the keys of copies synchronized from another folder go before the planner reads them (syncRecordPrune)
+        [ "$TESTMODE" = yes ] || { PRUNE_ORIGINS=yes syncRecordPrune && syncRecordMerge; } && return
+    fi
     SYNC_RECORD_OK=no
     # a notice too, as the help asks for a Resynchronize after it, with logging off as well
     mvlogger_t "Warning: cannot read or update the sync record %s: this run does not use it to pick files, and records nothing" \
@@ -2448,7 +2451,7 @@ syncRecordPruneUnsave() {
 
 # removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
 # and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed,
-# and of those synchronized from another folder of the share, whose copies it keeps
+# and of those synchronized from another folder of the share, whose copies it keeps. PRUNE_ORIGINS=yes: only the latter
 syncRecordPrune() {
     local pool secondary share from root entries left kept born was other entry path target n said store hide show
     local mounted at
@@ -2473,7 +2476,8 @@ syncRecordPrune() {
             datasets=$(zfs list -H -o mounted,mountpoint -t filesystem 2>&1) || zfs_failed=yes
         fi
         if [ -n "$zfs_failed" ] && is_zfs_pool "$pool"; then
-            mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
+            [ -n "${PRUNE_ORIGINS-}" ] ||
+                mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
             continue
         fi
         # a file is the deepest dataset's over it: one not mounted, canmount=off too, may hold it
@@ -2490,22 +2494,25 @@ syncRecordPrune() {
         born=$(stat -c %.9W -- "$from" 2>/dev/null) || born=""
         was=${origin[$secondary/$share]-}
         [ -z "$born" ] || [ "$was" = "$pool|$born" ] || other=yes
+        [ -n "$other" ] || [ -z "${PRUNE_ORIGINS-}" ] || continue
         # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
         # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
         for store in "${pools[@]}" user0; do
             store=${store##*/} store=${store%.cfg}
             [ "$store" != "$pool" ] && [ "$store" != "$secondary" ] && stores+=("/mnt/$store/$share")
         done
-        # shell tests alone, no command per file: on a pool not mounted, every recorded file of the share is gone
+        # shell tests alone, no command per file gone: on a pool not mounted, every recorded file of the share is gone
         while IFS= read -r entry; do
             path=${entry#*$'\t'} entry=${entry%%$'\t'*}
             entries=$((entries + 1))
-            if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
             if [ -n "$other" ]; then
+                # its key stays only while the file in its place has the size and date its copy was synchronized with
+                if [ -e "$from/$path" ] && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then continue; fi
                 moved+=("$path")
                 if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then kept=$((kept + 1)); fi
                 continue
             fi
+            if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
             for hide in "${hidden[@]}"; do
                 [[ "/$path" == "$hide"* ]] || continue
                 for show in "${shown[@]}"; do
@@ -2520,7 +2527,7 @@ syncRecordPrune() {
         done < <(awk -v P="$secondary/$share/" -v KEY="$SYNC_RECORD_KEY" '{ k = $0; sub(KEY, "", k) }
             index(k, P) == 1 { print substr($0, 1, length($0) - length(k) - 1) "\t" substr(k, length(P) + 1) }' "$SYNC_RECORD")
         [ "$kept" = 0 ] ||
-            mvlogger "[$share] kept $kept copies on $secondary of files not in $(qp "$from"), as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which"
+            mvlogger "[$share] kept $kept copies on $secondary as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and $(qp "$from") holds no file of their size and date in their place"
         # the keys first: one merge writes them and the folder's line, so no record holds the line over those keys
         if [ -n "$other" ] && [ "$TESTMODE" != yes ]; then
             for path in "${moved[@]}"; do syncRecordChange "-$secondary/$share/$path" || return; done
@@ -2606,7 +2613,7 @@ syncRecordPrune() {
         done
     done <<<"$shares"
     # a prune that ran to its end uses up Run once; one stopped, or kept from removing by the flash copy, leaves it set
-    [ "$REMOVESTALECOPIES" != run-once ] || [ -n "$PRUNE_STUCK" ] || RUN_ONCE_READ+="$MOVERTUNINGCFGFILE|removeStaleCopies"$'\n'
+    [ -n "${PRUNE_ORIGINS-}" ] || [ "$REMOVESTALECOPIES" != run-once ] || [ -n "$PRUNE_STUCK" ] || RUN_ONCE_READ+="$MOVERTUNINGCFGFILE|removeStaleCopies"$'\n'
 }
 
 # the record's end of a run: its changes, then the stale copies' removal and its changes, then the copy on the flash drive
