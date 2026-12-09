@@ -2528,8 +2528,9 @@ syncRecordPrune() {
             index(k, P) == 1 { print substr($0, 1, length($0) - length(k) - 1) "\t" substr(k, length(P) + 1) }' "$SYNC_RECORD")
         [ "$kept" = 0 ] ||
             mvlogger "[$share] kept $kept copies on $secondary as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and $(qp "$from") holds no file of their size and date in their place"
-        # the keys first: one merge writes them and the folder's line, so no record holds the line over those keys
-        if [ -n "$other" ] && [ "$TESTMODE" != yes ]; then
+        # the keys first: one merge writes them and the folder's line, so no record holds the line over those keys. The
+        # flash drive's copy goes before: a key a restart brought back could have the prune remove a file moved since
+        if [ -n "$other" ] && [ "$TESTMODE" != yes ] && { [ "${#moved[@]}" = 0 ] || syncRecordPruneUnsave; }; then
             for path in "${moved[@]}"; do syncRecordChange "-$secondary/$share/$path" || return; done
             syncRecordChange "+$pool|$born||$secondary/$share" || return
         fi

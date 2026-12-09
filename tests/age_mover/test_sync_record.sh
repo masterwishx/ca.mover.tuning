@@ -1198,13 +1198,23 @@ mkdir -m 777 "$T/record"
 mkfifo "$SYNC_RECORD"
 row 'move from primary' f sh/n.txt | list
 SYNC_RECORD_OK=no
-# opens the pipe after 3 s, which lets a run waiting on it go on
-(sleep 3; exec 3<>"$SYNC_RECORD"; sleep 1) &
-began=$SECONDS
+# a writer waits on the pipe: its mark says that something opened the pipe to read it
+(exec 3>"$SYNC_RECORD" && : >"$T/piperead") &
+writer=$!
+# opens the pipe both ways after 30 s, which lets a run that waits on it go on, and marks it
+(sleep 30; exec 3<>"$SYNC_RECORD"; sleep 1) &
+opener=$!
 run_moves
-check "the run did not wait on the pipe" yes "$([ $((SECONDS - began)) -lt 3 ] && echo yes || echo no)"
+check "nothing opened the pipe to read it" no "$([ -e "$T/piperead" ] && echo yes || echo no)"
 array_is sh sh/n.txt
-wait $!
+kill "$opener" 2>/dev/null
+# the writer still waits unless something read the pipe: opening it lets the writer go
+if kill -0 "$writer" 2>/dev/null; then
+    exec 4<"$SYNC_RECORD"
+    exec 4<&-
+fi
+wait "$writer" "$opener" 2>/dev/null
+rm -f "$T/piperead"
 
 begin "a record in a folder not the mover's that cannot be marked holds the run's moves" synchronizeCache yes
 mk cache sh/n.txt
@@ -1696,6 +1706,32 @@ origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 run_moves
 content_is /mnt/user0/sh/a.txt x
 recorded user0/sh/keep.txt
+
+begin "a share whose copies were synchronized from another pool loses the record's copy on the flash drive before their keys, so a restart cannot bring one back" synchronizeCache yes
+kept sh/keep.txt
+stale sh/a.txt
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+on_flash
+gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
+: | list
+prune
+recorded user0/sh/keep.txt
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
+flash_holds user0/sh/keep.txt
+array_is sh sh/a.txt sh/keep.txt
+
+begin "a share whose copies were synchronized from another pool keeps their keys and its line while the record's copy on the flash drive cannot be removed" synchronizeCache yes
+kept sh/keep.txt
+stale sh/a.txt
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+on_flash
+gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
+: | list
+PATH=$T/keepflash:$PATH prune
+recorded user0/sh/a.txt user0/sh/keep.txt
+origin 'other|1.000000000'
+array_is sh sh/a.txt sh/keep.txt
+log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": this run removes no stale copy, as a restart would bring back their records"
 
 begin "a share first synchronized in a run that a soft stop ends before its line keeps the copies of files not in its folder made anew" synchronizeCache yes
 kept sh/keep.txt
