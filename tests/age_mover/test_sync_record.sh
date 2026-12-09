@@ -1885,6 +1885,22 @@ recorded user0/sh/a.txt user0/sh/keep.txt
 origin 'other|1.000000000'
 log_has "Soft Stopping requested"
 
+begin "a soft stop after the removal reads a share's last key drops none of the keys of copies synchronized from another pool" synchronizeCache yes
+for p in sh/a.txt sh/keep.txt; do mk cache "$p" && old "$p" && copy_of "$p"; done
+mkdir -p "$T/record"
+for p in sh/a.txt sh/keep.txt; do line_of "$p" >>"$SYNC_RECORD"; done
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+printf 'older\n' >/mnt/cache/sh/a.txt
+# a stat that asks for a soft stop as the removal reads keep.txt's key, its last; begin removes it with $T/record
+mkdir -p "$T/record/stopping"
+printf '#!/bin/bash\ncase "$*" in *" /mnt/cache/sh/keep.txt") : >%q ;; esac\nexec %q "$@"\n' "$SOFTSTOPFILE" "$(command -v stat)" >"$T/record/stopping/stat"
+chmod 755 "$T/record/stopping/stat"
+: | list
+PATH=$T/record/stopping:$PATH prune
+recorded user0/sh/a.txt user0/sh/keep.txt
+origin 'other|1.000000000'
+log_has "Soft Stopping requested"
+
 begin "a share whose copies were synchronized from another pool loses the record's copy on the flash drive before their keys, so a restart cannot bring one back" synchronizeCache yes
 kept sh/keep.txt
 stale sh/a.txt

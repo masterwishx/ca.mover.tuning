@@ -2570,7 +2570,11 @@ syncRecordPrune() {
             for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1 TEST_SYNCED[$secondary/$share/$path]=""; done
             TEST_ORIGIN[$secondary/$share]="$pool|$born"
         elif [ -n "$other" ] && { [ "${#moved[@]}" = 0 ] || syncRecordPruneUnsave; }; then
-            for path in "${moved[@]}"; do syncRecordChange "-$secondary/$share/$path" || return; done
+            # a stop leaves the line as it was: the next run finds the keys left from it
+            for path in "${moved[@]}"; do
+                ! softStopAsked || return 0
+                syncRecordChange "-$secondary/$share/$path" || return
+            done
             syncRecordChange "+$pool|$born||$secondary/$share" || return
         elif [ -n "$other" ]; then
             # the keys and line stay recorded, but the planner must not read a key of another folder's copy as this one's
