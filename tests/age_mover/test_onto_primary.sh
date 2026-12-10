@@ -414,10 +414,7 @@ mk disk1 sh/p/a.txt
 ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/b.txt
 for n in a b; do row 'move from secondary' f "sh/p/$n.txt"; done | list
 # shellcheck disable=SC2016 # expanded by the stand-in
-printf '#!/bin/bash\n%q "$@" || exit\ncase "${@: -1}" in /mnt/cache/sh/p/b.txt) mv /mnt/disk1/sh/p/b.txt /mnt/disk1/sh/p/c.txt ;; esac\n' \
-    "$(PATH=${PATH#"$T/bin:"} command -v ln)" >"$T/bin/ln"
-chmod 755 "$T/bin/ln"
-hash -r
+standin ln 'case "${@: -1}" in /mnt/cache/sh/p/b.txt) [ ! -e /mnt/disk1/sh/p/b.txt ] || mv /mnt/disk1/sh/p/b.txt /mnt/disk1/sh/p/c.txt ;; esac'
 run_moves
 holds disk1 sh sh/p sh/p/a.txt sh/p/c.txt
 cache_is sh sh/p

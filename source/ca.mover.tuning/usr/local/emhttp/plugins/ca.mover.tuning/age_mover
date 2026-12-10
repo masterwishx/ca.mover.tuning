@@ -3537,6 +3537,9 @@ same_copy() { [ -f "$2" ] && [ ! -L "$2" ] && [ "$(sizeTime "$1")" = "$(sizeTime
 # file $1's size and time, as same_copy compares them and test mode records them (TEST_THERE)
 sizeTime() { stat -c '%s %Y' -- "$1" 2>/dev/null; }
 
+# sizeTime to the nanosecond, as rsync checks a source before --remove-source-files removes it
+sizeTimeNs() { stat -c '%s %.9Y' -- "$1" 2>/dev/null; }
+
 # the names of the row (SYNCED_FILES_ARR) whose place on the destination holds something else (a file, folder or link), or whose way
 # meets placeHeld but ontoPrimary (installNoReplace checks that), in DIFFERS; GONE counts the names gone from the source
 differentTargets() {
@@ -3716,14 +3719,14 @@ logged() {
     return "$rc"
 }
 
-# rsync of a move file row's present names, then each source whose copy matches goes, as --remove-source-files did, unless
-# rsync stopped short or the file gained or changed a name meanwhile (names_changed). Returns rsync's code
+# rsync of a move file row's present names, then each source unchanged since and whose copy matches goes, as with
+# --remove-source-files, unless rsync stopped short or the file gained or changed a name meanwhile. Returns rsync's code
 rsyncMove() {
     local f rel to now copy rc=0 moved=()
     local -A was=() made=()
     for f in "${present[@]}"; do
         rel=${f#"$SOURCE/./"}
-        was[$rel]=$(stat -c '%s %.9Y' -- "$SOURCE/$rel" 2>/dev/null)
+        was[$rel]=$(sizeTimeNs "$SOURCE/$rel")
         [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ] || made[$rel]=1
     done
     logged "${RSYNC_CMD[@]}" "${present[@]}" "$DESTINATION/" || rc=$?
@@ -3733,19 +3736,15 @@ rsyncMove() {
     for f in "${present[@]}"; do
         rel=${f#"$SOURCE/./"}
         to=$DESTINATION/$rel
-        now=$(stat -c '%s %.9Y' -- "$SOURCE/$rel" 2>/dev/null)
-        copy=""
-        [ ! -f "$to" ] || [ -L "$to" ] || copy=$(sizeTime "$to")
-        # as --remove-source-files: a source goes when its copy matches and its size and mtime, to the nanosecond, are as
-        # before the transfer
+        now=$(sizeTimeNs "$SOURCE/$rel")
         if [ "$names_changed" = 0 ]; then
-            [ -n "$copy" ] && [ -n "$now" ] && [ "$now" = "${was[$rel]}" ] && [ "$copy" = "${now%.*}" ] && moved+=("$SOURCE/$rel")
+            same_copy "$SOURCE/$rel" "$to" && [ "$now" = "${was[$rel]}" ] && moved+=("$SOURCE/$rel")
             continue
         fi
         # every source stays: a copy this row made where nothing was, of the file as planned or as it is now, goes, also
         # for a name gone from the source meanwhile
-        [ -n "${made[$rel]}" ] && [ -n "$copy" ] && { [ "$copy" = "${was[$rel]%.*}" ] || [ "$copy" = "${now%.*}" ]; } &&
-            logged rm -f -- "$to" && continue
+        [ -n "${made[$rel]}" ] && [ -f "$to" ] && [ ! -L "$to" ] && copy=$(sizeTime "$to") &&
+            { [ "$copy" = "${was[$rel]%.*}" ] || [ "$copy" = "${now%.*}" ]; } && logged rm -f -- "$to" && continue
         [ ! -e "$SOURCE/$rel" ] || syncRecordKept "$rel" "${SENT[$rel]}"
     done
     [ ${#moved[@]} -eq 0 ] || logged rm -f -- "${moved[@]}"
