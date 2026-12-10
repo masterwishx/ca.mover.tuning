@@ -297,10 +297,7 @@ function startMover()
     [$niceLevel, $ioLevel] = moverPriority();
 
     if ($options !== "stop") {
-        clearstatcache();
-        // not mt_move_running: an empty pid file lets a start through, as age_mover's lock takes it over
-        $pid = @file_get_contents("/var/run/mover.pid");
-        if (($pid !== false && $pid !== '') || mt_scripts_held() === true) {
+        if (mt_move_running() === true) {
             logger("Mover already running");
             if ($cron === true) {
                 resumePaused();
@@ -309,9 +306,9 @@ function startMover()
         }
     }
 
-    // a stop of with_scripts' chain or of a Mover Tuning run goes to age_mover whatever Move now starts: Unraid's stop knows
-    // no hold, and drops a Mover Tuning run's pid file while it runs (7.4.1's never signals it; mover.old's waits 2 s)
-    $tuningStop = $options === "stop" && (mt_scripts_held() === true || mt_tuning_run() === true);
+    // a stop goes to Unraid's mover only for Unraid's own live run: its stop knows neither the hold nor how a plugin run
+    // ends (it drops the run's pid file within 2 s, signalled or not), and mover.old's kills a stale pid's process
+    $tuningStop = $options === "stop" && (mt_scripts_held() === true || mt_unraid_run() === false);
     // Check if Move Now button follows plug-in filters
     if ($cfg['movenow'] === "yes" || $tuningStop === true) {
         $mover_str = "/usr/local/emhttp/plugins/ca.mover.tuning/age_mover";

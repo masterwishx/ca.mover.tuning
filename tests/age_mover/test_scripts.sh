@@ -556,6 +556,95 @@ alive 'the process the hold names' "$!" yes
 kill $!
 wait $! 2>/dev/null
 
+cleared "a pid file a killed run left, its pid now another program's: status, softstop and stop say nothing runs, and the stop removes the file and leaves that program alone" yes
+bg sleep sleep 30
+echo $! >"$PIDF"
+check 'status' 'mover: not running' "$(bash "$AM" status 2>&1)"
+check 'softstop' "$(printf '%s\n' 'Soft Stop Requested' 'mover: not running')" "$(bash "$AM" softstop 2>&1)"
+gone "$SOFT"
+check 'stop' 'mover: not running' "$(bash "$AM" stop 2>&1)"
+gone "$PIDF"
+alive 'the program the pid file named' "$!" yes
+kill $!
+wait $! 2>/dev/null
+
+cleared "dropStalePid removes a pid file naming the ended pid it is given, and an empty one still empty a second later; it keeps one naming a live mover, one written since with another pid, one written meanwhile, and any when its lock cannot be taken" yes
+bash -c : &
+wait $!
+ended=$!
+echo "$ended" >"$PIDF"
+PIDFILE=$PIDF dropStalePid "$ended"
+gone "$PIDF"
+bg mover sleep 30
+echo $! >"$PIDF"
+PIDFILE=$PIDF dropStalePid "$!"
+check 'the pid file naming a live mover still names it' "$!" "$(cat "$PIDF" 2>&1)"
+kill $!
+wait $! 2>/dev/null
+echo "$!" >"$PIDF"
+PIDFILE=$PIDF dropStalePid "$ended"
+check 'the pid file written since still names its pid' "$!" "$(cat "$PIDF" 2>&1)"
+: >"$PIDF"
+PIDFILE=$PIDF dropStalePid ''
+gone "$PIDF"
+bg mover sleep 30
+writer=$!
+: >"$PIDF"
+(sleep 0.3 && echo "$writer" >"$PIDF") &
+PIDFILE=$PIDF dropStalePid ''
+check 'the empty pid file written meanwhile names the mover' "$writer" "$(cat "$PIDF" 2>&1)"
+kill "$writer"
+wait "$writer" 2>/dev/null
+rm -f "$PIDF"
+echo "$ended" >"$T/nolock.pid"
+mkdir "$T/nolock.pid.lock"
+PIDFILE=$T/nolock.pid dropStalePid "$ended" 2>/dev/null
+check 'with no lock, the stale pid file still names that pid' "$ended" "$(cat "$T/nolock.pid" 2>&1)"
+rm -rf "$T/nolock.pid" "$T/nolock.pid.lock"
+
+cleared "pause and resume with a pid file a killed run left, its pid now another program's: pause says no files move, and resume says nothing is paused and lets none of that program's processes go on" yes
+# stand-ins live outside $T, whose path names age_mover
+mkdir -p /tmp/mt_standin
+ln -sf "$(command -v sleep)" /tmp/mt_standin/move
+bg prog bash -c '/tmp/mt_standin/move 30 & wait'
+OTHER=$!
+for _ in $(seq 100); do child=$(pgrep -x move -P "$OTHER") && break; sleep 0.1; done
+kill -STOP "$child"
+echo "$OTHER" >"$PIDF"
+echo "$OTHER 0" >/var/run/mover.moving
+check 'pause' 'mover: not moving files' "$(bash "$AM" pause 2>&1)"
+gone /var/run/mover.pause
+echo "$OTHER" >/var/run/mover.pause
+check 'resume' 'mover: not paused' "$(bash "$AM" resume 2>&1)"
+check "that program's move process is still stopped" T "$(ps -o stat= -p "$child" | cut -c1)"
+kill -CONT "$child"
+kill "$OTHER" "$child"
+wait "$OTHER" 2>/dev/null
+rm -rf "$PIDF" /var/run/mover.moving /var/run/mover.pause /tmp/mt_standin
+
+# its first step takes a pid file left before it over; one its move step leaves, killed with SIGKILL, stays
+cleared "with_scripts in its after script and a pid file its killed move step left, its pid now another program's: status names with_scripts, the soft stop reaches it, and the stop ends it, removes the file and leaves that program alone" yes
+script after 'sleep 30'
+ws_start bash "$SM" sh
+noted after
+bg sleep sleep 30
+OTHER=$!
+echo "$OTHER" >"$PIDF"
+check 'status' "$(printf '%s\n' 'mover: running' "$WS_PID")" "$(bash "$AM" status 2>&1)"
+check 'softstop' 'Soft Stop Requested' "$(bash "$AM" softstop 2>&1)"
+there "$SOFT"
+rm -f "$SOFT"
+bash "$AM" stop >"$T/stop.out" 2>&1
+ws_ended 143 Terminated
+stop_out 'mover: stopped'
+ran 'before ' 'after '
+array_is sh sh/a.txt sh/b.txt
+gone "$HOLD"
+gone "$PIDF"
+alive 'the program the pid file named' "$OTHER" yes
+kill "$OTHER"
+wait "$OTHER" 2>/dev/null
+
 # mover.php reads the hold too (the page's check=1, cron, the forced move, the stop): the real mover.php and moverProgress.php
 # under run.sh's php, the plugin at Unraid's path (a link to this tree); Unraid's parse_plugin_cfg, mover and mdcmd are stand-ins
 PHP=${MT_PHP:-$(command -v php)}
@@ -588,17 +677,58 @@ agree() {
         "$(MOVER_PHP=$INSTALLED/mover.php "$PHP" -r '$_GET["check"] = "1"; require getenv("MOVER_PHP");' 2>&1 | tail -n 1) $(bash "$AM" status 2>&1 | head -n 1)"
 }
 
-cleared "mover.php's running check with no hold: the pid file alone decides, as age_mover status reads it" yes
+cleared "mover.php's running check with no hold: a pid file counts while it names a live mover, as age_mover status reads it" yes
 agree 'with nothing running' 0
-echo $$ >"$PIDF"
-agree 'with a pid file' 1
-rm -f "$PIDF"
+bg mover sleep 30
+echo $! >"$PIDF"
+agree 'with a pid file naming a live mover' 1
+kill $!
+wait $! 2>/dev/null
+agree 'with a pid file naming a mover that has ended' 0
+bg sleep sleep 30
+echo $! >"$PIDF"
+agree 'with a pid file naming a program that is no mover' 0
+kill $!
+wait $! 2>/dev/null
+bg age_mover sleep 30
+printf ' %s \n99999999\n' $! >"$PIDF"
+agree "with a pid file naming a Mover Tuning run among spaces, and a second line" 1
+check 'status names its pid' "$(printf '%s\n' 'mover: running' "$!")" "$(bash "$AM" status 2>&1)"
+check 'softstop reaches it' 'Soft Stop Requested' "$(bash "$AM" softstop 2>&1)"
+there "$SOFT"
+kill $!
+wait $! 2>/dev/null
+rm -f "$PIDF" "$SOFT"
 
 cleared "mover.php's scheduled run with an empty pid file, as a run killed before writing its pid leaves one: the run starts and moves" yes
 : >"$PIDF"
 mover_php crond start
 array_is sh sh/a.txt sh/b.txt
 gone "$PIDF"
+
+cleared "mover.php with a pid file a killed run left, its pid now another program's: moverProgress.php shows no run, the stop of Move now without the filters removes the file and leaves that program alone, and a scheduled run and the forced move go on" yes \
+    movenow no
+echo 'version="7.2.1"' >>/var/local/emhttp/var.ini
+rm -f "$T/calls"
+bg sleep sleep 30
+OTHER=$!
+echo "$OTHER" >"$PIDF"
+check 'moverProgress.php shows no run' null "$("$PHP" "$INSTALLED/moverProgress.php" 2>&1)"
+mover_php bash stop
+php_out 'mover: not running'
+calls
+gone "$PIDF"
+echo "$OTHER" >"$PIDF"
+mover_php crond start
+array_is sh sh/a.txt sh/b.txt
+gone "$PIDF"
+# the run took the file over; the forced move gets one of its own
+echo "$OTHER" >"$PIDF"
+mover_php force start
+calls 'mover start'
+alive 'the program the pid file named' "$OTHER" yes
+kill "$OTHER"
+wait "$OTHER" 2>/dev/null
 
 cleared "mover.php's running check on holds naming an ended process, other programs, or a with_scripts at another path: as age_mover status reads them" yes
 bash -c : &
@@ -656,6 +786,24 @@ calls
 ran "before $RUN" "after $RUN"
 cache_is sh sh/a.txt sh/b.txt
 gone "$PIDF"
+
+cleared "mover.php's stop with Move now without the filters, of the plugin's per-share Move left without its hold (with_scripts killed): age_mover's stop ends it" yes \
+    movenow no
+echo 'version="7.2.1"' >>/var/local/emhttp/var.ini
+rm -f "$T/calls"
+# its command line as share_mover's own: mover <the plugin's folder>/share_mover <share>
+mkdir -p /tmp/mt_standin/ca.mover.tuning
+printf '#!/bin/bash\nsleep 30\n' >/tmp/mt_standin/ca.mover.tuning/share_mover
+bg mover bash /tmp/mt_standin/ca.mover.tuning/share_mover sh
+SHARE=$!
+echo "$SHARE" >"$PIDF"
+mover_php bash stop
+check "the stop said it stopped" 'mover: stopped' "$(tail -n 1 "$T/php.out")"
+calls
+alive 'the per-share Move' "$SHARE" no
+wait "$SHARE" 2>/dev/null
+gone "$PIDF"
+rm -rf /tmp/mt_standin
 
 cleared "mover.php's stop with Move now without the filters, of Unraid's own mover: Unraid's stop, as before" yes movenow no
 echo 'version="7.2.1"' >>/var/local/emhttp/var.ini

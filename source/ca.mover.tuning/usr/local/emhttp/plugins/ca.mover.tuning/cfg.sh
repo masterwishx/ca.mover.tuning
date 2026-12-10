@@ -134,8 +134,11 @@ isMoverPid() { grep -qszE '^(.*/)?(age_|share_)?mover(\.old)?$' "/proc/$1/cmdlin
 # a run's pid, also Unraid's own mover's
 PIDFILE=/var/run/mover.pid
 
+# the pid PIDFILE names: its first line's digits
+moverPid() { head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9'; }
+
 # true while the run whose pid PIDFILE holds still runs
-moverRunning() { isMoverPid "$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')"; }
+moverRunning() { isMoverPid "$(moverPid)"; }
 
 # with_scripts' pid, from before its first step to after its after script: between its steps PIDFILE is free, which
 # Unraid's mover needs, as it refuses a PIDFILE naming any mover
@@ -171,6 +174,14 @@ takeFor() {
 }
 
 takePidFile() { takeFor "$PIDFILE"; }
+# dropStalePid PID: removes PIDFILE while it still names PID, no live mover, as Unraid's own stop does; under takeFor's
+# lock, nothing without it. Unraid's mover writes without that lock: so the compare, and an empty file waits out a write
+dropStalePid() {
+    local fd=""
+    [ -n "$1" ] || [ ! -e "$PIDFILE" ] || sleep 1
+    exec {fd}>>"$PIDFILE.lock" && flock "$fd" && [ "$(moverPid)" = "$1" ] && ! isMoverPid "$1" && rm -f "$PIDFILE"
+    [ -z "$fd" ] || exec {fd}>&-
+}
 takeScriptsHold() { takeFor "$SCRIPTS_PIDFILE"; }
 dropScriptsHold() { [ "$(cat "$SCRIPTS_PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$SCRIPTS_PIDFILE"; }
 

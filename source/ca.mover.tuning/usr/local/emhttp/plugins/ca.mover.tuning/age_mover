@@ -1322,17 +1322,15 @@ wrappedRun() {
 # has no soft stop
 pauseWindow() {
     local pid
-    pid=$(cat "$PIDFILE" 2>/dev/null)
-    if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
-        return 1
-    fi
+    pid=$(moverPid)
+    isMoverPid "$pid" || return 1
     wrappedRun "$pid" && return 0
     movingRead
     [ "$MOVING_PID" = "$pid" ] && [ ! -e "$SOFTSTOPFILE" ]
 }
 
 pausedRun() {
-    pauseFor "$(cat "$PIDFILE" 2>/dev/null)" && pauseWindow
+    pauseFor "$(moverPid)" && pauseWindow
 }
 
 # Adds $1 seconds to the time pauses have held this run's moves
@@ -5358,11 +5356,16 @@ debug() {
 stop() {
     local pid holder p said="" waited=0
     holder=$(scriptsHolder)
-    if [ ! -f $PIDFILE ] && [ -z "$holder" ]; then
+    pid=$(moverPid)
+    # a stale pid file names no run, and its pid may be another program's now: its file goes, by dropStalePid's rule
+    if ! isMoverPid "$pid"; then
+        dropStalePid "$pid"
+        pid=""
+    fi
+    if [ -z "$pid" ] && [ -z "$holder" ]; then
         echo "mover: not running"
         exit 0
     fi
-    pid=$(cat $PIDFILE 2>/dev/null)
     # with_scripts ends its step in hand, starts no move and runs its after script; a run outside it is signalled here
     [ -z "$holder" ] || kill -TERM "$holder"
     if [ -n "$pid" ] && ! { [ -n "$holder" ] && descends_from "$pid" "$holder"; }; then
@@ -5390,30 +5393,30 @@ stop() {
 softstop() {
     echo "Soft Stop Requested"
     # between with_scripts' steps: it starts no move, then runs its after script
-    if [ ! -f $PIDFILE ] && heldByScripts; then
+    if ! moverRunning && heldByScripts; then
         touch "$SOFTSTOPFILE"
         exit
     fi
-    if [ ! -f $PIDFILE ]; then
+    if ! moverRunning; then
         echo "mover: not running"
         exit 0
     fi
     # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
-    if ! isTuningPid "$(cat $PIDFILE)"; then
+    if ! isTuningPid "$(moverPid)"; then
         echo "mover: only a Mover Tuning run can be soft stopped"
         exit 1
     fi
     touch "$SOFTSTOPFILE"
     # a paused run goes on to finish its current file, then stops
     rm -f "$PAUSEFILE"
-    runGoesOn "$(cat $PIDFILE)"
+    runGoesOn "$(moverPid)"
     exit
 }
 
 pause() {
     # checked again once the file exists, as a soft stop or the end of the moves may come in between
     if pauseWindow; then
-        cat "$PIDFILE" >"$PAUSEFILE" 2>/dev/null
+        moverPid >"$PAUSEFILE"
         if pausedRun; then
             holdMovesStart
             echo "mover: paused"
@@ -5428,7 +5431,7 @@ pause() {
 # A wrapped run cannot hold itself, so holdMoves holds it: one per run
 holdMovesStart() {
     local pid
-    pid=$(cat "$PIDFILE" 2>/dev/null)
+    pid=$(moverPid)
     wrappedRun "$pid" || return 0
     pgrep -f "age_mover holdmoves $pid\$" >/dev/null && return 0
     setsid "$AGEMOVER" holdmoves "$pid" </dev/null >/dev/null 2>&1 &
@@ -5443,7 +5446,7 @@ holdMoves() {
     trap '[ ${#HELD_PIDS[@]} -eq 0 ] || kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
     trap 'exit 0' HUP INT TERM
     # wrappedRun again, so not even a hand-typed holdmoves can hold a run Unraid started
-    while pauseFor "$run" && [ "$(cat "$PIDFILE" 2>/dev/null)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run"; do
+    while pauseFor "$run" && [ "$(moverPid)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run"; do
         for pid in $(pgrep -x move); do
             descends_from "$pid" "$run" || continue
             [[ " ${HELD_PIDS[*]} " == *" $pid "* ]] && continue
@@ -5455,11 +5458,11 @@ holdMoves() {
 
 resume() {
     local answer="mover: not paused" pid
-    pid=$(cat "$PIDFILE" 2>/dev/null)
+    pid=$(moverPid)
     pausedRun && answer="mover: resumed"
     # a pause file without a paused run is left over, so it goes too
     rm -f "$PAUSEFILE"
-    [ -n "$pid" ] && runGoesOn "$pid"
+    ! isMoverPid "$pid" || runGoesOn "$pid"
     echo "$answer"
     exit 0
 }
@@ -5493,9 +5496,9 @@ usage() {
 
 status() {
     local holder
-    if [ -f $PIDFILE ]; then
+    if moverRunning; then
         echo "mover: running"
-        cat $PIDFILE
+        moverPid
         exit 0
     fi
     # between with_scripts' steps: its hold
@@ -5570,9 +5573,9 @@ watchdog() {
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" watchdog)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
     # between with_scripts' steps no pid file is there, but its hold keeps a run from starting
-    [ -f "$PIDFILE" ] || ! heldByScripts || exit 0
+    moverRunning || ! heldByScripts || exit 0
     # a paused run keeps the pid file: once a pool reaches its trigger level, the watchdog resumes it instead of starting one
-    if [ -f "$PIDFILE" ] && ! pausedRun; then
+    if moverRunning && ! pausedRun; then
         exit 0
     fi
     threshold=$(cfg_read "$MOVERTUNINGCFGFILE" watchdogThreshold)
@@ -5626,7 +5629,7 @@ watchdog() {
             first=$pool
         fi
     done
-    if [ -f "$PIDFILE" ]; then
+    if moverRunning; then
         # resumed or soft-stopped while the pools were read: nothing to say
         pausedRun || exit 0
         for pool in "${!used[@]}"; do
@@ -5644,7 +5647,7 @@ watchdog() {
     /usr/local/emhttp/plugins/ca.mover.tuning/mover.php watchdog start &
     local run=$! i started=no
     for i in $(seq 50); do
-        if [ -f "$PIDFILE" ] && descends_from "$(cat "$PIDFILE" 2>/dev/null)" "$run"; then
+        if [ -f "$PIDFILE" ] && descends_from "$(moverPid)" "$run"; then
             started=yes
             break
         fi
