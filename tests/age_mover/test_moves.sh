@@ -391,6 +391,45 @@ for tool in rsync move; do
     log_lacks 'holds another file since this run'
 done
 
+# rsync's copy of a group whose file gains a name (an *arr import hardlinking it as it moves), or one renamed once copied
+# or saved over meanwhile: every name stays on the cache, and the copies it made go from the array. Unraid's move removes
+# each source itself
+for change in linked renamed replaced; do
+    begin "a hardlink group whose file was $change during its move stays whole on the cache (rsync)" movefilesTool rsync
+    mk cache sh/h/a.txt
+    ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+    { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+    case $change in
+    linked) standin rsync 'ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/c.txt' ;;
+    renamed) after_first_rsync 'mv /mnt/cache/sh/h/b.txt /mnt/cache/sh/h/c.txt' ;;
+    *) standin rsync "printf 'new\n' >/mnt/cache/sh/h/b.new && mv /mnt/cache/sh/h/b.new /mnt/cache/sh/h/b.txt" ;;
+    esac
+    run_moves
+    array_is sh sh/h
+    counter MOVEDFILES 0
+    counter NOTMOVEDFILES 0
+    case $change in
+    linked)
+        cache_is sh sh/h sh/h/a.txt sh/h/b.txt sh/h/c.txt
+        check "sh/h/a.txt on the cache has 3 links" 3 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+        counter LINKEDFILES 2
+        log_has "Gained a name outside this run's plan during its move (3 names, 2 planned), left for a later run: \"/mnt/cache/./sh/h/a.txt\""
+        ;;
+    renamed)
+        cache_is sh sh/h sh/h/a.txt sh/h/c.txt
+        check "sh/h/a.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/a.txt 2>&1)"
+        counter LINKEDFILES 2
+        log_has "Gained a name outside this run's plan during its move (2 names, 1 planned), left for a later run: \"/mnt/cache/./sh/h/a.txt\""
+        ;;
+    *)
+        cache_is sh sh/h sh/h/a.txt sh/h/b.txt
+        content_is /mnt/cache/sh/h/b.txt new
+        counter REPLACEDFILES 2
+        log_has '"/mnt/cache/sh/h/b.txt" holds another file since this run'"'"'s plan, left for a later run: "/mnt/cache/./sh/h/a.txt"'
+        ;;
+    esac
+done
+
 # folder rows are never grouped: two with one inode and mtime each move
 begin "folder rows sharing inode and mtime across shares"
 mkdir -p /mnt/cache/sh1/e /mnt/cache/sh2/e

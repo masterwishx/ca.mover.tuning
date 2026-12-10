@@ -3,13 +3,7 @@
 # what lands, what a different file written there meanwhile keeps, and what a failure or a stop leaves.
 . "$(dirname "$0")/lib.sh"
 
-# standin <command> <code>: the command runs the code, then the real command; start removes it. The run is a subshell
-# of this script, so it would keep a command this script found before
-standin() {
-    printf '#!/bin/bash\n%s\nexec %q "$@"\n' "$2" "$(PATH=${PATH#"$T/bin:"} command -v "$1")" >"$T/bin/$1"
-    chmod 755 "$T/bin/$1"
-    hash -r
-}
+# begin, with this file's standins removed
 start() {
     rm -f "$T/bin/ln" "$T/bin/mv" "$T/bin/mktemp" "$T/bin/stat" "$T/bin/rm" "$T/bin/chown" "$T/bin/chmod" "$T/copied"
     hash -r
@@ -238,7 +232,6 @@ counter MOVEDFILES 2
 counter MOVEDSIZE 2
 if [ "${AGE_MOVER_DEBUG:-0}" = 2 ]; then
     dlog_has 'Rsync cmd: "rsync" "--archive" "--xattrs" "/mnt/disk1/sh/p/a.txt" "/mnt/cache/sh/p/.ca.mover.tuning.'
-    dlog_lacks 'remove-source-files'
 fi
 
 start "a group with a name already on the primary links the missing name to it, as one file"
@@ -387,6 +380,32 @@ for inuse in no yes; do
     fi
     counter MOVEDFILES 0
     counter NOTMOVEDFILES 1
+done
+
+# the file gains a name on the array as it is copied (an *arr import hardlinking it): every name stays there, and the
+# copy goes from the primary unless in use
+for inuse in no yes; do
+    start "a move from secondary whose file gained a name during the copy leaves every name on the array (copy in use: $inuse)"
+    mk disk1 sh/p/a.txt
+    row 'move from secondary' f sh/p/a.txt | list
+    standin rsync '[ -e /mnt/disk1/sh/p/c.txt ] || ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/c.txt'
+    [ "$inuse" = no ] || for c in perl fuser; do standin "$c" 'case " $* " in *" /mnt/cache/"*) exit 0 ;; esac'; done
+    run_moves
+    rm -f "$T/bin/perl" "$T/bin/fuser"
+    hash -r
+    holds disk1 sh sh/p sh/p/a.txt sh/p/c.txt
+    check "sh/p/a.txt on the array has 2 links" 2 "$(stat -c %h /mnt/disk1/sh/p/a.txt 2>&1)"
+    counter MOVEDFILES 0
+    counter NOTMOVEDFILES 0
+    counter LINKEDFILES 1
+    log_has "Gained a name outside this run's plan during its move (2 names, 1 planned), left for a later run: \"/mnt/disk1/./sh/p/a.txt\""
+    if [ "$inuse" = no ]; then
+        cache_is sh sh/p
+        log_lacks 'Changed while being copied'
+    else
+        cache_is sh sh/p sh/p/a.txt
+        log_has 'Its copy "/mnt/cache/sh/p/a.txt" is in use, so it stays on the primary as a file apart from "/mnt/disk1/sh/p/a.txt"'
+    fi
 done
 
 for mode in no yes; do

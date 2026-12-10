@@ -317,6 +317,14 @@ after_first_rsync() {
     chmod 755 "$T/bin/rsync"
 }
 
+# standin <command> <code>: the command runs the code, then the real command; begin removes an rsync one. The run is a
+# subshell of the test script, so it would keep a command the script found before
+standin() {
+    printf '#!/bin/bash\n%s\nexec %q "$@"\n' "$2" "$(PATH=${PATH#"$T/bin:"} command -v "$1")" >"$T/bin/$1"
+    chmod 755 "$T/bin/$1"
+    hash -r
+}
+
 # a hook, run once, that stops the mover: one stop signals the run alone, as a kill of its pid does; the plugin's is
 # age_mover stop, run outside the run, which signals every process of it. The hook waits until that stop says it waits
 # for the run or has ended, and notes whether the run's pid file is still there

@@ -122,8 +122,9 @@ for who in plugin run; do
         rm -f "$T/stop.out"
     fi
     put_back_once
+    # the stop lands as rsync ends, before the run removes 1.txt's source: both stay for a later run
     array_is sh sh/s sh/s/1.txt
-    cache_is sh sh/s sh/s/2.txt
+    cache_is sh sh/s sh/s/1.txt sh/s/2.txt
 done
 
 # a second stop, at the read of var.ini that puts the write method back, waits for it
@@ -151,8 +152,9 @@ rm -f "$T/bin/grep"
 hash -r
 check "the second stop came" "" "$(ls "$T/stop2" 2>/dev/null)"
 put_back_once
+# the stop lands as rsync ends, before the run removes 1.txt's source: both stay for a later run
 array_is sh sh/s sh/s/1.txt
-cache_is sh sh/s sh/s/2.txt
+cache_is sh sh/s sh/s/1.txt sh/s/2.txt
 
 # the plugin's stop signals mdcmd before the run, so mdcmd can end before it sets the write method back (143 here): the
 # run keeps its EXIT trap and tries again as it ends

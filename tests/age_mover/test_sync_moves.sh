@@ -30,10 +30,10 @@ first() { begin "$@" && SYNC_RECORD_OK=yes; }
 old_file() { mk cache "$1" && printf '%s\n' "$2" >"/mnt/cache/$1" && touch -d "$OLD" "/mnt/cache/$1"; }
 # record_line <share/path>: its line in the sync record
 record_line() { awk -F'|' -v k="user0/$1" '$4 == k' "$SYNC_RECORD" 2>/dev/null; }
-# failing_rsync [all|other]: an rsync that copies nothing and exits 11 for a move (--remove-source-files), or for every call;
+# failing_rsync [all|other]: an rsync that copies nothing and exits 11 for every call but n.txt's, or for every call;
 # other: something else takes a.txt's place on the array first
 failing_rsync() {
-    printf '#!/bin/bash\n[ %q = all ] || case " $* " in *" --remove-source-files "*) ;; *) exec %q "$@" ;; esac\n' \
+    printf '#!/bin/bash\n[ %q = all ] || case " $* " in *"/sh/n.txt "*) exec %q "$@" ;; esac\n' \
         "${1:-}" "$(PATH=${PATH#"$T/bin:"} command -v rsync)" >"$T/bin/rsync"
     [ "${1:-}" != other ] || printf 'printf "other\\n" >/mnt/user0/sh/a.txt\n' >>"$T/bin/rsync"
     printf 'exit 11\n' >>"$T/bin/rsync"
@@ -41,15 +41,15 @@ failing_rsync() {
     hash -r
 }
 setting_is() { check "$1 in the config is $2" "$2" "$(cfg_read "$T/cfg" "$1")"; }
-# landing_rsync [change]: a move's rsync whose copy lands but whose source stays (exit 23), changed after the copy if asked
-# shellcheck disable=SC2016 # expanded by the wrapper
+# landing_rsync [change]: a move whose copy lands but whose source stays, as rm refuses the pool's names, or with change as
+# a.txt there changes after the copy; the case removes the rm stand-in
 landing_rsync() {
-    printf '#!/bin/bash\ncase " $* " in *" --remove-source-files "*) ;; *) exec %q "$@" ;; esac\nargs=()\nfor a; do [ "$a" = --remove-source-files ] || args+=("$a"); done\n%q "${args[@]}" || exit\n' \
-        "$(PATH=${PATH#"$T/bin:"} command -v rsync)" "$(PATH=${PATH#"$T/bin:"} command -v rsync)" >"$T/bin/rsync"
-    [ "${1:-}" != change ] || printf 'printf "more\\n" >>/mnt/cache/sh/a.txt && touch -d "5 days ago" /mnt/cache/sh/a.txt\n' >>"$T/bin/rsync"
-    printf 'exit 23\n' >>"$T/bin/rsync"
-    chmod 755 "$T/bin/rsync"
-    hash -r
+    if [ "${1:-}" = change ]; then
+        after_first_rsync "printf 'more\n' >>/mnt/cache/sh/a.txt && touch -d '5 days ago' /mnt/cache/sh/a.txt"
+        return
+    fi
+    # shellcheck disable=SC2016 # expanded by the stand-in
+    standin rm 'case "${@: -1}" in /mnt/cache/*) echo "rm: cannot remove ${@: -1}: Operation not permitted" >&2; exit 1 ;; esac'
 }
 
 for edit in no yes; do
@@ -195,7 +195,7 @@ for change in no yes; do
     content_is /mnt/user0/sh/a.txt edited
     check "the record line of a.txt is the landed copy's" "$(stat -c '%s|%Y' /mnt/user0/sh/a.txt)" \
         "$(record_line sh/a.txt | cut -d'|' -f1,2 | sed 's/\.[0-9]*$//')"
-    rm -f "$T/bin/rsync" && hash -r
+    rm -f "$T/bin/rsync" "$T/bin/rm" && hash -r
     again "${MOVE[@]}"
     planned "$yes" "$mv_a"
     log_lacks 'Not moved: something else'
@@ -204,6 +204,30 @@ for change in no yes; do
     counter MOVECONFLICTFILES 0
     counter MOVEDFILES 1
 done
+
+# the move refreshes the synchronized copy as the file gains a name on the pool: both names stay there, and the copy, which
+# was there before, stays recorded as sent; the next run moves the file over it
+first "a synchronized file that gained a name during its move stays on the pool, its refreshed copy recorded" \
+    synchronizeCache yes "${KEEP[@]}"
+old_file sh/a.txt synced
+planned "$yes" "$sync_a"
+printf 'edited\n' >/mnt/cache/sh/a.txt && touch -d "10 days ago" /mnt/cache/sh/a.txt
+standin rsync '[ -e /mnt/cache/sh/c.txt ] || ln /mnt/cache/sh/a.txt /mnt/cache/sh/c.txt'
+again "${MOVE[@]}"
+planned "$yes" "$mv_a"
+cache_is sh sh/a.txt sh/c.txt
+content_is /mnt/user0/sh/a.txt edited
+counter LINKEDFILES 1
+counter SYNCFAILED 1
+log_has "Gained a name outside this run's plan during its move (2 names, 1 planned), left for a later run: \"/mnt/cache/./sh/a.txt\""
+check "the record line of a.txt is the refreshed copy's" "$(stat -c '%s|%Y' /mnt/user0/sh/a.txt)" \
+    "$(record_line sh/a.txt | cut -d'|' -f1,2 | sed 's/\.[0-9]*$//')"
+rm -f "$T/bin/rsync" && hash -r
+again "${MOVE[@]}"
+planned "$yes" "$mv_a"$'\n'"move from primary|/mnt/cache|/mnt/user0|sh/c.txt"
+cache_is sh
+links 2 sh/c.txt
+log_lacks 'Not moved: something else'
 
 # a move that fails leaves an unchanged file on the pool: its record line comes back while its copy is still the synced one,
 # so later runs keep the file as synchronized; the run holds lastCacheSync, though n.txt synced
@@ -375,7 +399,7 @@ first "a hardlink group led by a name in a share that does not synchronize, whos
 group sh2 sh
 landing_rsync
 run_moves
-rm -f "$T/bin/rsync" && hash -r
+rm -f "$T/bin/rsync" "$T/bin/rm" && hash -r
 log_has 'Still on the source after the move: "/mnt/cache/sh/h/a.txt"'
 counter SYNCFAILED 1
 check "the record line of sh/h/a.txt is the landed copy's" "$(stat -c '%s|%Y' /mnt/user0/sh/h/a.txt)" \
