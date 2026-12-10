@@ -1062,7 +1062,7 @@ _(Use ATIME)_:
 
 :mover_tune_atime_plug:
 
-> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter and the order files move in, also when **Move files based on age** is off. The last-sync check takes the later of the access and modification times.
+> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter and the order files move in, also when **Move files based on age** is off. Unraid mounts disks and pools with noatime by default, so reading a file does not change its access time. The last-sync check takes the later of the access and modification times.
 
 :end
 
@@ -1368,20 +1368,13 @@ _(Synchronize Primary files to Secondary)_:
 <?=mk_option($cfg['synchronizeCache'],"yes",_('Yes'))?>
 </select>
 
-<blockquote class="inline_help">
 :mover_tune_synchronizecache_plug:
-<p>This will synchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>Reading and modification will still occur on Primary. Sync files based on maximum size optionally can be used.</p>
-<p><u>Note:</u></p>
-<ul>
-  <li><strong>ONLY files</strong> that stay on the cache pool after the run are <strong>synchronized</strong>.</li>
-  <li>When the mover brings a file of a cache:prefer share back to Primary, it moves it and never copies it. If Primary already holds the same file, as one an earlier version copied, the mover removes the copy on Secondary when it moves that file.</li>
-  <li>A file is synchronized when it changed since the last sync, or, whatever its date, when the mover has not recorded a copy of it yet (a renamed file, or a new one copied in with an old date) or when it no longer matches the copy recorded (a file replaced by one with an old date). Without a record (on the first run, for example) it checks every file once; that run can take as long as a Resynchronize. The record is kept in RAM, with a copy on the flash drive that a run renews when the record changed and the copy is about a day old, or when the run moves a synchronized file or stops tracking one, and that each array stop renews unless a run is in progress: after a crash, the record goes back to that copy, so files synchronized since then can be synchronized again. If the record cannot be read when a run starts, that run picks files by date only (or all of them, with Resynchronize) and records nothing; if it cannot be updated during a run, the run still syncs what it picked but records no more. Either way, once a run then moves a file, the record is removed before any run reads it again, and that run starts as after a restart. While the copy on the flash drive cannot be removed, a run removes no copy on Secondary, and one that would move a synchronized file (any file, when the record cannot be read) moves no file, and still synchronizes.</li>
-  <li>A file synchronized only for want of a recorded copy never replaces something else already in its place on Secondary, or at the place of a folder on its way there: that is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to synchronize the file.</li>
-  <li>When a synchronized file is deleted or renamed on Primary, a later run removes its recorded copy on Secondary, as long as that copy has not changed since its sync and, where Secondary keeps file creation dates, was not made after it, as when it is moved to another disk (any other is kept, and no longer tracked). A copy whose file is still on another mounted pool, or on the array when Secondary is a pool, is kept, and one whose file cannot be checked, as on a failing pool, is kept for a later run, and a share removes none when none of its synchronized files is left on Primary, as on a pool not mounted or replaced, or when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still on Secondary, changed or not; the log and a notice say so, and deleting those copies from the share removes them; when that many are gone, so does setting <strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page, to <strong>Run once</strong>. While that setting is <strong>No</strong>, no copy is removed. The forced move, the Move Now button when <strong>Move Now button follows plug-in filters</strong> is <strong>No</strong>, and a share's own Move Now button first drop from the sync record each synchronized file whose copy on Secondary is missing, so the next run checks those files again. A file moved from Primary to Secondary any other way, as with rsync or, from Unraid 7.2.1, Unraid's own Mover schedule and Move buttons, counts as deleted when its copy on Secondary is left as it was, or when that copy was lost before and Secondary keeps no file creation dates: the file, by then its only copy, is removed, so let Mover Tuning move such files. The copy on Secondary follows Primary: it is not a backup of a file deleted there.</li>
-</ul>
+
+> Keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. A run copies those that changed since their last copy, or have none yet, within the sync size limit and the ignore and sparseness filters.
+>
+> The copy is not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). Move these files to Secondary only with Mover Tuning: moved another way, as by Unraid's own Mover from 7.2.1 or rsync, a file can be removed as a stale copy. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+
 :end
-</blockquote>
 
 _(Show advanced options)_:
 : <select name='advancedOptions' size='1' onchange="updateScreenMoverAdvancedOptions(this.value, 'slow')">
@@ -1409,7 +1402,7 @@ _(Rebalance shares)_:
 :mover_tune_rebalanceshares_plug:
 <p>Moves files from shares to their Primary and/or Secondary storage if they are spread across <strong><em>Unattended Storage</em></strong> (disks/pools not assigned as a share's Primary or Secondary).</p>
 <p>May move older files from <strong><em>Primary->Secondary</em></strong> or <strong><em>Secondary->Primary</em></strong> if allowed (cache:prefer, cache:yes, cache:only) to free up space.</p>
-<p>Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
+<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.</p>
 :end
 </blockquote>
 
@@ -1424,11 +1417,8 @@ _(Resynchronize all Primary files to Secondary)_:
 
 <blockquote class="inline_help">
 :mover_tune_resynchronizecache_plug:
-<p>This will resynchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>Every file the filters list that stays on Primary is synchronized again, whatever its modification time (the sync size limit still applies); a copy on Secondary whose size or modification time differs is replaced.</p>
-<p>It resynchronizes the shares that synchronize, through <strong>Synchronize Primary files to Secondary</strong> here or in a share's own Mover Tuning settings, and is greyed out while no share does.</p>
-<p>Set it to <strong>Run once</strong> if a run warns that it cannot read the sync record.</p>
-<p>This can be a long operation. Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
+<p>Synchronizes again the files that stay on Primary in the shares that synchronize, whatever their date: a copy on Secondary whose size or modification time differs is replaced (the filters and the sync size limit still apply). Set it to <strong>Run once</strong> if a run warns that it cannot read the sync record. This can take a long time.</p>
+<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.</p>
 :end
 </blockquote>
 
@@ -1442,10 +1432,8 @@ _(Remove stale copies on Secondary)_:
 
 <blockquote class="inline_help">
 :mover_tune_removestalecopies_plug:
-<p>When a synchronized file is deleted or renamed on Primary, a later run removes its copy on Secondary, so Secondary follows Primary. <strong>Synchronize Primary files to Secondary</strong> says which copies are kept.</p>
-<p><strong>Yes</strong> keeps all of a share's copies when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those copies too, after files were deleted or renamed on purpose, then goes back to <strong>Yes</strong> once a run has gone through the copies, even one that kept some, as on a pool not mounted: set it again for those. A run in Test Mode, one stopped before its end, or one that cannot remove the sync record's copy on the flash drive leaves it set.</p>
-<p><strong>No</strong> removes no copy. If Mover Tuning logs its actions, its log names the copies kept (at most 100 names a run, then how many more); no notice is sent for them. A copy whose file cannot be checked, or a share with none of its files left on Primary, as on a pool not mounted, still gives the warning and notice it gives with <strong>Yes</strong>.</p>
-<p>It applies to the shares that synchronize, and is greyed out while no share does.</p>
+<p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its unchanged copy on Secondary.</p>
+<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a stop or a fatal error leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 </blockquote>
 
