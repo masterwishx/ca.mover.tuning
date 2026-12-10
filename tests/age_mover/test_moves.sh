@@ -485,18 +485,26 @@ for change in group-deleted renamed deleted; do
     esac
 done
 
-# a name gone as rsync starts leaves no copy: counted as gone, with no copy to tell of
-begin "a file gone as rsync starts counts as gone during its turn (rsync)" movefilesTool rsync
-mk cache sh/h/a.txt
-row 'move from primary' f sh/h/a.txt | list
-# shellcheck disable=SC2016 # the stand-in expands its own $@
-standin rsync 's=${@: -2:1}; [ ! -f "$s" ] || rm -f "$s"'
-run_moves
-check "/mnt/user0/sh/h/a.txt is not there" no "$([ -e /mnt/user0/sh/h/a.txt ] && echo yes || echo no)"
-counter VANISHEDFILES 1
-counter NOTMOVEDFILES 0
-log_has 'Gone from the source during its turn: "/mnt/cache/sh/h/a.txt"'
-log_lacks 'its copy'
+# a name gone as rsync starts leaves no copy: counted as gone, and an older file at its place on the array is no copy to
+# tell of
+for there in nothing older; do
+    begin "a file gone as rsync starts counts as gone during its turn, with $there on the array (rsync)" movefilesTool rsync
+    mk cache sh/h/a.txt
+    [ "$there" = nothing ] || { mk user0 sh/h/a.txt && printf 'old file\n' >/mnt/user0/sh/h/a.txt; }
+    row 'move from primary' f sh/h/a.txt | list
+    # shellcheck disable=SC2016 # the stand-in expands its own $@
+    standin rsync 's=${@: -2:1}; [ ! -f "$s" ] || rm -f "$s"'
+    run_moves
+    if [ "$there" = nothing ]; then
+        gone /mnt/user0/sh/h/a.txt
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/cache/sh/h/a.txt"'
+    else
+        content_is /mnt/user0/sh/h/a.txt 'old file'
+    fi
+    counter NOTMOVEDFILES 0
+    log_lacks 'its copy'
+done
 
 # folder rows are never grouped: two with one inode and mtime each move
 begin "folder rows sharing inode and mtime across shares"

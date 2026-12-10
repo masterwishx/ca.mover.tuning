@@ -3540,8 +3540,7 @@ sizeTime() { stat -c '%s %Y' -- "$1" 2>/dev/null; }
 # sizeTime to the nanosecond
 sizeTimeNs() { stat -c '%s %.9Y' -- "$1" 2>/dev/null; }
 
-# whether $SOURCE/$1 is as sizeTimeNs gave it before its transfer ($2), as rsync checks a source before
-# --remove-source-files removes it, and $DESTINATION/$1 is a copy of it
+# whether $SOURCE/$1 is as sizeTimeNs gave it ($2), as rsync checks before removing a source, and $DESTINATION/$1 copies it
 copiedUnchanged() { [ "$(sizeTimeNs "$SOURCE/$1")" = "$2" ] && same_copy "$SOURCE/$1" "$DESTINATION/$1"; }
 
 # the names of the row (SYNCED_FILES_ARR) whose place on the destination holds something else (a file, folder or link), or whose way
@@ -3747,12 +3746,14 @@ rsyncMove() {
         # every source stays, or this one left: a copy this row made where nothing was, of the file as planned or as it is
         # now, goes; for a name that left, only while the file keeps another
         now=$(sizeTime "$SOURCE/$rel")
-        [ -n "${made[$rel]}" ] && [ -f "$to" ] && [ ! -L "$to" ] && copy=$(sizeTime "$to") &&
-            { [ "$copy" = "${was[$rel]%.*}" ] || [ "$copy" = "$now" ]; } && { [ -e "$SOURCE/$rel" ] || keepsAName; } &&
-            logged rm -f -- "$to" && continue
+        copy=""
+        [ ! -f "$to" ] || [ -L "$to" ] || copy=$(sizeTime "$to")
+        [ -n "${made[$rel]}" ] && [ -n "$copy" ] && { [ "$copy" = "${was[$rel]%.*}" ] || [ "$copy" = "$now" ]; } &&
+            { [ -e "$SOURCE/$rel" ] || keepsAName; } && logged rm -f -- "$to" && continue
         if [ -e "$SOURCE/$rel" ]; then
             syncRecordKept "$rel" "${SENT[$rel]}"
-        elif [ -e "$to" ]; then
+        # the destination holds the file as planned
+        elif [ -n "$copy" ] && [ "$copy" = "${was[$rel]%.*}" ]; then
             goneKept "$to" "$SOURCE/$rel"
         fi
     done
@@ -3807,11 +3808,12 @@ installNoReplace() {
     if [[ "$ACTION" =~ "move" ]] && [ ${#DIFFERS[@]} -eq 0 ] && [ "$lrc" = 0 ]; then
         # a name the file gained or changed during the copy keeps every source (processTheMoves leaves the row)
         namesChanged NAMES_NOW "$INODE" "${present[@]//\/.\//\/}" || names_changed=$?
-        # a name that left during the copy: its copy goes again below while the file keeps another name, else stays
+        # a name that left during the copy: the copy this run linked goes again below while the file keeps another name;
+        # else it stays, said
         for f in "${present[@]}"; do
             rel=${f#"$SOURCE/./"}
             [ ! -e "$SOURCE/$rel" ] || continue
-            if keepsAName; then extra[$rel]=1; else goneKept "$DESTINATION/$rel" "$SOURCE/$rel"; fi
+            if [ -n "${linked[$rel]}" ] && keepsAName; then extra[$rel]=1; else goneKept "$DESTINATION/$rel" "$SOURCE/$rel"; fi
         done
         # a name linked to this run's own copy has its attributes, and one joined to a copy already there (joined holds
         # its fingerprint's device) takes them as that does
@@ -4133,12 +4135,13 @@ leftForNames() {
     moveLeftHoldsMark
 }
 
-# whether file INODE (device:inode) keeps a name on the source once one of the row's left during its move: another of the
-# row's names still there, or one the share holds it under (a rename)
+# whether a name of the row is still on the source, or the share holds file INODE (device:inode) under another
 keepsAName() {
     local f
+    local -a prunes
     for f in "${present[@]}"; do [ ! -e "${f//\/.\//\/}" ] || return 0; done
-    find "$SOURCE/$SHARENAME" -inum "${INODE#*:}" -printf '%D:%i\n' 2>/dev/null | grep -qxF -- "$INODE"
+    zfsSnapdirPrunes prunes "$SOURCE/$SHARENAME"
+    find "$SOURCE/$SHARENAME" "${prunes[@]}" -inum "${INODE#*:}" -printf '%D:%i\n' 2>/dev/null | grep -qxF -- "$INODE"
 }
 
 # logs a name gone from the source during its move whose copy ($1) stays ($2: the name)

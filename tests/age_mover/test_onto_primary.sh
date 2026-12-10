@@ -485,6 +485,20 @@ for change in group-deleted group-deleted-inuse renamed deleted; do
     esac
 done
 
+# a name already on the primary from an earlier run that left the array during the copy: its copy stays, said
+start "a move from secondary whose name already on the primary was deleted during the copy says its copy stays"
+mk disk1 sh/p/a.txt
+ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/b.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/b.txt /mnt/cache/sh/p/b.txt
+for n in a b; do row 'move from secondary' f "sh/p/$n.txt"; done | list
+# shellcheck disable=SC2016 # expanded by the stand-in
+standin ln 'case "${@: -1}" in /mnt/cache/sh/p/a.txt) rm -f /mnt/disk1/sh/p/b.txt ;; esac'
+run_moves
+cache_is sh sh/p sh/p/a.txt sh/p/b.txt
+holds disk1 sh sh/p
+log_has 'Gone from the source during its move: its copy "/mnt/cache/sh/p/b.txt" stays, so remove it there if that name was deleted or renamed: "/mnt/disk1/sh/p/b.txt"'
+
 # a write once the copy was made, of the same size within the same second: the source stays and its copy goes again
 start "a move from secondary whose file was rewritten in the second it was copied leaves it on the array"
 mk disk1 sh/p/a.txt
