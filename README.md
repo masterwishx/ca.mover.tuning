@@ -88,6 +88,46 @@ The list is then processed with the chosen tool (Rsync by default, or Unraid's m
 For each file, if the file is not "in use" by any process (as detected by an exclusive Linux file lease, with `fuser` as a compatibility fallback when leases or Perl are unavailable), then the file is moved and, upon success, deleted from the source disk. Neither tool replaces a different file already on the primary storage: both copies stay and a notice counts the file. Apart from that, Unraid's move never replaces a file already at the target: both copies stay and the run counts the file as not moved, unless the target is a primary pool that holds the same file, as below. Rsync takes a file of the same size and modification time for the same file, as in its own quick check: it does not copy the file again (on the primary storage a move first gives it the source's owner, permissions and, on a pool that keeps them, extended attributes; on the secondary storage it gives that copy the source's permissions, owner and attributes), and a move removes the source. A move whose copy on the primary storage cannot take them leaves both copies, and when Mover Tuning logs its actions, its log has the error. Onto a primary pool, a file with such a copy already there moves as with Rsync whichever tool is chosen. Hardlinked files whose copies are already on one filesystem of the primary storage as separate files stay where they are with either tool: linking them would replace one of those copies. A different file on the secondary storage Rsync replaces with the source file, except for a sync made only because no copy is recorded: that one is left and counted in a warning notice, which Notify set to Errors Only does not send, nor Moved Only for a run that moves nothing. When Mover Tuning logs its actions, the log shows what is in the way, for up to 100 names a run. A file either tool copies keeps its permissions, ownership, extended attributes and modification time; Unraid's move also keeps the access time, while with Rsync it becomes the time of the copy.
 If an error occurs while copying a file, the partial file, if present, is deleted and the operation continues on to the next file.
 
+## Synchronize
+
+**Synchronize Primary files to Secondary** keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. Files are still read and changed on Primary. The copy is not a backup: when a file is deleted or renamed on Primary, a later run can remove its copy too (see [Stale copies](#stale-copies)).
+
+### What is copied
+
+- Only files that stay on Primary after the run. **Move files based on age** and **Move files based on minimum size** decide only what moves: the files they keep on Primary are copied too.
+- Files kept on Primary by the **File list path**, **Ignore file types**, **Ignore All hidden files and directories** or **Move files based on sparseness** are not copied. With **Sync files based on maximum size**, only files smaller than that size are.
+- Files of cache:prefer shares are never copied: the mover moves them back to Primary. If Primary already holds the same file, as one an earlier version copied, the mover removes the copy on Secondary when it moves that file.
+- A file is copied when it changed since the last sync, or, whatever its date, when no copy of it is recorded (a renamed file, or a new one copied in with an old date) or when it no longer matches its recorded copy (a file replaced by one with an old date). **Resynchronize all Primary files to Secondary** checks the files again, whatever their date, and replaces a copy on Secondary whose size or modification time differs.
+- A file copied only because no copy of it is recorded never replaces something else already at its place on Secondary, or at the place of a folder on its way there. That is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to copy the file.
+
+### The sync record
+
+- Mover Tuning records the copies it makes. The record is kept in RAM, with a copy on the flash drive. A run renews that copy when the record changed and the copy is about a day old, or when the run moves a synchronized file or stops tracking one; each array stop renews it too, unless a run is in progress. After a crash, the record goes back to that copy, so files synchronized since then can be synchronized again.
+- Without a record (on the first run, for example), every file is checked once; that run can take as long as a Resynchronize.
+- If the record cannot be read when a run starts, that run picks files by date only (or all of them, with Resynchronize) and records nothing. If it cannot be updated during a run, the run still copies what it picked but records no more. Either way, once a run then moves a file, the record is removed before any run reads it again, and that run starts as after a restart. Set Resynchronize to **Run once** if a run warns that it cannot read the record.
+- While the record's copy on the flash drive cannot be removed, a run removes no copy on Secondary, and a run that would move a synchronized file (any file, when the record cannot be read) moves no file, and still copies.
+- The forced move, the Move Now button when **Move Now button follows plug-in filters** is **No**, and a share's own Move Now button first drop from the record each synchronized file whose copy on Secondary is missing, so the next run checks those files again.
+
+### Stale copies
+
+When a synchronized file is deleted or renamed on Primary, a later run removes its copy on Secondary (**Remove stale copies on Secondary**), as long as that copy has not changed since its sync and, where Secondary keeps file creation dates, was not made after it, as when it was moved to another disk. Any other copy is kept and no longer tracked. These are kept too:
+
+- a copy whose file is still on another mounted pool, or on the array when Secondary is a pool;
+- a copy whose file cannot be checked, as on a failing pool, until a later run can check it;
+- every copy of a share none of whose synchronized files is left on Primary, as when another pool replaced its Primary;
+- every copy of a share when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still on Secondary;
+- every copy of a share whose Synchronize is turned off, until it is turned on again; nothing is logged for these.
+
+For the second, third and fourth, the log and a notice say so. Deleting those copies from the share removes them; for the fourth, so does setting **Remove stale copies on Secondary** to **Run once**. While a share's folder on Primary is missing, as when its pool is not mounted, no copy of that share is removed.
+
+**Run once** goes back to **Yes** after the run, even one that skipped some shares: set it again for those. Test Mode, a stop or a fatal error leaves it set, as does a run that cannot read the sync record, cannot update it before it has gone through the copies, or cannot remove its copy on the flash drive. If the setting cannot be written back, it stays set and the log says so.
+
+With **No**, no copy is removed. When Mover Tuning logs its actions, the log names the copies kept (at most 100 names a run, then how many more), with no notice. A copy whose file cannot be checked, or a share with none of its synchronized files left on Primary, still gets the warning and notice it gets with **Yes**.
+
+### Moving files another way
+
+A file moved from Primary to Secondary any other way, as with rsync or, from Unraid 7.2.1, Unraid's own Mover schedule and Move buttons, counts as deleted when its copy on Secondary is left as it was, or when that copy was lost before and Secondary keeps no file creation dates: the file, by then its only copy, is removed. Let Mover Tuning move the files of shares that synchronize.
+
 ## Changelog
 
 Release notes for every version are in [CHANGELOG.md](CHANGELOG.md). Each release on the [Releases](https://github.com/masterwishx/ca.mover.tuning/releases) page lists its notes, its install URL, and how to roll back to the release before it.
