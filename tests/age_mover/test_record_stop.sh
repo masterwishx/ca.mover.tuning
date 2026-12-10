@@ -195,6 +195,30 @@ started
 check 'start() went on' 7 "$?"
 stop_bg $!
 
+CASE="start() while with_scripts holds the moves between its steps, with no pid file"
+bg with_scripts sleep 30
+echo $! >"$SCRIPTS_PIDFILE"
+started
+check 'start() exited 1' 1 "$?"
+check 'start() said so' 'mover: already running' "$(cat "$T/out")"
+check 'the hold still names that with_scripts' "$!" "$(cat "$SCRIPTS_PIDFILE" 2>&1)"
+stop_bg $!
+
+CASE="start() with with_scripts' hold naming a process that is no with_scripts"
+bg sleep sleep 30
+echo $! >"$SCRIPTS_PIDFILE"
+started
+check 'start() went on' 7 "$?"
+stop_bg $!
+
+CASE="start() with with_scripts' hold naming a with_scripts that has ended"
+bg with_scripts sleep 30
+stop_bg $!
+echo $! >"$SCRIPTS_PIDFILE"
+started
+check 'start() went on' 7 "$?"
+rm -f "$SCRIPTS_PIDFILE"
+
 CASE='start() with an empty pid file'
 : >"$PIDFILE"
 started

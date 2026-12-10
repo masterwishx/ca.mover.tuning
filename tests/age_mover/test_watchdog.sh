@@ -346,6 +346,32 @@ kill "$paused"
 wait "$paused" 2>/dev/null
 rm -f "$PIDFILE" "$PAUSEFILE" "$MOVINGFILE"
 
+# with_scripts holds the moves between its steps, where no pid file is there
+watchdog_case "with_scripts' hold, no pid file: no run, and the syslog says nothing"
+share_on cache
+pool_at cache 950
+bg with_scripts sleep 60
+holder=$!
+echo "$holder" >"$SCRIPTS_PIDFILE"
+check_watchdog
+check "no run" 0 "$(runs)"
+check "the syslog says nothing" "" "$(cat "$T/syslog" 2>/dev/null)"
+
+watchdog_case "with_scripts' hold and its paused run: the run is resumed"
+share_on cache
+pool_at cache 950
+sleep 60 &
+paused=$!
+echo "$paused" >"$PIDFILE"
+echo "$paused" >"$PAUSEFILE"
+echo "$paused 0" >"$MOVINGFILE"
+check_watchdog
+syslog_has "Resuming the paused Mover Tuning run."
+check "no new run" 0 "$(runs)"
+kill "$paused" "$holder"
+wait "$paused" "$holder" 2>/dev/null
+rm -f "$PIDFILE" "$PAUSEFILE" "$MOVINGFILE" "$SCRIPTS_PIDFILE"
+
 check "no temporary file is left beside the states" "" "$(leftovers "${WATCHDOGSTAMP%/*}")"
 rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini
 finish

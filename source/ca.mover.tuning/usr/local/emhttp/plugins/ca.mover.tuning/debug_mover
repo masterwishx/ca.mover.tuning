@@ -228,11 +228,13 @@ mover_state() {
     else
         echo "absent"
     fi
+    # with_scripts' hold also refuses a run, with no pid file between its steps
+    [ -e "$SCRIPTS_PIDFILE" ] && echo "### $SCRIPTS_PIDFILE: $(cat "$SCRIPTS_PIDFILE")$(heldByScripts || echo ' (stale: no with_scripts runs with that pid)')"
     [ -e "$SOFTSTOPFILE" ] && echo "### $SOFTSTOPFILE present"
     [ -e "$PAUSEFILE" ] && echo "### $PAUSEFILE present"
     [ -e "$MOVINGFILE" ] && echo "### $MOVINGFILE: $(cat "$MOVINGFILE")"
     echo "### mover processes"
-    pgrep -af 'age_mover|share_mover|sbin/mover|unraid/move' || echo "none"
+    pgrep -af 'age_mover|share_mover|with_scripts|sbin/mover|unraid/move' || echo "none"
     echo "### emhttpd"
     grep -E '^shareMover(Active|Schedule|Progress)=' /var/local/emhttp/var.ini
     # Unraid's own mover reads Mover Progress from here, which can lack the line while var.ini has one

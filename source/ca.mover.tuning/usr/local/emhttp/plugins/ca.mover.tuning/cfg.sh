@@ -137,13 +137,31 @@ PIDFILE=/var/run/mover.pid
 # true while the run whose pid PIDFILE holds still runs
 moverRunning() { isMoverPid "$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')"; }
 
-# PIDFILE names this process, unless a mover's pid is there: false then. The lock makes the check and the write one
-# step, so of two runs starting at once the second waits, then sees the first
-takePidFile() {
+# with_scripts' pid, from before its first step to after its after script: between its steps PIDFILE is free, which
+# Unraid's mover needs, as it refuses a PIDFILE naming any mover
+SCRIPTS_PIDFILE=/var/run/mover.with_scripts.pid
+
+# true while a with_scripts holds the moves that is neither this process's parent nor the one its COMMAND runs under
+# (MT_SCRIPTS_PID: share_mover's own forgetrecord)
+heldByScripts() {
+    local pid
+    pid=$(head -n 1 "$SCRIPTS_PIDFILE" 2>/dev/null | tr -cd '0-9')
+    [ -n "$pid" ] && [ "$pid" != "$PPID" ] && [ "$pid" != "${MT_SCRIPTS_PID-}" ] &&
+        grep -qszE '(^|/)with_scripts$' "/proc/$pid/cmdline"
+}
+
+# takeFor FILE: FILE names this process, unless a mover's pid is in PIDFILE or another with_scripts holds the moves:
+# false then. The lock makes the check and the write one step: of two starting at once, the second waits, then sees
+# the first
+takeFor() {
     local fd="" rc=1
     # a lock or a write /var/run refuses says so on stderr, and the run goes on as it did before the lock
     exec {fd}>>"$PIDFILE.lock" && flock "$fd"
-    ! moverRunning && rc=0 && echo $$ >"$PIDFILE"
+    ! moverRunning && ! heldByScripts && rc=0 && echo $$ >"$1"
     [ -z "$fd" ] || exec {fd}>&-
     return "$rc"
 }
+
+takePidFile() { takeFor "$PIDFILE"; }
+takeScriptsHold() { takeFor "$SCRIPTS_PIDFILE"; }
+dropScriptsHold() { [ "$(cat "$SCRIPTS_PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$SCRIPTS_PIDFILE"; }

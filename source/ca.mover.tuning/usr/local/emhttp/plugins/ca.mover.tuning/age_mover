@@ -45,6 +45,8 @@ PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
 MOVINGFILE="/var/run/mover.moving"
 HOLD_SINCE=""
+# the after script, due from the before script's turn (runBeforeScript) until runAfterScript runs it
+AFTER_DUE=""
 AGEMOVER="/usr/local/emhttp/plugins/ca.mover.tuning/age_mover"
 FILES_IN_USE_HELPER="/usr/local/emhttp/plugins/ca.mover.tuning/files_in_use"
 SOFTSTOP_ACK=false
@@ -1162,6 +1164,11 @@ unraid_empty_disks() {
     EMPTYING=$(grep '^shareUserEmptying=' /boot/config/share.cfg | cut -d'"' -f2)
     if [ -z "$EMPTYING" ]; then
         mvDebuglogger "No disks configured in shareUserEmptying - skipping unraid_empty_disks()" "Empty Disks"
+    # a soft stop moves nothing more; one asked during the step ends it before the next share folder
+    elif [ -e "$SOFTSTOPFILE" ]; then
+        mvDebuglogger "Soft stop requested - skipping unraid_empty_disks()" "Empty Disks"
+    elif [ "$TESTMODE" = "yes" ]; then
+        mvlogger "TEST MODE: Would move the share folders off the disks being emptied: $EMPTYING"
     else
         moverStep "Emptying disks"
 
@@ -1171,6 +1178,10 @@ unraid_empty_disks() {
             [ -z "$DISK" ] && continue
             # we can only empty share directories
             for SHAREPATH in /mnt/"$DISK"/*; do
+                if [ -e "$SOFTSTOPFILE" ]; then
+                    mvDebuglogger "Soft stop requested - leaving unraid_empty_disks()" "Empty Disks"
+                    break 2
+                fi
                 SHARE=$(basename "$SHAREPATH")
                 if [[ -d "$SHAREPATH" && -f "$CFGPATH/$SHARE.cfg" ]]; then
                     move "$SHAREPATH"
@@ -4855,8 +4866,8 @@ processTheMoves() {
         # a second stop must not end the run, or its mdcmd, before the pid file goes
         trap '' TERM HUP INT
         last_restore_turbo
-        # runExit's job too, where it is set
-        dropRunFiles
+        # runExit is the EXIT trap too, where it is set: its second call finds nothing left to do
+        runExit
         # as a stop at any other step ends the run: with_scripts then starts no move after movesynced
         exit 143
     fi
@@ -4948,11 +4959,12 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method put back while that is due, then
-# dropRunFiles
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method put back while that is due, the after
+# script while it is due (after the write method: Unraid's stop KILLs a run 2 s after its TERM), then dropRunFiles
 runExit() {
     trap '' HUP INT TERM
     restore_turbo
+    runAfterScript
     dropRunFiles
 }
 
@@ -5081,19 +5093,73 @@ openRun() {
 }
 
 runBeforeScript() {
+    # as in with_scripts: from the before script's turn, the after script runs at the end, whatever ends the run but a KILL
+    AFTER_DUE=$AFTERSCRIPT
     #Run mover before script if specified.
     if [ -n "$BEFORESCRIPT" ] && [ ! -e $SOFTSTOPFILE ]; then
         if [ -f "$BEFORESCRIPT" ] && [ -x "$BEFORESCRIPT" ]; then
             mvlogger "Launching before script: $BEFORESCRIPT"
             moverStep "Running before script: $(scriptLabel "$BEFORESCRIPT")"
-            "$BEFORESCRIPT"
-            mvlogger "Before script finished"
+            local pid="" rc own sid left sig=""
+            # a stop of the run alone (Unraid's stop) reaches the before script's processes too, as the plugin's stop does;
+            # the EXIT trap runs the after script once the script has ended, and what it started, or after a minute more
+            trap 'sig=HUP; [ -z "$pid" ] || killtree "$pid"' HUP
+            trap 'sig=INT; [ -z "$pid" ] || killtree "$pid"' INT
+            trap 'sig=TERM; [ -z "$pid" ] || killtree "$pid"' TERM
+            # its own session, which what it starts inherits: findable once it has ended
+            setsid -- "$BEFORESCRIPT" &
+            pid=$!
+            # a stop as the script started found no pid yet
+            [ -z "$sig" ] || killtree "$pid"
+            wait "$pid"
+            rc=$?
+            if [ -n "$sig" ]; then
+                # a stop's trap cuts a wait short: wait out the script, then ask bash for its own result
+                while kill -0 "$pid" 2>/dev/null; do wait "$pid"; done
+                wait "$pid"
+                own=$?
+                # -1: bash lost the result of a script that ended as the signal came; the first wait's stays
+                [ "$own" -lt 0 ] || rc=$own
+                # what it started can outlive it (a TERM trap cleaning up) and gets a minute; its pid, free again, is no
+                # longer the traps' to signal
+                sid=$pid pid="" left=60
+                # shellcheck disable=SC2009 # pgrep counts zombies, which a PID 1 that reaps no orphan keeps
+                while ps -o stat= -s "$sid" | grep -qv '^Z'; do
+                    if [ $((left -= 1)) -lt 0 ]; then
+                        mvlogger "Processes the before script started still run after a minute; the run ends without waiting for them"
+                        break
+                    fi
+                    sleep 1
+                done
+            fi
+            mvlogger "Before script finished with result: $([ "$rc" = 0 ] && echo "OK" || echo "$rc")"
+            trap - HUP INT TERM
+            [ -z "$sig" ] || kill -s "$sig" $$
         else
             mvlogger "Before script file $BEFORESCRIPT does not exist or is not executable"
             mvlogger "Skipping"
         fi
     fi
 
+}
+
+# the after script once it is due, at the run's end or from its EXIT trap; it gets back the stop signals that trap ignores,
+# so a second stop ends it
+runAfterScript() {
+    local script=$AFTER_DUE rc
+    AFTER_DUE=""
+    [ -n "$script" ] || return 0
+    if [ -f "$script" ] && [ -x "$script" ]; then
+        mvlogger "Launching after script: $script"
+        moverStep "Running after script: $(scriptLabel "$script")"
+        (trap - HUP INT TERM && "$script")
+        rc=$?
+        # rc is read instead of $?: [ overwrites $? before the || branch runs.
+        mvlogger "After script finished with result: $([ "$rc" = 0 ] && echo "OK" || echo "$rc")"
+    else
+        mvlogger "After script file $script does not exist or is not executable."
+        mvlogger "Skipping"
+    fi
 }
 
 planAndMove() {
@@ -5129,20 +5195,7 @@ runAfterSteps() {
 
     mvDebuglogger "moverEmptyDisks completed" "moverEmptyDisks END"
 
-    #Run mover after script if specified.
-    if [ -n "$AFTERSCRIPT" ] && [ ! -e "$SOFTSTOPFILE" ]; then
-        if [ -f "$AFTERSCRIPT" ] && [ -x "$AFTERSCRIPT" ]; then
-            mvlogger "Launching after script: $AFTERSCRIPT"
-            moverStep "Running after script: $(scriptLabel "$AFTERSCRIPT")"
-            "$AFTERSCRIPT"
-            rc=$?
-            # rc is read instead of $?: [ overwrites $? before the || branch runs.
-            mvlogger "After script finished with result: $([ "$rc" = 0 ] && echo "OK" || echo "$rc")"
-        else
-            mvlogger "After script file $AFTERSCRIPT does not exist or is not executable."
-            mvlogger "Skipping"
-        fi
-    fi
+    runAfterScript
 
     mvDebuglogger "after script completed" "after script END"
 
@@ -5352,7 +5405,10 @@ stop() {
     if kill -0 "$pid" 2>/dev/null; then
         echo "mover: waiting for the run to end"
         while kill -0 "$pid" 2>/dev/null; do
-            [ $((waited += 1)) -le 60 ] || { echo "mover: the run (pid $pid) has not ended after a minute"; exit 1; }
+            [ $((waited += 1)) -le 60 ] || {
+                echo "mover: the run (pid $pid) has not ended after a minute; if its after script is running, a second stop ends it"
+                exit 1
+            }
             sleep 1
         done
     fi
@@ -5533,6 +5589,8 @@ watchdog() {
     local -A pools=() used=() due=() backoff=()
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" watchdog)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
+    # between with_scripts' steps no pid file is there, but its hold keeps a run from starting
+    [ -f "$PIDFILE" ] || ! heldByScripts || exit 0
     # a paused run keeps the pid file: once a pool reaches its trigger level, the watchdog resumes it instead of starting one
     if [ -f "$PIDFILE" ] && ! pausedRun; then
         exit 0

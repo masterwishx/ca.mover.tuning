@@ -242,7 +242,7 @@ MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTST
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
 SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz POOLCFG_DIR=$T/pools
-SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept
+SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept SCRIPTS_PIDFILE=$T/scripts.pid
 eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
 export MT_CFG_LOCK=$T/cfg.lock # cfg.sh's config lock, in the test folder
@@ -424,6 +424,39 @@ ident_cfg() {
     fi
     mkdir -p /boot/config
     printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
+}
+
+# unraid_paths: for the cases that write under /boot, /var/local and /usr/local, /var/run's mover files and
+# /etc/unraid-version; a mount at one (Unraid's flash drive) refuses
+unraid_paths() {
+    if ! awk '$5 ~ "^/(boot|var/local|usr/local)(/|$)" ||
+        $5 ~ "^/(var|usr|(var/)?run(/mover\\.(with_scripts\\.)?pid)?|etc(/unraid-version)?)$" { exit 1 }' /proc/self/mountinfo; then
+        echo "${0##*/} writes Unraid's paths and one is a mount here: start it with tests/age_mover/run.sh" >&2
+        exit 2
+    fi
+}
+CFG=/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg
+# share <case> <shareUseCache> [key value]...: share sh on pool cache, two pools, and the shipped plugin defaults with these keys
+# changed; the value - removes the key
+share() {
+    CASE=$1
+    local use=$2
+    shift 2
+    rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid /var/run/mover.with_scripts.pid "$T/mdcmd.calls"
+    mkdir -p /mnt/cache /mnt/user0 /mnt/disk1 /boot/config/plugins/ca.mover.tuning /boot/config/shares /boot/config/pools /var/local/emhttp \
+        /usr/local/emhttp/state
+    printf '%s\n' 'shareCacheEnabled="yes"' 'shareMoverLogging="yes"' >/boot/config/share.cfg
+    printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
+    printf '%s\n' "shareUseCache=\"$use\"" 'shareCachePool="cache"' >/boot/config/shares/sh.cfg
+    : >/boot/config/pools/cache.cfg
+    : >/boot/config/pools/fast.cfg
+    printf '%s\n' 'md_write_method="auto"' >/var/local/emhttp/var.ini
+    cp "$PLUGIN/default.cfg" "$CFG"
+    while [ $# -ge 2 ]; do
+        grep -q "^$1=" "$CFG" || { echo "share: $1 is not in default.cfg" >&2; exit 2; }
+        if [ "$2" = - ]; then sed -i "/^$1=/d" "$CFG"; else sed -i "s|^$1=.*|$1=\"$2\"|" "$CFG"; fi
+        shift 2
+    done
 }
 
 check() { # check <what> <expected> <got>
