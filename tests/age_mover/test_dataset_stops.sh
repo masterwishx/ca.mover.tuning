@@ -186,13 +186,19 @@ cache_is sh sh/bare.txt
 no_private
 notices "$NOT_MOUNTED"
 
-# the plugin's stop as mktemp makes the private folder: it is made, so the unmount goes ahead and the dataset goes back
+# the plugin's stop as mktemp makes the private folder: it is made, so the unmount goes ahead and the dataset goes back. The
+# after script, due since the before script's turn, runs in this path too
 begin "Clean ZFS datasets, the plugin's mover stop as the private folder is made" cleanFolders topFolder cleanDatasets yes
 one_share
 wrap_hook mktemp "-d -t ca.mover.tuning.XXXXXX"
 stop_hook plugin >"$T/mktemp.hook"
-PATH=$T/wrap:$PATH run_moves 'processTheMoves did not return'
+printf '#!/bin/bash\necho ran >%q\n' "$T/after.ran" >"$T/after.sh"
+chmod 755 "$T/after.sh"
+AFTER_DUE=$T/after.sh PATH=$T/wrap:$PATH run_moves 'processTheMoves did not return'
 stop_done
+check "the after script ran" ran "$(cat "$T/after.ran" 2>&1)"
+log_has "Launching after script: $T/after.sh"
+rm -f "$T/after.sh" "$T/after.ran"
 check "zfs calls" "$REMOUNTED" "$(cat "$T/zfs.calls")"
 log_has 'Mover stopped while ZFS dataset [cache/sh] was unmounted: not deleting it, attempting to remount'
 log_lacks 'could not be checked'
