@@ -1217,10 +1217,11 @@ unraid_empty_disks() {
 
 # Same keys and format as Unraid 7.4's mover (sbin/mover writestatus), which 7.4 shows under the Move button on Main.
 # Its line 3 is a per-share bar; Selectlines leaves it out, as each pass here runs across the shares.
-# $1: bytes of the file in transfer already copied (copyWatch), not yet off the remaining counters
+# $1: bytes of the file in transfer already copied (copyWatch), not yet off the remaining counters. The temporary file is
+# the writer's own ($BASHPID): copyWatch writes from a background subshell, whose $$ is the run's
 moverStatusWrite() {
     [ "$MOVER_PROGRESS" = no ] && return 0
-    local total remain moved elapsed rate=0 eta=0 file action lines=1,2 tmp="${MOVER_STATUS}.$$" MOVING_PID MOVING_HELD
+    local total remain moved elapsed rate=0 eta=0 file action lines=1,2 tmp="${MOVER_STATUS}.$BASHPID" MOVING_PID MOVING_HELD
     total=$((TOTALPRIMARYSIZE + TOTALSECONDARYSIZE + TOTALUNATTENDEDSIZE))
     # 7.4 shows "Nothing to move" while nothing is measured yet; the plugin's own rows hide those lines too
     [ "$total" -gt 0 ] && lines=1,2,4,5
