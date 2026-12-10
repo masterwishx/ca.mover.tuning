@@ -57,7 +57,7 @@ function unescape(s,   out, i, c) {
 }
 
 function mangle_path(p,   parts, n, i, out, abs, keep, sh) {
-    # Absolute paths are /mnt/<pool>/<share>/... (a move's: /mnt/<pool>/./<share>/...), so the readable prefix ends at the share.
+    # Absolute paths, /mnt/<pool>/<share>/... or rsync's /mnt/<pool>/./<share>/..., are readable up to the share.
     # Mover_action rows are share-relative, so there the share is part 1 and nothing else
     # is structural - a deeper folder named after a share is somebody's data, not a share.
     abs = (substr(p, 1, 1) == "/")
@@ -74,8 +74,8 @@ function mangle_path(p,   parts, n, i, out, abs, keep, sh) {
 
 BEGIN {
     FS = OFS = "|"
-    split(POOLS, p, " ");  for (i in p) pool[p[i]] = 1
-    split(SHARES, s, " "); for (i in s) share[s[i]] = 1
+    split(POOLS, p, "\n");  for (i in p) pool[p[i]] = 1
+    split(SHARES, s, "\n"); for (i in s) share[s[i]] = 1
 }
 
 # A list row carries the path as its last field, so take it whole - a name with
@@ -103,8 +103,9 @@ LIST && NF > 1 { $NF = mangle_path($NF); print; next }
 }
 ANONEOF
 
-POOLNAMES="user user0 $(for f in /boot/config/pools/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done | tr '\n' ' ')"
-SHARENAMES="$(for f in /boot/config/shares/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done | tr '\n' ' ')"
+# one name a line: a share name can hold a space
+POOLNAMES="$(printf '%s\n' user user0 && for f in /boot/config/pools/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done)"
+SHARENAMES="$(for f in /boot/config/shares/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done)"
 
 # Fails closed: the caller must not package a file this could not rewrite.
 anonymize_tree() {

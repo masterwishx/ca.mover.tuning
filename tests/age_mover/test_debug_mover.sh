@@ -30,20 +30,22 @@ CASE='a command saved in a setting'
 check "it does not run" no "$([ -e "$T/ran" ] && echo yes || echo no)"
 
 CASE="a move's log lines, rsync's /./ after the pool"
-mkdir -p /boot/config/shares /boot/config/pools
-touch /boot/config/shares/Backups.cfg /boot/config/pools/cache.cfg
+mkdir -p /boot/config/shares
+touch /boot/config/shares/Backups.cfg "/boot/config/shares/TV Shows.cfg"
 {
     echo '2026-12-03 01:00:00 Moving "/mnt/cache/./Backups/Photos/a b.jpg"  to  "/mnt/user0/"'
     echo '2026-12-03 01:00:01 Synchronizing  "/mnt/cache/./Private/x.txt"  to  "/mnt/user0/"'
     echo '2026-12-03 01:00:02 Moving "/mnt/cache/Private/./Backups/y"  to  "/mnt/user0/"'
+    echo '2026-12-03 01:00:03 Moving "/mnt/cache/./TV Shows/S01/e 1.mkv"  to  "/mnt/user0/"'
 } >/mnt/user/logs/ca.mover.tuning/Mover_tuning_2026-12-03.log
 timeout 120 "$PLUGIN/debug_mover" >"$T/debug.out" 2>&1
-check "a share right after /./ is kept, and the names below it and a folder that is no share are dashed, before /./ too" "$(printf '%s\n' \
+check "a share right after /./ is kept, one with a space too; the names below it and a folder that is no share are dashed, before /./ too" "$(printf '%s\n' \
     '2026-12-03 01:00:00 Moving "/mnt/cache/./Backups/------/---.jpg"  to  "/mnt/user0/"' \
     '2026-12-03 01:00:01 Synchronizing  "/mnt/cache/./-------/-.txt"  to  "/mnt/user0/"' \
-    '2026-12-03 01:00:02 Moving "/mnt/cache/-------/./-------/-"  to  "/mnt/user0/"')" \
+    '2026-12-03 01:00:02 Moving "/mnt/cache/-------/./-------/-"  to  "/mnt/user0/"' \
+    '2026-12-03 01:00:03 Moving "/mnt/cache/./TV Shows/---/---.mkv"  to  "/mnt/user0/"')" \
     "$(cat "$T/zipped/PLUGIN/Logs/Mover_tuning_2026-12-03.log.txt" 2>&1)"
-rm -rf /boot/config/shares /boot/config/pools
+rm -rf /boot/config/shares
 
 CASE='filelistv = " /mnt/user/My Files/skip.txt ": one path, spaces inside it and around it, as age_mover reads it'
 cp "$PLUGIN/default.cfg" "$CFG"

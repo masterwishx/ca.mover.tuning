@@ -237,7 +237,7 @@ run_moves
 check "zfs calls" "zfs $LS cache/sh" "$(cat "$T/zfs.calls")"
 if [ "${AGE_MOVER_DEBUG:-0}" = 2 ]; then
     sed -n "/^cat >\"\$ANONAWK\" <<'ANONEOF'\$/,/^ANONEOF\$/p" "$PLUGIN/debug_mover" | sed '1d;$d' >"$T/anon.awk"
-    anon=$(gawk -v POOLS='user user0 cache' -v SHARES=sh -v LIST=0 -f "$T/anon.awk" "$MOVER_DEBUG_LOG")
+    anon=$(gawk -v POOLS=$'user\nuser0\ncache' -v SHARES=sh -v LIST=0 -f "$T/anon.awk" "$MOVER_DEBUG_LOG")
     check "debug_mover mangles the whole name" 'could lose "/mnt/cache/sh/-----------.pdf"' "$(grep -o 'could lose .*' <<<"$anon")"
 fi
 
