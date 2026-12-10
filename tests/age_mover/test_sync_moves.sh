@@ -386,6 +386,7 @@ first "a move left for something else at its place, whose record line cannot be 
 mk cache sh/a.txt
 mk user0 sh/a.txt && printf 'by hand\n' >/mnt/user0/sh/a.txt
 row 'move from primary' f sh/a.txt | list
+# shellcheck disable=SC2034 # read by processTheMoves
 SHARE_SYNC_SETTINGS="yes|0|sh"$'\n'
 syncRecordLoad >/dev/null
 printf '%s\n' '2|1.0|1.0|user0/sh/a.txt' >"$SYNC_RECORD"
