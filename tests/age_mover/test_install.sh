@@ -23,7 +23,7 @@ FLASH=$(sed -n 's/^SYNC_RECORD_FLASH="\(.*\)"$/\1/p' "$AM")
 UNTRUSTED=$(sed -n 's/^SYNC_RECORD_UNTRUSTED="\(.*\)"$/\1/p' "$AM")
 [ -n "$RECORD" ] && [ -n "$FLASH" ] && [ -n "$UNTRUSTED" ] ||
     { echo "test_install.sh: no SYNC_RECORD, SYNC_RECORD_FLASH or SYNC_RECORD_UNTRUSTED read from $AM" >&2; exit 2; }
-trap 'rm -rf /boot/config /usr/local/emhttp/plugins/ca.mover.tuning /usr/local/sbin/age_mover /etc/unraid-version "${STANDINS[@]}" "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED"' EXIT
+trap 'rm -rf /boot/config /usr/local/emhttp/plugins/ca.mover.tuning /usr/local/sbin/age_mover /etc/unraid-version "${STANDINS[@]}" "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" /var/run/mover.pid /var/run/mover.pid.lock' EXIT
 
 xmllint --noent --xpath 'string(//comment()[contains(., "The '\''post-install'\'' script")]/following-sibling::FILE[1]/INLINE)' "$PLG" \
     >"$T/post_install.sh"
@@ -296,6 +296,55 @@ check "/var/run/moversoft.stop is gone" "" "$(ls /var/run/moversoft.stop 2>/dev/
 log_has 'Cleaning leftover lock/stop files...'
 unset SETUP
 
+# mover.pid, which Unraid's own mover writes too: with no run of the plugin alive, a step removes it only while it names
+# no mover. ENDED is a pid no process has now
+PID=/var/run/mover.pid
+ENDED=$(bash -c 'echo $$')
+ended_pid() { echo "$ENDED" >"$PID"; }
+live_mover() {
+    bg mover sleep 30
+    MOVER=$!
+    echo "$MOVER" >"$PID"
+}
+# an ended run's pid while a starting run's takeFor holds the pid lock: the holder lets go half a second after the step
+# logs its cleanup, and notes in $T/seen whether mover.pid was still there then
+CLEANING='Cleaning leftover lock/stop files...'
+held_lock() {
+    ended_pid
+    rm -f "$T/held" "$T/seen"
+    : >"$MOVER_LOG"
+    # shellcheck disable=SC2016 # the holder expands its own arguments
+    flock "$PID.lock" bash -c 'touch "$1/held"
+        for _ in {1..600}; do grep -qF -- "$4" "$3" && break; sleep 0.05; done
+        sleep 0.5
+        [ -e "$2" ] && echo there >"$1/seen"' _ "$T" "$PID" "$MOVER_LOG" "$CLEANING" &
+    HOLDER=$!
+    for _ in {1..100}; do [ -e "$T/held" ] && return; sleep 0.05; done
+    echo "test_install.sh: flock never took $PID.lock" >&2
+    exit 2
+}
+# pid_cases <run> <step> [arg]...: <run> <case> [arg]... on each mover.pid above
+pid_cases() {
+    local run=$1 step=$2
+    shift 2
+    SETUP=ended_pid
+    "$run" "$step, a mover.pid an ended run left, no run alive" "$@"
+    gone "$PID"
+    SETUP=live_mover
+    "$run" "$step, a mover.pid naming a running mover, no run of the plugin alive" "$@"
+    check "mover.pid still names the mover" "$MOVER" "$(cat "$PID" 2>&1)"
+    kill "$MOVER"
+    wait "$MOVER" 2>/dev/null
+    SETUP=held_lock
+    "$run" "$step, a mover.pid an ended run left while a starting run holds the pid lock" "$@"
+    wait "$HOLDER"
+    check "the step waited for the lock: mover.pid was there when the run let go" there "$(cat "$T/seen" 2>&1)"
+    gone "$PID"
+    unset SETUP
+    rm -f "$PID"
+}
+PATH=$T/remove.bin:$PATH pid_cases run_step "the install step" '' 'logging="yes"' 'version="2026.01.01"'
+
 CASE="the step without cfg.sh"
 rm -rf /boot/config
 mkdir -p "${CFG%/*}"
@@ -309,10 +358,13 @@ check "the config is as it was" "$(printf '%s\n' 'logging="yes"' 'version="2026.
 
 printf '#!/bin/sh\necho "removepkg $*" >>%q\n' "$T/install.calls" >"$T/remove.bin/removepkg"
 chmod 755 "$T/remove.bin/removepkg"
-# run_remove <case>: the plg's remove step; its output is the log
+# run_remove <case>: the plg's remove step, the plugin's files in place; its output is the log
 run_remove() {
     CASE=$1
     local rc
+    rm -rf /usr/local/emhttp/plugins/ca.mover.tuning
+    cp -r "$PLUGIN" /usr/local/emhttp/plugins/
+    [ -z "${SETUP:-}" ] || "$SETUP"
     (cd "$T/cwd" && PATH=$T/remove.bin:$PATH bash "$T/remove.sh") >"$MOVER_LOG" 2>"$T/err"
     rc=$?
     check "the step exited 0" 0 "$rc"
@@ -352,5 +404,29 @@ chown 4242 "${RECORD%/*}"
 run_remove "the remove step keeps a record folder someone else made, and removes its mark"
 check "the folder and its file stay" "${RECORD##*/}" "$(ls -A "${RECORD%/*}")"
 check "the folder's mark is gone" no "$([ -e "$UNTRUSTED" ] && echo yes || echo no)"
+
+pid_cases run_remove "the remove step"
+
+# remove_without_cfg <case>: the remove step with every file of the plugin in place but cfg.sh
+remove_without_cfg() {
+    CASE=$1
+    local rc
+    rm -rf /usr/local/emhttp/plugins/ca.mover.tuning "$T/install.calls"
+    cp -r "$PLUGIN" /usr/local/emhttp/plugins/
+    rm /usr/local/emhttp/plugins/ca.mover.tuning/cfg.sh
+    (cd "$T/cwd" && PATH=$T/remove.bin:$PATH bash "$T/remove.sh") >"$MOVER_LOG" 2>"$T/err"
+    rc=$?
+    check "the step exited 0, and stderr names cfg.sh" "0|1" "$rc|$(grep -c 'cfg\.sh' "$T/err")"
+    check "the step ran to its end: removepkg and update_cron were called" \
+        "$(printf '%s\n' "removepkg ca.mover.tuning-$VERSION-x86_64-1" update_cron)" "$(cat "$T/install.calls" 2>/dev/null)"
+}
+NOT_CHECKED="cfg.sh could not be loaded, so /var/run/mover.pid was not checked and stays as it is."
+ended_pid
+remove_without_cfg "the remove step without cfg.sh, a mover.pid an ended run left"
+check "mover.pid still names that pid" "$ENDED" "$(cat "$PID" 2>&1)"
+log_has "$NOT_CHECKED"
+rm -f "$PID"
+remove_without_cfg "the remove step without cfg.sh, no mover.pid"
+log_lacks "$NOT_CHECKED"
 
 finish

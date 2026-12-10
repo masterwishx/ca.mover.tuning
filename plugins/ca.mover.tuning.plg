@@ -811,7 +811,7 @@ echo ""
 
 # Config file
 config_file=/boot/config/plugins/&name;/&name;.cfg;
-# cfg_read, cfg_has and cfg_set, as age_mover reads the config: upgradepkg above installed them
+# cfg_read, cfg_has and cfg_set, as age_mover reads the config, and dropStalePid: upgradepkg above installed them
 . "&plugdir;/cfg.sh" || exit 1
 # Defaults, and an Apply on a config without settings, save default.cfg's version: make it this install's
 cfg_set "&plugdir;/default.cfg" version "&version;" ||
@@ -940,25 +940,12 @@ plugin_run_active() {
   pgrep -f "age_mover|share_mover|ca\.mover\.tuning/with_scripts" >/dev/null 2>&amp;1
 }
 
-# Removes mover.pid unless its pid is a mover: Unraid's own mover writes this file too
-remove_stale_mover_pid() {
-  local pid
-  pid=$(cat /var/run/mover.pid 2>/dev/null)
-  # a whole argument must name a mover: "mover" alone is also inside every ca.mover.tuning path
-  if grep -qszE '^(.*/)?(age_|share_)?mover(\.old)?$' "/proc/$pid/cmdline"; then
-    return 0
-  fi
-  # a mover that started after the read above has put its own pid in the file
-  if [[ "$(cat /var/run/mover.pid 2>/dev/null)" == "$pid" ]]; then
-    rm -f /var/run/mover.pid
-  fi
-}
-
 # Clean leftover run-state files unless a run of the plugin is in progress
 if ! plugin_run_active; then
   echo "Cleaning leftover lock/stop files..."
   rm -f "$SOFTSTOPFILE" /var/run/mover.pause /var/run/mover.moving
-  remove_stale_mover_pid
+  # Unraid's own mover writes mover.pid too: it goes only while it names no mover
+  dropStalePid "$(moverPid)"
 else
   # no exit here: the permissions, symlink and cron refresh below must run even during a mover run
   echo "A Mover Tuning run is in progress - leaving its lock/stop files in place."
@@ -1042,20 +1029,6 @@ plugin_run_active() {
   pgrep -f "age_mover|share_mover|ca\.mover\.tuning/with_scripts" >/dev/null 2>&amp;1
 }
 
-# Removes mover.pid unless its pid is a mover: Unraid's own mover writes this file too
-remove_stale_mover_pid() {
-  local pid
-  pid=$(cat /var/run/mover.pid 2>/dev/null)
-  # a whole argument must name a mover: "mover" alone is also inside every ca.mover.tuning path
-  if grep -qszE '^(.*/)?(age_|share_)?mover(\.old)?$' "/proc/$pid/cmdline"; then
-    return 0
-  fi
-  # a mover that started after the read above has put its own pid in the file
-  if [[ "$(cat /var/run/mover.pid 2>/dev/null)" == "$pid" ]]; then
-    rm -f /var/run/mover.pid
-  fi
-}
-
 # A run of the plugin uses the files removed below; Unraid's own mover does not, so it never blocks removal
 if plugin_run_active; then
   echo "WARNING: a Mover Tuning run is in progress - aborting plugin removal."
@@ -1063,7 +1036,12 @@ if plugin_run_active; then
 fi
 echo "Cleaning leftover lock/stop files..."
 rm -f /var/run/moversoft.stop /var/run/mover.pause /var/run/mover.moving
-remove_stale_mover_pid
+# Unraid's own mover writes mover.pid too: it goes only while it names no mover. removepkg below takes cfg.sh away
+if . "&plugdir;/cfg.sh"; then
+  dropStalePid "$(moverPid)"
+elif [[ -e /var/run/mover.pid ]]; then
+  echo "cfg.sh could not be loaded, so /var/run/mover.pid was not checked and stays as it is."
+fi
 
 # Restore the mover this plugin backed up below Unraid 7.2.1 only; 7.4 ships its own mover.old
 UNRAID_VERSION=$(grep '^version=' /etc/unraid-version | cut -d'"' -f2)
