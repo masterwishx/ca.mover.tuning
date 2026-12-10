@@ -333,7 +333,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :mover_tune_forceparity_plug:
 <p>设置强制移动的 cron 计划后，Mover 会按该计划运行。</p>
 <p>例如：在 Mover 设置中将计划设为每小时，在该计划下会遵循上面的规则。</p>
-<p>强制移动的 cron 计划可以设为 <strong>30 03 * * *</strong>，这样每天<strong>凌晨 3:30</strong> 会无视规则强制移动所有文件。</p>
+<p>强制移动的 cron 计划可以设为 <strong>30 03 * * *</strong>，这样每天<strong>凌晨 3:30</strong> 会无视规则强制移动所有文件。由于 Unraid Mover 会跳过次存储上已有副本的文件，Mover Tuning 会先移动启用同步的共享中的文件（测试模式下只记录日志）。</p>
 <p><strong>允许强制移动计划在奇偶校验/重建期间运行</strong>：设为<strong>否</strong>时，遇到奇偶校验或磁盘重建的强制移动会被跳过，直到下一次计划时间；设为<strong>是</strong>时，照常运行。已暂停的校验或重建不计在内。</p>
 <p>计划必须是有效的 cron 条目：无效的计划不会生效，错误会写入系统日志。</p>
 :end
@@ -347,7 +347,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_movenow_plug:
-> 选择<strong>是</strong>，按钮将遵循插件过滤器；选择<strong>否</strong>，按钮将运行原始 Mover（忽略插件过滤器）。
+> 选择<strong>是</strong>，按钮将遵循插件过滤器；选择<strong>否</strong>，按钮将运行原始 Mover（忽略插件过滤器）。选择<strong>否</strong>时，由于 Unraid Mover 会跳过次存储上已有副本的文件，Mover Tuning 会先移动启用同步的共享中的文件（测试模式下只记录日志）。
 :end
 
 :mover_tune_movingthreshold_plug:
@@ -549,7 +549,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_share_moveshare_prefer_plug:
-> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_次存储->主存储_** 移动，无视过滤条件和阈值。Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
+> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_次存储->主存储_** 移动，无视过滤条件和阈值。主存储上对应位置已被占用的文件会留在次存储上：当 Mover Tuning 运行把该共享的文件移到主存储、且主存储上是同一个文件时，它会删除该文件。测试模式、Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
 :end
 
 :mover_tune_share_movingthreshold_plug:
@@ -565,5 +565,5 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_share_moveshare_yes_plug:
-> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_主存储->次存储_** 移动，无视过滤条件和阈值。Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
+> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_主存储->次存储_** 移动，无视过滤条件和阈值。若该共享启用了同步，Mover Tuning 会先移动它的文件，因为 Unraid Mover 会跳过次存储上已有副本的文件。测试模式、Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
 :end

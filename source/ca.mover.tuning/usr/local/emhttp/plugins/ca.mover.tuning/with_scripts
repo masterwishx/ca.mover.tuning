@@ -1,6 +1,7 @@
 #!/bin/bash
-# with_scripts COMMAND [ARG...]: the before script, COMMAND, then the after script, as age_mover runs them around its own runs.
-# mover.php passes the scripts in MT_BEFORE_SCRIPT and MT_AFTER_SCRIPT; the after script runs also when COMMAND fails or is stopped.
+# with_scripts COMMAND [ARG...]: the before script, age_mover movesynced and forgetrecord, COMMAND, then the after script.
+# mover.php passes the scripts in MT_BEFORE_SCRIPT and MT_AFTER_SCRIPT; the after script has its turn whenever the before
+# script had one.
 [ "$#" -gt 0 ] || exit 2
 
 run_script() {
@@ -17,10 +18,14 @@ run_script() {
 }
 
 run_script Before "${MT_BEFORE_SCRIPT:-}"
-# COMMAND runs Unraid's move, which leaves the sync record as it is: the files it could put back go first, after the
-# Before script, which may move copies (see forgetRecord); while they cannot, or another move runs, COMMAND does not run.
-# share_mover checks them itself, with the Test Mode it reads
-if [ "${1##*/}" = share_mover ] || "${0%/*}/age_mover" forgetrecord; then
+# COMMAND's move leaves a file whose copy is already on the secondary storage, so Mover Tuning moves the shares that
+# synchronize first; then the files Unraid's move could put back leave the record (see forgetRecord; share_mover checks them
+# itself). A stop, a failed start or another move running starts no COMMAND
+"${0%/*}/age_mover" movesynced
+rc=$?
+if [ "$rc" != 0 ]; then
+    logger -t move "The move did not start: the Mover Tuning run before it, for the shares that synchronize, exited $rc"
+elif [ "${1##*/}" = share_mover ] || "${0%/*}/age_mover" forgetrecord; then
     "$@"
     rc=$?
 else

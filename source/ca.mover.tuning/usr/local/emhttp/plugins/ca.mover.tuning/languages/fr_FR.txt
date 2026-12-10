@@ -338,7 +338,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :mover_tune_forceparity_plug:
 <p>Définir un cron forcé exécutera le mover à l’heure programmée.</p>
 <p>Exemple : dans les paramètres du mover, vous avez un horaire « Hourly ». Les règles ci‑dessus s’appliquent.</p>
-<p>Un cron forcé comme <strong>30 03 * * *</strong> déplacera tous les fichiers à <strong>3:30</strong> chaque jour, peu importe les règles.</p>
+<p>Un cron forcé comme <strong>30 03 * * *</strong> déplacera tous les fichiers à <strong>3:30</strong> chaque jour, peu importe les règles. Comme le mover Unraid laisse un fichier dont la copie est déjà sur le stockage secondaire, Mover Tuning déplace d’abord les fichiers des parts qui se synchronisent (en mode test, il ne fait que les journaliser).</p>
 <p><strong>Autoriser l’exécution forcée du mover pendant une vérification/réparation de parité</strong> : avec <strong>Non</strong>, un déplacement forcé qui tombe pendant une vérification de parité ou une reconstruction de disque est ignoré jusqu’à sa prochaine heure programmée ; avec <strong>Oui</strong>, il s’exécute quand même. Une vérification ou une reconstruction en pause ne compte pas.</p>
 <p>La planification doit être une entrée cron valide : une entrée invalide n’est pas appliquée, et l’erreur est écrite dans le syslog.</p>
 :end
@@ -354,7 +354,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_movenow_plug:
-> Sélectionnez <strong>Oui</strong> pour suivre les filtres du plugin, <strong>Non</strong> pour exécuter le mover original (ignore les filtres).
+> Sélectionnez <strong>Oui</strong> pour suivre les filtres du plugin, <strong>Non</strong> pour exécuter le mover original (ignore les filtres). Avec <strong>Non</strong>, comme le mover Unraid laisse un fichier dont la copie est déjà sur le stockage secondaire, Mover Tuning déplace d’abord les fichiers des parts qui se synchronisent (en mode test, il ne fait que les journaliser).
 :end
 
 :mover_tune_movingthreshold_plug:
@@ -560,7 +560,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_share_moveshare_prefer_plug:
-> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Secondaire→Primaire_**, en ignorant les filtres et les seuils. Les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
+> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Secondaire→Primaire_**, en ignorant les filtres et les seuils. Un fichier dont la place sur le stockage primaire est déjà prise reste sur le stockage secondaire : une exécution de Mover Tuning qui déplace les fichiers de la part vers le primaire le supprime quand le primaire contient le même fichier. Le mode test, les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
 :end
 
 :mover_tune_share_movingthreshold_plug:
@@ -576,5 +576,5 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_share_moveshare_yes_plug:
-> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Primary→Secondary_**, en ignorant les filtres et les seuils. Les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
+> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Primary→Secondary_**, en ignorant les filtres et les seuils. Si la part se synchronise, Mover Tuning déplace d’abord ses fichiers, car le mover Unraid laisse un fichier dont la copie est déjà sur le stockage secondaire. Le mode test, les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
 :end

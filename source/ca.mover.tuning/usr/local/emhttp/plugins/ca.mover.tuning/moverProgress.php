@@ -12,7 +12,9 @@ if (ctype_digit($pid) === false || is_dir("/proc/$pid") === false) {
 // over a pause), or a run the plugin started through with_scripts (Unraid's mover, the per-share Move), never one
 // Unraid started itself
 $parent = preg_match('/^PPid:\s+(\d+)/m', (string)@file_get_contents("/proc/$pid/status"), $match) === 1 ? $match[1] : '';
-$wrapped = $parent !== '' && strpos((string)@file_get_contents("/proc/$parent/cmdline"), '/ca.mover.tuning/with_scripts') !== false;
+// with_scripts' own Mover Tuning run (age_mover movesynced) is a Mover Tuning run
+$wrapped = $parent !== '' && strpos((string)@file_get_contents("/proc/$parent/cmdline"), '/ca.mover.tuning/with_scripts') !== false
+    && strpos((string)@file_get_contents("/proc/$pid/cmdline"), '/ca.mover.tuning/age_mover') === false;
 $moving = $wrapped === true || (strtok((string)@file_get_contents('/var/run/mover.moving'), ' ') === $pid && file_exists('/var/run/moversoft.stop') === false);
 $status = @parse_ini_file('/usr/local/emhttp/state/mover.ini');
 $progress = null;

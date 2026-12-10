@@ -29,7 +29,8 @@ share() {
     local use=$2
     shift 2
     rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid "$T/mdcmd.calls"
-    mkdir -p /mnt/cache /mnt/user0 /mnt/disk1 /boot/config/plugins/ca.mover.tuning /boot/config/shares /boot/config/pools /var/local/emhttp
+    mkdir -p /mnt/cache /mnt/user0 /mnt/disk1 /boot/config/plugins/ca.mover.tuning /boot/config/shares /boot/config/pools /var/local/emhttp \
+        /usr/local/emhttp/state
     printf '%s\n' 'shareCacheEnabled="yes"' 'shareMoverLogging="yes"' >/boot/config/share.cfg
     printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
     printf '%s\n' "shareUseCache=\"$use\"" 'shareCachePool="cache"' >/boot/config/shares/sh.cfg
@@ -499,11 +500,13 @@ exec $(command -v mktemp) "\$@"
 EOF
     chmod 755 "$T/stuck/mktemp"
 }
-# wrapped <case> [key value]...: share, with no sync record, syslog line, notice, script run, stand-in or soft stop
+# wrapped <case> [key value]...: share, with no sync record, syslog line, notice, script run, stand-in, soft stop or Mover
+# Tuning log, and the log folder in $T/logs
 wrapped() {
-    share "$@"
+    share "$@" loggingFolder "$T/logs"
     rm -rf "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" "$T/syslog" "$NOTIFY_LOG" "$T/scripts/ran" "$T"/stuck/* "$T/second" "$T/seen" \
-        "$T/archived.txt" "$STOPFILE"
+        "$T/archived.txt" "$STOPFILE" "$T/logs" "$T/bin/rsync"
+    hash -r
 }
 # lost <case> [key value]...: wrapped, then on share sh: keep.txt synchronized, d.txt synchronized and then deleted from
 # the pool, x.txt's copy on the array lost since its sync. The record holds keep.txt's and d.txt's lines and one of a
@@ -535,6 +538,7 @@ next_run() {
 scripts_ran() { check "scripts run: ${*:-none}" "$( (($#)) && printf '%s\n' "$@")" "$(cat "$T/scripts/ran" 2>/dev/null)"; }
 SCRIPTS_LOG=("Launching before script: $MT_BEFORE_SCRIPT" 'Before script finished with result: OK'
     "Launching after script: $MT_AFTER_SCRIPT" 'After script finished with result: OK')
+NOT_MOVED="The move did not start: the Mover Tuning run before it, for the shares that synchronize, exited %s"
 NOT_STARTED='The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again.'
 ALL=(nopool/sh/z.txt user0/sh/d.txt user0/sh/keep.txt user0/sh/x.txt)
 KEPT=(nopool/sh/z.txt user0/sh/d.txt user0/sh/keep.txt)
@@ -588,10 +592,11 @@ cache_is sh sh/a.txt
 array_is sh sh/a.txt
 scripts_ran before after
 
-wrapped 'with_scripts, no sync record: the per-share Move runs as before' yes
+wrapped 'with_scripts, no sync record: the per-share Move runs as before, after no Mover Tuning run' yes
 mk cache sh/a.txt
 WRAP=1 run 0
 array_is sh sh/a.txt
+check 'no Mover Tuning log' '' "$(ls "$T/logs/ca.mover.tuning" 2>/dev/null)"
 scripts_ran before after
 syslog_is "${SCRIPTS_LOG[@]}"
 notices ''
@@ -792,6 +797,169 @@ scripts_ran before after
 syslog_is "${SCRIPTS_LOG[@]}"
 notices ''
 
+# synced <case> <shareUseCache> [key value]...: wrapped, Synchronize on unless a key says otherwise; on sh, a.txt synced, its
+# copy recorded, then changed on the pool, and d/b.txt not synced; lastCacheSync 1000; runs log to stdout, as under cron
+synced() {
+    wrapped "$1" "$2" synchronizeCache yes "${@:3}"
+    mk cache sh/a.txt sh/d/b.txt
+    mkdir -p /mnt/user0/sh "${FLASH%/*}" && mkdir -m 700 "${RECORD%/*}"
+    cp -a /mnt/cache/sh/a.txt /mnt/user0/sh/a.txt
+    printf '%s|user0/sh/a.txt\n' "$(stat -c '%s|%.9Y|%.9Z' /mnt/user0/sh/a.txt)" >"$RECORD"
+    printf 'changed\n' >/mnt/cache/sh/a.txt
+    cfg_set "$CFG" lastCacheSync 1000
+}
+sh2() { printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >/boot/config/shares/sh2.cfg && mk cache sh2/c.txt; }
+export MOVER_RUN_METHOD=cron
+PASS="Before Unraid's move, which leaves a file whose copy is already on the secondary storage: this run moves the files of the cache:yes shares that synchronize, whatever the filters and thresholds"
+
+# the plugin's own script settings too, as mover.php reads them: the scripts still run once
+synced "with_scripts, Synchronize on: Mover Tuning first moves every file of the shares that synchronize, a synchronized one whose copy is on the array included, and syncs nothing, removes no stale copy, keeps the last sync date and Run once" \
+    yes resynchronizeCache run-once beforeScript "$MT_BEFORE_SCRIPT" afterScript "$MT_AFTER_SCRIPT"
+sh2
+mk user0 sh/gone.txt
+printf '%s|user0/sh/gone.txt\n' "$(stat -c '%s|%.9Y|%.9Z' /mnt/user0/sh/gone.txt)" >>"$RECORD"
+WRAP=1 run 0
+log_has "$PASS"
+# the per-share Move of sh moves its folder too; Mover Tuning leaves a share's own
+cache_is sh2
+array_is sh sh/a.txt sh/d sh/d/b.txt sh/gone.txt sh2 sh2/c.txt
+content_is /mnt/user0/sh/a.txt changed
+check 'the record has no line for a.txt' '' "$(grep -F user0/sh/a.txt "$RECORD" 2>&1)"
+check 'the record keeps the stale copy gone.txt' 1 "$(grep -c -F user0/sh/gone.txt "$RECORD" 2>&1)"
+log_lacks 'none of the files recorded as synchronized is left'
+check 'lastCacheSync is still 1000' 1000 "$(cfg_read "$CFG" lastCacheSync)"
+check 'Resynchronize is still on Run once' run-once "$(cfg_read "$CFG" resynchronizeCache)"
+scripts_ran before after
+syslog_is "${SCRIPTS_LOG[@]}"
+check 'one notice: the files Mover Tuning moved' 'normal|A total of 3 files' "$(cut -d' ' -f1-5 "$NOTIFY_LOG" 2>&1)"
+
+synced 'with_scripts in Test Mode: neither Mover Tuning moving first nor the per-share Move moves a file' yes testmode yes
+WRAP=1 run 0
+log_has "$PASS"
+log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth'
+cache_is sh sh/a.txt sh/d sh/d/b.txt
+array_is sh sh/a.txt
+content_is /mnt/user0/sh/a.txt x
+scripts_ran before after
+
+synced "with_scripts, a share's own Move Now: Mover Tuning moves the files of that share alone" yes
+sh2
+MOVER_SHARE=sh WRAP=1 run 0
+log_has "=> Skipping: before Unraid's move, Mover Tuning moves only the share sh, if it is a cache:yes share that synchronizes"
+cache_is sh2 sh2/c.txt
+array_is sh sh/a.txt sh/d sh/d/b.txt
+content_is /mnt/user0/sh/a.txt changed
+
+synced "with_scripts, Synchronize on in sh's override alone: Mover Tuning moves its files first, and none of sh2's" yes synchronizeCache no
+sh2
+mkdir -p /boot/config/plugins/ca.mover.tuning/shareOverrideConfig
+printf '%s\n' 'moverOverride="yes"' 'synchronizeCache="yes"' >/boot/config/plugins/ca.mover.tuning/shareOverrideConfig/sh.cfg
+WRAP=1 run 0
+log_has "$PASS"
+cache_is sh2 sh2/c.txt
+content_is /mnt/user0/sh/a.txt changed
+
+synced 'with_scripts, Turbo Mode on: Mover Tuning moving first forces turbo write and puts it back, and so does the per-share Move' yes enableTurbo yes
+WRAP=1 run 0
+log_has 'Forcing turbo write on'
+mdcmd_calls 'set md_write_method 1' 'set md_write_method auto' 'set md_write_method 1' 'set md_write_method auto'
+
+# mover.php's forced move sets the write method around with_scripts: put back after Mover Tuning, Unraid's move would lose it
+synced 'with_scripts on the forced move, Turbo Mode on: Mover Tuning moving first leaves the write method to mover.php' yes enableTurbo yes
+MT_TURBO_FORCED=yes WRAP=1 run 0
+log_has "Not forcing turbo write on: the forced move sets the write method itself, before and after Unraid's move"
+# the per-share Move's own two
+mdcmd_calls 'set md_write_method 1' 'set md_write_method auto'
+array_is sh sh/a.txt sh/d sh/d/b.txt
+
+# as after Unraid's mover stop, which removes the pid file of a run it does not signal, and a run that starts then
+synced 'Mover Tuning moving first, a run takes the pid file meanwhile: that run keeps it' yes movefilesTool move
+move_hook "[ -e $T/other ] || { (exec -a mover sleep 30) >/dev/null 2>&1 & echo \$! >$T/other; cp $T/other /var/run/mover.pid; }"
+"${WS%/*}/age_mover" movesynced >"$T/out" 2>&1
+check 'movesynced exited 0' 0 "$?"
+move_unhook
+check 'the pid file still names the other run' "$(cat "$T/other")" "$(cat /var/run/mover.pid 2>&1)"
+kill "$(cat "$T/other")"
+rm -f "$T/other" /var/run/mover.pid
+
+wrapped 'with_scripts, Synchronize on and nothing on the pool: Mover Tuning moves nothing first, and sends no notice' yes synchronizeCache yes
+mkdir -p /mnt/cache/sh
+WRAP=1 run 0
+log_has "$PASS"
+notices ''
+
+synced 'with_scripts, Synchronize on in a share override turned off: no Mover Tuning run, and the per-share Move leaves a.txt' yes synchronizeCache no
+mkdir -p /boot/config/plugins/ca.mover.tuning/shareOverrideConfig
+printf '%s\n' 'moverOverride="no"' 'synchronizeCache="yes"' >/boot/config/plugins/ca.mover.tuning/shareOverrideConfig/sh.cfg
+WRAP=1 run 0
+check 'no Mover Tuning log' '' "$(ls "$T/logs/ca.mover.tuning" 2>/dev/null)"
+cache_is sh sh/a.txt
+array_is sh sh/a.txt sh/d sh/d/b.txt
+
+# a soft stop of the Mover Tuning run ends the move asked for: the per-share Move does not start
+synced 'with_scripts, a soft stop of Mover Tuning moving first: no per-share Move, and the after script still runs' yes
+after_first_rsync "touch $STOPFILE"
+WRAP=1 run 1
+log_has 'Soft Stopping requested'
+log_lacks 'Processing sh share'
+cache_is sh sh/d sh/d/b.txt
+gone "$STOPFILE"
+scripts_ran before after
+syslog_is "${SCRIPTS_LOG[@]:0:2}" "Mover Tuning: the run before Unraid's move was soft stopped" "${NOT_MOVED/\%s/1}" "${SCRIPTS_LOG[@]:2}"
+
+# as Unraid's schedule or the cache watchdog can start one: it takes the pid file before Mover Tuning moving first does
+wrapped 'with_scripts, another move starts during the before script: no Mover Tuning run nor per-share Move, and the syslog says why' yes \
+    synchronizeCache yes
+mk cache sh/a.txt
+printf '#!/bin/bash\necho before >>%q\n(exec -a mover sleep 30) >/dev/null 2>&1 &\necho $! >%q\necho $! >/var/run/mover.pid\n' \
+    "$T/scripts/ran" "$T/other" >"$MT_BEFORE_SCRIPT"
+WRAP=1 run 1
+cache_is sh sh/a.txt
+scripts_ran before after
+syslog_is "${SCRIPTS_LOG[@]:0:2}" "Mover Tuning: another move is running, so the run before Unraid's move did not start" "${NOT_MOVED/\%s/1}" \
+    "${SCRIPTS_LOG[@]:2}"
+kill "$(cat "$T/other")"
+rm -f "$T/other" /var/run/mover.pid
+printf '#!/bin/bash\necho before >>%q\n' "$T/scripts/ran" >"$MT_BEFORE_SCRIPT"
+
+# a pause of with_scripts' own Mover Tuning run follows its rules: a soft stop always wins
+synced 'with_scripts: a pause asked after a soft stop of Mover Tuning moving first is refused' yes
+after_first_rsync "touch $STOPFILE; $(printf %q "${WS%/*}/age_mover") pause >$T/pause.out 2>&1; true"
+WRAP=1 run 1
+check 'the pause is refused' 'mover: not moving files' "$(cat "$T/pause.out" 2>&1)"
+log_lacks 'Processing sh share'
+
+synced 'with_scripts, a stop of Mover Tuning moving first: no per-share Move' yes movefilesTool move
+# shellcheck disable=SC2016 # the hook expands it
+move_hook 'kill -TERM "$(cat /var/run/mover.pid)"'
+# with_scripts' bash names the signal that ended its command
+WRAP=1 run 143 Terminated
+move_unhook
+log_lacks 'Processing sh share'
+check 'the run removed the pid file it took' '' "$(ls /var/run/mover.pid 2>/dev/null)"
+scripts_ran before after
+
+# mover.php starts no move while the pid file is there: Mover Tuning moving first removes it when it cannot start
+wrapped 'with_scripts, Synchronize on, one pool and /mnt/user0 not mounted: Mover Tuning cannot start, so no per-share Move' yes \
+    synchronizeCache yes
+rm /boot/config/pools/fast.cfg
+mk cache sh/a.txt
+WRAP=1 run 5
+log_has 'Fatal error: cache not present, or only cache present, and less than 2 pools set up.'
+check 'the run removed the pid file it took' '' "$(ls /var/run/mover.pid 2>/dev/null)"
+cache_is sh sh/a.txt
+scripts_ran before after
+syslog_is "${SCRIPTS_LOG[@]:0:2}" "${NOT_MOVED/\%s/5}" "${SCRIPTS_LOG[@]:2}"
+
+wrapped 'with_scripts, Synchronize on, no share.cfg: Mover Tuning cannot start, so no per-share Move' yes synchronizeCache yes
+rm /boot/config/share.cfg
+mk cache sh/a.txt
+WRAP=1 run 2
+check 'the run removed the pid file it took' '' "$(ls /var/run/mover.pid 2>/dev/null)"
+cache_is sh sh/a.txt
+unset MOVER_RUN_METHOD
+
 rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid /var/run/mover.pid.lock /usr/local/sbin/mdcmd "$T/cfg.before" \
-    /etc/unraid-version "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" "$T/bin/logger" "$STOPFILE"
+    /etc/unraid-version "${RECORD%/*}" "${FLASH%/*}" "$UNTRUSTED" "$T/bin/logger" "$STOPFILE" "$T/bin/rsync" "$T/logs" \
+    /usr/local/emhttp/state
 finish

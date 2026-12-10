@@ -227,6 +227,8 @@ echo mount >"$T/zfs.fail"
 { echo "tail -n 1 \"$T/zfs.calls\" | grep -q ' cache/sh\$' || exit 0"; stop_hook run; } >"$T/zfs.on_list"
 { row 'move from primary' f a/only/f.txt; row 'move from primary' f sh/only/g.txt; row 'move from primary' f z/only/h.txt; } | list
 run_moves 'processTheMoves did not return'
+# as a stop at any other step ends a run: with_scripts then starts no move after movesynced
+check 'the run exited 143' 143 "$RUN_RC"
 log_has 'Failed to remount dataset [cache/a]'
 log_lacks 'ZFS dataset [cache/sh] holds only folders'
 check "cache/sh is still mounted" /mnt/cache/sh "$(grep -x /mnt/cache/sh "$T/zfs")"

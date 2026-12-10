@@ -334,6 +334,15 @@ check "the stop said only that it stopped" 'mover: stopped' "$(cat "$T/stop.out"
 check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
 rm -f "$T/stop.out"
 
+# as a run killed before it wrote its pid leaves it: mover.php starts no move while the file is there
+begin "the plugin's stop, an empty pid file"
+: >"$T/pid"
+# shellcheck disable=SC2034 # stop, from funcs.sh, reads them
+(PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving && stop) >"$T/stop.out" 2>&1
+check "the stop said it stopped" 1 "$(grep -c '^mover: stopped$' "$T/stop.out")"
+check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
+rm -f "$T/stop.out"
+
 # the watcher a row's rsync starts: a child of it that a stop reaches before the child runs its command runs the
 # watcher's traps, and bash prints "wait_for: No record of process" on the run's stderr, which a scheduled run logs
 begin "the copy watcher waits with no process of its own, and its stop prints nothing"

@@ -355,7 +355,7 @@ list() {
 }
 
 # run_moves [stderr]: processTheMoves after the totals the planner counts per direction; stderr must be exactly the given
-# text, nothing by default. START_AT dates the run's start
+# text, nothing by default. START_AT dates the run's start; RUN_RC is the run's exit status
 run_moves() {
     read -r TOTALPRIMARYFILES TOTALPRIMARYFOLDERS TOTALPRIMARYSIZE TOTALSECONDARYFILES TOTALSECONDARYFOLDERS TOTALSECONDARYSIZE \
         TOTALUNATTENDEDFILES TOTALUNATTENDEDFOLDERS TOTALUNATTENDEDSIZE < <(awk -F'|' '
@@ -378,6 +378,7 @@ run_moves() {
         processTheMoves
         while IFS='=' read -r v _; do [[ $v == declare* ]] || printf '%s=%q\n' "$v" "${!v}"; done <"$T/globals.sh" >"$T/counters"
     ) >"$T/out" 2>"$T/err"
+    RUN_RC=$?
     check "the rows were built and processTheMoves returned with $([ -n "${1:-}" ] && echo the expected text || echo nothing) on stderr" "${1:-}" \
         "$(cat "$T/row_error" "$T/err" 2>/dev/null; [ -f "$T/counters" ] || echo "processTheMoves did not return")"
     [ ! -f "$T/counters" ] || . "$T/counters"
