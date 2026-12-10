@@ -442,6 +442,49 @@ counter MOVEDFILES 0
 counter NOTMOVEDFILES 1
 log_has 'Still on the source after the move: "/mnt/cache/sh/h/a.txt"'
 
+# a name that left the cache during rsync's copy: its copy goes from the array while the file keeps a name on the cache
+# (another of its group's, or a rename found by its inode), else stays, said
+for change in group-deleted renamed deleted; do
+    begin "a file whose name was $change during its move leaves a copy of that name on the array only if no name is left (rsync)" movefilesTool rsync
+    mk cache sh/h/a.txt
+    if [ "$change" = group-deleted ]; then
+        ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+        { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+        after_first_rsync 'rm /mnt/cache/sh/h/b.txt'
+    else
+        row 'move from primary' f sh/h/a.txt | list
+        case $change in
+        renamed) after_first_rsync 'mkdir /mnt/cache/sh/k && mv /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/c.txt' ;;
+        *) after_first_rsync 'rm /mnt/cache/sh/h/a.txt' ;;
+        esac
+    fi
+    run_moves
+    counter NOTMOVEDFILES 0
+    case $change in
+    group-deleted)
+        array_is sh sh/h sh/h/a.txt
+        links 1 sh/h/a.txt
+        cache_is sh sh/h
+        counter MOVEDFILES 1
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/cache/sh/h/b.txt"'
+        ;;
+    renamed)
+        array_is sh sh/h
+        cache_is sh sh/h sh/k sh/k/c.txt
+        counter MOVEDFILES 0
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/cache/sh/h/a.txt"'
+        ;;
+    *)
+        array_is sh sh/h sh/h/a.txt
+        cache_is sh sh/h
+        counter MOVEDFILES 1
+        log_has 'Gone from the source during its move: its copy "/mnt/user0/sh/h/a.txt" stays, so remove it there if that name was deleted or renamed: "/mnt/cache/sh/h/a.txt"'
+        ;;
+    esac
+done
+
 # folder rows are never grouped: two with one inode and mtime each move
 begin "folder rows sharing inode and mtime across shares"
 mkdir -p /mnt/cache/sh1/e /mnt/cache/sh2/e
