@@ -380,8 +380,8 @@ run_moves() {
     [ ! -f "$T/counters" ] || . "$T/counters"
 }
 
-# planned <share cfg lines> <actions>: the real share loop and planner on share sh, with pools cache and other (other2
-# is a mount that is not a pool), then the moves
+# planned <share cfg lines> <actions>: the real share loop, holds and planner on share sh (and the others in $T/shares), with
+# pools cache and other (other2 is a mount that is not a pool), then the moves; the run's SYNCFAILED in $T/syncfailed
 planned() {
     rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST"
     mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
@@ -390,7 +390,12 @@ planned() {
     (
         # shellcheck disable=SC2034 # read by createFilteredFilelist and decideMoveActions
         CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
-        createFilteredFilelist && decideMoveActions
+        # the planning steps of start(), in its order
+        createFilteredFilelist || exit
+        [ "$MOVE_IN_USE" = "yes" ] || holdOpenFiles
+        holdPartialHardlinks
+        decideMoveActions
+        echo "$SYNCFAILED" >"$T/syncfailed"
     ) >/dev/null 2>"$T/plan.err"
     cp "$MOVER_LOG" "$T/plan.log" 2>/dev/null || : >"$T/plan.log"
     check "the share loop and planner wrote nothing on stderr" "" "$(cat "$T/plan.err")"
@@ -398,6 +403,16 @@ planned() {
     run_moves
     check "nothing is written to /mnt/none" no "$([ -e /mnt/none ] && echo yes || echo no)"
     rm -rf "$POOLCFG_DIR"
+}
+
+# a share override makes getMoverSettings read Unraid's /boot/config/ident.cfg: a mount at /boot (the flash drive) refuses
+ident_cfg() {
+    if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
+        echo "${0##*/} writes /boot/config and /boot is a mount here: start it with tests/age_mover/run.sh" >&2
+        exit 2
+    fi
+    mkdir -p /boot/config
+    printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 }
 
 check() { # check <what> <expected> <got>

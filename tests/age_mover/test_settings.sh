@@ -3,13 +3,7 @@
 # getMoverSettings on a hand-edited config: a number it cannot use is logged and ignored. A threshold or log age then
 # reads as if left empty (on a share, the global value); a size limit, filter or Move All is off. Spaces around the quotes go.
 . "$(dirname "$0")/lib.sh"
-# getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
-if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
-    echo "test_settings.sh writes /boot/config and /boot is a mount here: start it with tests/age_mover/run.sh" >&2
-    exit 2
-fi
-mkdir -p /boot/config
-printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
+ident_cfg
 # as age_mover's start sets it from the logging setting, before getMoverSettings reads that setting
 LOGLEVEL=1
 # an arithmetic error makes bash drop the rest of the top-level command, here a whole case: each case counts its start and end
