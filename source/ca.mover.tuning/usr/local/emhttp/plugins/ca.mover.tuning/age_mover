@@ -1291,8 +1291,9 @@ pauseAsked() {
     pauseFor "$$" && [ ! -e "$SOFTSTOPFILE" ]
 }
 
-# whether process $1 is a Mover Tuning run: an argument named age_mover, alone or as a path's last part
-isTuningPid() { grep -qszE '^(.*/)?age_mover$' "/proc/$1/cmdline"; }
+# whether process $1 is a Mover Tuning run: its program or script, the first two arguments, is age_mover (alone or a
+# path's last part); share_mover takes the share's name after them
+isTuningPid() { head -zn 2 "/proc/$1/cmdline" 2>/dev/null | grep -qzE '^(.*/)?age_mover$'; }
 
 # A run the plugin started for Unraid's mover (forced move, Move now without the filters) or the per-share Move: the
 # plugin's with_scripts is its parent. A run Unraid starts itself (Move on Main, its schedule) is never paused, as Mover

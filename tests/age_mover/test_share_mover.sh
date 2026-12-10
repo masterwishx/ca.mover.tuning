@@ -943,41 +943,44 @@ WRAP=1 run 1
 check 'the pause is refused' 'mover: not moving files' "$(cat "$T/pause.out" 2>&1)"
 log_lacks 'Processing sh share'
 
-# share_mover's argument is the share's name: one that holds age_mover names no Mover Tuning run
-wrapped 'with_scripts, the per-share Move of a share named storage_mover: a pause during its move is taken' yes
-n=storage_mover
-mv /boot/config/shares/sh.cfg "/boot/config/shares/$n.cfg"
-mk cache "$n/a.txt"
-# each side waits 30 s at most, so a broken check fails instead of hanging
-move_hook "touch $T/inmove; for _ in \$(seq 300); do [ -e $T/go ] && break; sleep 0.1; done"
-(
-    for _ in $(seq 300); do [ -e "$T/inmove" ] && break; sleep 0.1; done
-    "${WS%/*}/age_mover" pause >"$T/pause.out" 2>&1
-    "${WS%/*}/age_mover" resume >/dev/null 2>&1
-    touch "$T/go"
-) &
-w=$!
-NAME=$n WRAP=1 run 0
-wait "$w"
-move_unhook
-check 'the pause is taken' 'mover: paused' "$(cat "$T/pause.out" 2>&1)"
-rm -f "$T/inmove" "$T/go" "$T/pause.out"
+# share_mover's argument is the share's name: one that holds or is age_mover names no Mover Tuning run
+for n in storage_mover age_mover; do
+    wrapped "with_scripts, the per-share Move of a share named $n: a pause during its move is taken" yes
+    mv /boot/config/shares/sh.cfg "/boot/config/shares/$n.cfg"
+    mk cache "$n/a.txt"
+    # each side waits 30 s at most, so a broken check fails instead of hanging
+    move_hook "touch $T/inmove; for _ in \$(seq 300); do [ -e $T/go ] && break; sleep 0.1; done"
+    (
+        for _ in $(seq 300); do [ -e "$T/inmove" ] && break; sleep 0.1; done
+        "${WS%/*}/age_mover" pause >"$T/pause.out" 2>&1
+        "${WS%/*}/age_mover" resume >/dev/null 2>&1
+        touch "$T/go"
+    ) &
+    w=$!
+    NAME=$n WRAP=1 run 0
+    wait "$w"
+    move_unhook
+    check 'the pause is taken' 'mover: paused' "$(cat "$T/pause.out" 2>&1)"
+    rm -f "$T/inmove" "$T/go" "$T/pause.out"
+done
 
-# as plg's /usr/local/sbin/age_mover link starts a run from the CLI
-wrapped 'a run started through a link to age_mover outside the plugin folder: a soft stop is taken' yes
-mkdir -p "$T/sbin"
-printf '#!/bin/bash\nsleep 30\n' >"$T/sbin/run"
-chmod 755 "$T/sbin/run"
-ln -s "$T/sbin/run" "$T/sbin/age_mover"
-"$T/sbin/age_mover" &
-w=$!
-echo "$w" >/var/run/mover.pid
-"${WS%/*}/age_mover" softstop >"$T/softstop.out" 2>&1
-check 'the soft stop is taken' 'Soft Stop Requested' "$(cat "$T/softstop.out" 2>&1)"
-check 'the soft stop file is there' yes "$([ -e "$STOPFILE" ] && echo yes || echo no)"
-kill "$w"
-wait "$w"
-rm -rf "$T/sbin" "$T/softstop.out" "$STOPFILE" /var/run/mover.pid
+# runs from the CLI: through plg's /usr/local/sbin/age_mover link, and as bash age_mover in its folder
+for how in link 'bash in its folder'; do
+    wrapped "a run started from the CLI, $how: a soft stop is taken" yes
+    mkdir -p "$T/sbin"
+    printf '#!/bin/bash\nsleep 30\n' >"$T/sbin/run"
+    chmod 755 "$T/sbin/run"
+    ln -s "$T/sbin/run" "$T/sbin/age_mover"
+    if [ "$how" = link ]; then "$T/sbin/age_mover" & else (cd "$T/sbin" && exec bash age_mover) & fi
+    w=$!
+    echo "$w" >/var/run/mover.pid
+    "${WS%/*}/age_mover" softstop >"$T/softstop.out" 2>&1
+    check 'the soft stop is taken' 'Soft Stop Requested' "$(cat "$T/softstop.out" 2>&1)"
+    check 'the soft stop file is there' yes "$([ -e "$STOPFILE" ] && echo yes || echo no)"
+    kill "$w"
+    wait "$w"
+    rm -rf "$T/sbin" "$T/softstop.out" "$STOPFILE" /var/run/mover.pid
+done
 
 synced 'with_scripts, a stop of Mover Tuning moving first: no per-share Move' yes movefilesTool move
 # shellcheck disable=SC2016 # the hook expands it
