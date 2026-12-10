@@ -11,7 +11,7 @@
  * all copies or substantial portions of the Software.
  */
 ?>
-<?
+<?PHP
 #---------------------------------------------------------------------------------------------------------------------
 #This section was adapted from "Wrapper.php" and includes an adapted "parse_plugin_cfg()" function.
 $docroot = $docroot ?? $_SERVER['DOCUMENT_ROOT'] ?? '';
@@ -59,5 +59,28 @@ function mt_share_exists($shareName)
         return false;
     }
     return is_file("/boot/config/shares/$shareName.cfg");
+}
+/** The arguments of the live process a pid file names, read as cfg.sh reads one (its first line's digits); [] when none */
+function mt_pid_args($pidFile)
+{
+    $pid = preg_replace('/[^0-9]/', '', explode("\n", (string)@file_get_contents($pidFile), 2)[0]);
+    $args = $pid === '' ? '' : (string)@file_get_contents("/proc/$pid/cmdline");
+    return $args === '' ? [] : explode("\0", $args);
+}
+/** Whether the hold names a live with_scripts: cfg.sh scriptsHolder's rule, less its parent exception (it never runs mover.php) */
+function mt_scripts_held()
+{
+    return preg_grep('#(^|/)with_scripts\z#', mt_pid_args('/var/run/mover.with_scripts.pid')) !== [];
+}
+/** Whether the pid file names a live Mover Tuning run, by age_mover's isTuningPid rule */
+function mt_tuning_run()
+{
+    return preg_grep('/age_mover/', mt_pid_args('/var/run/mover.pid')) !== [];
+}
+/** Whether a move runs: the pid file is there, or with_scripts holds the moves between its steps */
+function mt_move_running()
+{
+    clearstatcache();
+    return file_exists('/var/run/mover.pid') === true || mt_scripts_held() === true;
 }
 ?>

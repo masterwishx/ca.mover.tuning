@@ -2,6 +2,7 @@
 <?PHP
 require_once("/usr/local/emhttp/plugins/dynamix/include/Wrappers.php");
 require_once("/usr/local/emhttp/plugins/ca.mover.tuning/cfg.php");
+require_once("/usr/local/emhttp/plugins/ca.mover.tuning/perShareMover.php");
 
 $cfg = mt_cfg(MT_DEFAULT_CFG, MT_SAVED_CFG, $savedCfg);
 $vars = @parse_ini_file("/var/local/emhttp/var.ini");
@@ -18,7 +19,7 @@ $share = $mode === "share";
 
 // Read-only status check (no state change, no CSRF risk)
 if (empty($_GET['check']) === false) {
-    echo file_exists('/var/run/mover.pid') === true ? "1" : "0";
+    echo mt_move_running() === true ? "1" : "0";
     exit;
 }
 
@@ -88,9 +89,9 @@ function runMover($cmd)
     putenv("MOVER_RUN_METHOD=web button");
     exec($cmd . " >/dev/null 2>&1 &"); // nosemgrep
 
-    // Wait for the run to claim the pid file so the page's status poll does
+    // Wait for the run to claim the pid file, or with_scripts its hold, so the page's status poll does
     // not race a mover that has not started yet.
-    for ($i = 0; $i < 50 && file_exists("/var/run/mover.pid") === false; $i++) {
+    for ($i = 0; $i < 50 && mt_move_running() === false; $i++) {
         usleep(100000);
     }
 }
@@ -162,8 +163,7 @@ function forceMove()
         logger("Parity Check / Rebuild in Progress.  Not running forced move");
         return;
     }
-    clearstatcache();
-    if (file_exists("/var/run/mover.pid") === true) {
+    if (mt_move_running() === true) {
         logger("Mover already running");
         resumePaused();
         return;
@@ -298,8 +298,9 @@ function startMover()
 
     if ($options !== "stop") {
         clearstatcache();
+        // not mt_move_running: an empty pid file lets a start through, as age_mover's lock takes it over
         $pid = @file_get_contents("/var/run/mover.pid");
-        if ($pid !== false && $pid !== '') {
+        if (($pid !== false && $pid !== '') || mt_scripts_held() === true) {
             logger("Mover already running");
             if ($cron === true) {
                 resumePaused();
@@ -308,8 +309,11 @@ function startMover()
         }
     }
 
+    // a stop of with_scripts' chain or of a Mover Tuning run goes to age_mover whatever Move now starts: Unraid's stop knows
+    // no hold, and drops a Mover Tuning run's pid file while it runs (7.4.1's never signals it; mover.old's waits 2 s)
+    $tuningStop = $options === "stop" && (mt_scripts_held() === true || mt_tuning_run() === true);
     // Check if Move Now button follows plug-in filters
-    if ($cfg['movenow'] === "yes") {
+    if ($cfg['movenow'] === "yes" || $tuningStop === true) {
         $mover_str = "/usr/local/emhttp/plugins/ca.mover.tuning/age_mover";
     } else {
         if (version_compare($vars['version'], '7.2.1', '<') === true) {
