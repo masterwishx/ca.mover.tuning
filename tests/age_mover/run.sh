@@ -61,6 +61,7 @@ runFile() {
     while kill -0 "$p" 2>/dev/null; do
         if ((SECONDS - s >= LIMIT)); then
             stopFile "$1" "$tag"
+            kill -KILL "$p" 2>/dev/null
             wait "$p"
             exit 1
         fi
