@@ -62,15 +62,14 @@ rm -f "$T/skip.txt"
 for second in array pool; do
     begin "a cache:prefer share's count of files to bring back from its dataset on the $second leaves the snapshots out"
     mkdir -p /mnt/cache/sh
-    # without Rebalance, the planner leaves a cache:prefer share's files on a secondary pool where they are
     if [ $second = array ]; then
-        from=disk1 cfg=$prefer row="move from secondary|/mnt/disk1|/mnt/cache|sh/f.txt"
+        from=disk1 cfg=$prefer
     else
-        from=other cfg=$prefer'\nshareCachePool2="other"' row="keep misplaced|/mnt/other|none|sh/f.txt"
+        from=other cfg=$prefer'\nshareCachePool2="other"'
     fi
     mk "$from" sh/f.txt sh/.zfs/snapshot/s1/f.txt sh/.zfs/snapshot/s1/g.txt
     printf '%s\n' "/mnt/$from/sh" >"$T/zfs"
-    planned "$cfg" "$row"
+    planned "$cfg" "move from secondary|/mnt/$from|/mnt/cache|sh/f.txt"
     ! debug2 || plan_dlog_has 'Amount of files on secondary storage: 1'
 done
 
