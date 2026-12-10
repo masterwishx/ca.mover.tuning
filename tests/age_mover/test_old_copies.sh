@@ -57,8 +57,8 @@ stand_in() {
     hash -r
 }
 unstand() { rm -f "$T/bin/$1"; hash -r; }
-POOLS_WALK="/mnt/cache/sh -mindepth 1 -name .zfs -prune -o -printf %y|%s"
-ARRAY_WALK="/mnt/user0/sh -name .zfs -prune -o -type f -printf %s|%T@"
+POOLS_WALK="/mnt/cache/sh -mindepth 1 -printf %y|%s"
+ARRAY_WALK="/mnt/user0/sh -type f -printf %s|%T@"
 OLD='"/mnt/user0/sh/old.txt"	"/mnt/cache/sh/new.txt"'
 
 begin "a renamed file's copy on the array is listed with its new name on the pool, and stays there" synchronizeCache yes
@@ -441,8 +441,10 @@ unstand awk
 looked
 listed "$OLD"
 
+# the array's dataset shows its .zfs under /mnt/user0
 begin "a dataset's snapshots, which snapdir=visible shows in its .zfs, are neither twins nor copies" synchronizeCache yes
 synced_before
+printf '%s\n' /mnt/cache/sh /mnt/disk1/sh >"$T/zfs"
 # a pool file deleted since its snapshot, and a snapshot on the array side of a file still on the pool
 mk cache sh/.zfs/snapshot/s1/old.txt
 mk user0 sh/old.txt
@@ -450,6 +452,12 @@ touch -d '@1700000800.5' /mnt/cache/sh/.zfs/snapshot/s1/old.txt /mnt/user0/sh/ol
 twin cache sh/new.txt sh/.zfs/snapshot/s1/x.txt
 looked
 listed
+
+begin "a plain folder named .zfs on the pool is a folder like any other: a copy of its file is listed" synchronizeCache yes
+synced_before
+twin cache sh/.zfs/new.txt sh/old.txt
+looked
+listed '"/mnt/user0/sh/old.txt"	"/mnt/cache/sh/.zfs/new.txt"'
 
 begin "a folder on the pool of a copy's size and time is no twin" synchronizeCache yes
 synced_before
@@ -472,7 +480,7 @@ twin cache sh/new.txt sh/old.txt
 mk other sh/x.txt
 stand_in find "-printf %y|%s|%T@|%H" "printf '%s\\n' \"\$*\" >>$(printf %q "$T/find.args")"
 looked
-check "the pools' walk" '/mnt/cache/sh /mnt/other/sh -mindepth 1 -name .zfs -prune -o -printf %y|%s|%T@|%H|%P\0' "$(cat "$T/find.args")"
+check "the pools' walk" '/mnt/cache/sh /mnt/other/sh -mindepth 1 -printf %y|%s|%T@|%H|%P\0' "$(cat "$T/find.args")"
 unstand find
 rm -f "$T/find.args"
 

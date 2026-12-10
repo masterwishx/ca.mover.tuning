@@ -1,6 +1,6 @@
 #!/bin/bash
-# Used by age_mover, debug_mover, share_mover, with_scripts and the plg's install step: the config's reader and writer,
-# the pools, the running-mover check and the stops. A key matches as the settings pages read it, spaces and a BOM aside.
+# Used by age_mover, debug_mover, share_mover, with_scripts and the plg's install step: config reads and writes, the pools,
+# the walks past a ZFS .zfs, the running-mover check and the stops. A key matches as the settings pages read it, spaces and a BOM aside.
 
 # trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
 # UTF-8 cannot stop the match
@@ -125,6 +125,69 @@ poolNames() {
         f=${f##*/}
         printf '%s\n' "${f%.cfg}"
     done
+}
+
+# zfsSnapdirPrunes ARRAY ROOT...: ARRAY gets find's words that skip the .zfs of each ZFS dataset mounted at or under a ROOT,
+# where snapdir=visible shows the snapshots a walk would mount. They go after find's options; the walk needs an action
+zfsSnapdirPrunes() {
+    local -n words=$1
+    local mounts fstype mp c root pat
+    local -a seen
+    shift
+    words=()
+    if ! mounts=$(findmnt -rn -o FSTYPE,TARGET 2>/dev/null); then
+        [ -n "${SNAPDIR_WARNED:-}" ] || mvlogger "Warning: findmnt cannot list the mounts, so a walk may go into a ZFS dataset's .zfs and mount each snapshot snapdir=visible shows there"
+        SNAPDIR_WARNED=1
+        return 0
+    fi
+    while read -r fstype mp; do
+        # -r writes a space as \x20 and a \ as \x5c. A snapshot mounted inside a .zfs is skipped with it
+        printf -v mp '%b' "$mp"
+        [ "$fstype" = zfs ] && [[ "$mp" != */.zfs/* ]] || continue
+        # /mnt/user0 shows the array disks' folders
+        seen=("$mp")
+        [[ "$mp" =~ ^/mnt/disk[0-9]+(/.*)?$ ]] && seen+=("/mnt/user0${BASH_REMATCH[1]}")
+        for c in "${seen[@]}"; do
+            for root in "$@"; do
+                [ "$c" = "$root" ] || [[ "$c" == "$root"/* ]] || continue
+                # -path takes a glob: the mountpoint's own \ * ? [ are escaped
+                pat=${c//\\/\\\\}
+                pat=${pat//\*/\\*}
+                pat=${pat//\?/\\?}
+                words+=(-path "${pat//\[/\\[}/.zfs" -prune -o)
+                break
+            done
+        done
+    done <<<"$mounts"
+}
+
+# duExcludes ARRAY PRUNES: ARRAY gets du's --exclude for each .zfs the zfsSnapdirPrunes words in array PRUNES skip
+duExcludes() {
+    local -n out=$1 from=$2
+    local i
+    out=()
+    for ((i = 0; i + 1 < ${#from[@]}; i++)); do [ "${from[i]}" != -path ] || out+=("--exclude=${from[i + 1]}"); done
+}
+
+# walkDeepFirst ARRAY [-d|-f] ROOT...: find -depth under the ROOTs (-d: folders alone; -f: files and folders alone).
+# With zfsSnapdirPrunes words in ARRAY, which -depth ignores: the rest, then the folders deepest first. Status: the last failure's
+walkDeepFirst() {
+    local -n skip=$1
+    local - rc=0 sel=() other=(! -type d)
+    set -o pipefail
+    shift
+    case $1 in
+    -d) sel=(-type d); other=(); shift ;;
+    -f) sel=(\( -type f -o -type d \)); other=(-type f); shift ;;
+    esac
+    if [ ${#skip[@]} -eq 0 ]; then
+        find "$@" -depth "${sel[@]}"
+        return
+    fi
+    [ ${#other[@]} -eq 0 ] || find "$@" "${skip[@]}" "${other[@]}" -print || rc=$?
+    # a folder's name starts each of its entries' names: the reverse sort puts it after them
+    find "$@" "${skip[@]}" -type d -print | LC_ALL=C sort -r || rc=$?
+    return "$rc"
 }
 
 # true while pid $1 is a mover: one of its arguments names one, as in the plg's remove_stale_mover_pid ("mover" alone is
