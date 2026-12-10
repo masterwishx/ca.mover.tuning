@@ -16,6 +16,7 @@ the remount was cut short, so it may not be mounted or may hide a file stop writ
 All community developers=Все разработчики сообщества
 %s files and %s folders were movedsynced, but rsync reported errors for them If Mover Tuning logs its actions, its log has the errors=%s файлов и %s папок были перемещены/синхронизированы, но rsync сообщил об ошибках при их обработке. Если Mover Tuning ведёт журнал своих действий, ошибки указаны в нём.
 %s files were not synchronized something else is already in their place or on their way on the secondary storage If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s файлов не синхронизировано: на их месте или на их пути во вторичном хранилище уже находится что-то другое. Если Mover Tuning ведёт журнал своих действий, в нём указано, что мешает, не более чем для 100 имён за запуск.
+%s files were not moved something else is already in their place or on their way on the secondary storage, and is not their synchronized copy If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s файлов не перемещено: на их месте или на их пути во вторичном хранилище уже находится что-то другое, и это не их синхронизированная копия. Если Mover Tuning ведёт журнал своих действий, в нём указано, что мешает, не более чем для 100 имён за запуск.
 %s files were not moved to the primary storage something else is already in their place there, and the share shows that If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s файлов не перемещено в первичное хранилище: на их месте там уже находится что-то другое, и общий ресурс показывает именно это. Если Mover Tuning ведёт журнал своих действий, в нём указано, что мешает, не более чем для 100 имён за запуск.
 Share %s was skipped its folder %s on the primary storage was missing, and creating it failed %s Its files stay where they are=Общий ресурс %s пропущен: его папка %s в первичном хранилище отсутствовала, и создать её не удалось (%s). Его файлы остаются на месте.
 Mover Tuning found %s, a folder in RAM, not a disk or pool anything in it is lost at the next reboot Earlier versions of Mover Tuning moved files of cacheno shares there when rebalancing move them back to their shares now=Mover Tuning обнаружил %s — папку в ОЗУ, а не диск или пул: всё её содержимое пропадёт при следующей перезагрузке. Прежние версии Mover Tuning при перебалансировке перемещали туда файлы общих ресурсов cache:no: верните их в их общие ресурсы сейчас.
@@ -449,7 +450,7 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 
 :mover_tune_movefilestool_plug:
 <p>Это изменит инструмент, используемый для перемещения файлов с <strong>фильтрами плагина</strong>, позволяя выбирать между <strong>Rsync</strong> и <strong>Move</strong> — встроенной утилитой Unraid для перемещения файлов.</p>
-<p><strong>Move</strong> — использовать встроенный инструмент Unraid для перемещения файлов, но продолжать использовать <strong>Rsync</strong> для синхронизации файлов и для перемещения файла на основной пул, где уже есть тот же файл: инструмент Unraid оставил бы его на месте.</p>
+<p><strong>Move</strong> — использовать встроенный инструмент Unraid для перемещения файлов, но продолжать использовать <strong>Rsync</strong> для синхронизации файлов, для перемещения файла на основной пул, где уже есть тот же файл, и для перемещения с основного хранилища, когда во вторичном уже есть копия синхронизированного файла: инструмент Unraid оставил бы их на месте.</p>
 <p><strong>Rsync</strong> — использовать Rsync как для перемещения, так и для синхронизации файлов.</p>
 <p><strong>Пауза</strong> сразу останавливает копирование через <strong>Rsync</strong>; с <strong>Move</strong> она ждёт окончания текущего файла.</p>
 :end
@@ -495,7 +496,7 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 
 :mover_tune_resynchronizecache_plug:
 <p>Заново синхронизирует файлы синхронизируемых шар, которые остаются в основном хранилище, независимо от их даты: копия во вторичном хранилище, у которой отличается размер или время изменения, заменяется (фильтры и максимальный размер синхронизации по-прежнему действуют). Выберите здесь <strong>Запустить один раз</strong>, если запуск предупредит, что не может прочитать запись синхронизации. Это может занять много времени.</p>
-<p><strong>Запустить один раз</strong> возвращается к <strong>Нет</strong> после запуска. Тестовый режим, остановка или фатальная ошибка оставляют настройку без изменений.</p>
+<p><strong>Запустить один раз</strong> возвращается к <strong>Нет</strong> после запуска. Тестовый режим, остановка или фатальная ошибка оставляют настройку без изменений, а неудачное копирование — ещё на один запуск.</p>
 :end
 
 :mover_tune_removestalecopies_plug:

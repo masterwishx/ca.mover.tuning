@@ -212,7 +212,7 @@ for mode in no yes; do
     content_is /mnt/cache/sh/p/f.txt x
     if [ $mode = yes ]; then
         holds disk1 sh sh/p sh/p/f.txt
-        log_has "TEST MODE: Would move as with the Rsync tool, as Unraid's move skips the same file already on the primary: \"/mnt/disk1/./sh/p/f.txt\""
+        log_has "TEST MODE: Would move as with the Rsync tool, as Unraid's move skips a file already at its place: \"/mnt/disk1/./sh/p/f.txt\""
         log_lacks 'Would stay on the source'
     else
         holds disk1 sh
@@ -273,7 +273,7 @@ for mode in no yes; do
     if [ $mode = yes ]; then
         holds disk1 sh sh/p sh/p/a.txt sh/p/b.txt
         cache_is sh sh/p sh/p/a.txt
-        log_has "TEST MODE: Would move as with the Rsync tool, as Unraid's move skips the same file already on the primary: \"/mnt/disk1/./sh/p/a.txt\" \"/mnt/disk1/./sh/p/b.txt\""
+        log_has "TEST MODE: Would move as with the Rsync tool, as Unraid's move skips a file already at its place: \"/mnt/disk1/./sh/p/a.txt\" \"/mnt/disk1/./sh/p/b.txt\""
         log_lacks 'Would stay on the source'
     else
         holds disk1 sh sh/p

@@ -11,6 +11,7 @@
 %s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=%s fichiers et %s dossiers représentant %s n’ont pas pu être déplacés/synchronisés par le plugin Mover Tuning.
 %s files and %s folders were movedsynced, but rsync reported errors for them If Mover Tuning logs its actions, its log has the errors=%s fichiers et %s dossiers ont été déplacés/synchronisés, mais rsync a signalé des erreurs les concernant. Si Mover Tuning journalise ses actions, son journal contient ces erreurs.
 %s files were not synchronized something else is already in their place or on their way on the secondary storage If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s fichiers n’ont pas été synchronisés : autre chose se trouve déjà à leur place ou sur leur chemin, sur le stockage secondaire. Si Mover Tuning journalise ses actions, son journal indique ce qui gêne, pour 100 noms au plus par exécution.
+%s files were not moved something else is already in their place or on their way on the secondary storage, and is not their synchronized copy If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s fichiers n’ont pas été déplacés : autre chose se trouve déjà à leur place ou sur leur chemin, sur le stockage secondaire, et ce n’est pas leur copie synchronisée. Si Mover Tuning journalise ses actions, son journal indique ce qui gêne, pour 100 noms au plus par exécution.
 %s files were not moved to the primary storage something else is already in their place there, and the share shows that If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s fichiers n’ont pas été déplacés vers le stockage primaire : autre chose s’y trouve déjà à leur place, et c’est ce que le partage affiche. Si Mover Tuning journalise ses actions, son journal indique ce qui gêne, pour 100 noms au plus par exécution.
 Share %s was skipped its folder %s on the primary storage was missing, and creating it failed %s Its files stay where they are=Le partage %s a été ignoré : son dossier %s sur le stockage primaire était absent, et sa création a échoué (%s). Ses fichiers restent où ils sont.
 Mover Tuning found %s, a folder in RAM, not a disk or pool anything in it is lost at the next reboot Earlier versions of Mover Tuning moved files of cacheno shares there when rebalancing move them back to their shares now=Mover Tuning a trouvé %s, un dossier en RAM, ni un disque ni un pool : tout ce qu’il contient sera perdu au prochain redémarrage. Des versions antérieures de Mover Tuning y déplaçaient des fichiers de partages cache:no lors d’un rééquilibrage : remettez-les dès maintenant dans leurs partages.
@@ -459,7 +460,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 
 :mover_tune_movefilestool_plug:
 <p>Change l’outil utilisé pour déplacer les fichiers avec filtres.</p>
-<p><strong>Move</strong> — utilise l’outil interne Unraid pour déplacer, Rsync pour synchroniser et pour déplacer un fichier vers un pool primaire qui contient déjà le même fichier, que l’outil Unraid laisserait en place.</p>
+<p><strong>Move</strong> — utilise l’outil interne Unraid pour déplacer, Rsync pour synchroniser, pour déplacer un fichier vers un pool primaire qui contient déjà le même fichier, et pour déplacer depuis le Primaire quand le Secondaire contient déjà une copie d’un fichier synchronisé : l’outil Unraid les laisserait en place.</p>
 <p><strong>Rsync</strong> — utilise Rsync pour déplacer et synchroniser.</p>
 <p><strong>Pause</strong> suspend aussitôt une copie <strong>Rsync</strong> ; avec <strong>Move</strong>, la pause attend la fin du fichier en cours.</p>
 :end
@@ -505,7 +506,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 
 :mover_tune_resynchronizecache_plug:
 <p>Resynchronise les fichiers qui restent sur le Primaire dans les parts qui se synchronisent, quelle que soit leur date : une copie sur le Secondaire dont la taille ou la date de modification diffère est remplacée (les filtres et la taille maximale de synchronisation s’appliquent toujours). Choisissez ici <strong>Exécuter une fois</strong> si une exécution avertit qu’elle ne peut pas lire le registre de synchronisation. Cela peut prendre longtemps.</p>
-<p><strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé.</p>
+<p><strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé, et une copie échouée pour une exécution de plus.</p>
 :end
 
 :mover_tune_removestalecopies_plug:
