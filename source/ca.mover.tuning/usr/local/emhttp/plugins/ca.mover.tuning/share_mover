@@ -5,7 +5,6 @@
 read -r -d '' mt_argv0 </proc/$$/cmdline
 [ "$mt_argv0" = mover ] || exec -a mover /bin/bash "$0" "$@"
 
-PIDFILE="/var/run/mover.pid"
 UNRAIDCFGFILE="/boot/config/share.cfg"
 MOVERTUNINGCFGFILE="/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg"
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
@@ -99,15 +98,18 @@ fi
 
 # true, and logged, while the pid file names a running mover
 running() {
-    local pid
-    pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
-    # shellcheck disable=SC2009 # pgrep -f would match any mover, not only this pid
-    [ -n "$pid" ] && ps h "$pid" | grep -q mover || return 1
+    moverRunning || return 1
     # whatever the log write does: a full /var/log must not let a second move start
     mvlogger "already running"
     return 0
 }
 ! running || exit 1
+
+# Remove the pid file only while it still names this run, so overlapping runs cannot delete each other's
+# shellcheck disable=SC2329 # the EXIT traps call it
+pid_cleanup() {
+    [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"
+}
 
 # Only start if config OK
 if [ -f $UNRAIDCFGFILE ]; then
@@ -142,12 +144,6 @@ if ! mountpoint -q /mnt/user0 && [ ${#POOLS[@]} -lt 2 ]; then
     mvlogger "Fatal error: cache not present, or only cache present, and less than 2 pools set up."
     exit 5
 fi
-
-# Remove the pid file only while it still names this run, so overlapping runs cannot delete each other's
-# shellcheck disable=SC2329 # the EXIT traps call it
-pid_cleanup() {
-    [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"
-}
 
 # Prints the write method var.ini gives when it is one mdcmd can set back: 0, 1 or auto, as mover.php checks
 write_method() {
@@ -204,12 +200,14 @@ restore_turbo() {
 trap pid_cleanup EXIT
 trap 'exit 143' HUP INT TERM
 # Unraid's move leaves the sync record as it is: the files it could put back where a recorded copy was lost go first (see
-# forgetRecord in age_mover), with this run's Test Mode; a move may start while forgetrecord holds the pid file
+# forgetRecord in age_mover), with this run's Test Mode; forgetrecord holds the pid file while it runs
 if [ "$TESTMODE" != yes ]; then
     "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/age_mover" forgetrecord || exit 1
-    ! running || exit 1
 fi
-echo $$ >"$PIDFILE"
+if ! takePidFile; then
+    mvlogger "already running"
+    exit 1
+fi
 
 mvlogger "$(titleLine "Processing $SHARENAME share" '-')"
 if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then

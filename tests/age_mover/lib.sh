@@ -200,11 +200,13 @@ if [ -n "$(cat "${0%/bin/rmdir}/zfs" "${0%/bin/rmdir}/zfs.private" 2>/dev/null |
 fi
 exec /bin/rmdir "$@"
 EOF
-# a path in $T/mounts is mounted: begin lists the pools'; with no list (a suite with no begin), none is
+# a path in $T/mounts is mounted: the pools', listed at load and again by begin
 cat >"$T/bin/mountpoint" <<'EOF'
 #!/bin/bash
 grep -qsxF -- "${*: -1}" "${0%/bin/mountpoint}/mounts"
 EOF
+pools_mounted() { printf '%s\n' /mnt/cache /mnt/other /mnt/other2 >"$T/mounts"; }
+pools_mounted
 chmod 755 "$T/bin/findmnt" "$T/bin/mountpoint" "$T/bin/zfs" "$T/bin/mount" "$T/bin/umount" "$T/bin/rmdir"
 PATH=$T/bin:$PATH
 export NOTIFY_LOG=$T/notify
@@ -282,7 +284,7 @@ begin() {
         "$SYNC_RECORD_UNTRUSTED" "$T/fstypes"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
     mkdir -p /mnt/cache /mnt/user0 "$T/boot"
-    printf '%s\n' /mnt/cache /mnt/other /mnt/other2 >"$T/mounts"
+    pools_mounted
     fresh "$@"
 }
 
@@ -424,6 +426,29 @@ content_is() {
     check "$f holds: $*" same "$got"
 }
 counter() { check "$1 is $2" "$2" "${!1}"; }
+there() { check "$1 is there" yes "$([ -e "$1" ] && echo yes || echo no)"; }
+gone() { check "$1 is gone" no "$([ -e "$1" ] && echo yes || echo no)"; }
+# keys <what> <file> [key]...: the record (or its copy on the flash drive, a .gz) holds exactly these keys of files
+keys() {
+    check "$1 holds ${*:3}" "$(printf '%s\n' "${@:3}")" \
+        "$( { if [[ "$2" == *.gz ]]; then gzip -dc -- "$2"; else cat -- "$2"; fi; } 2>&1 | sed -E 's/^([^|]*[|]){3}//' | grep '/.*/' | LC_ALL=C sort)"
+}
+syslog_is() { check "syslog: ${*:-nothing}" "$( (($#)) && printf '%s\n' "$@")" "$(cat "$T/syslog" 2>/dev/null)"; }
+
+# bg <argv0> <command>...: the command in the background under that name, once it has replaced the forked test script, whose
+# path holds "mover" too
+bg() {
+    local a0
+    (exec -a "$1" "${@:2}") &
+    for _ in {1..100}; do
+        read -r -d '' a0 <"/proc/$!/cmdline"
+        [ "$a0" = "$1" ] && return
+        sleep 0.05
+    done
+    echo "bg: $1 did not start" >&2
+    exit 2
+}
+
 log() { sed -E 's/^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} //' "$MOVER_LOG"; }
 log_has() { check "log has: $1" 1 "$(log | grep -cF -- "$1" | sed 's/^[1-9][0-9]*$/1/')"; }
 log_lacks() { check "log lacks: $1" 0 "$(log | grep -cF -- "$1")"; }

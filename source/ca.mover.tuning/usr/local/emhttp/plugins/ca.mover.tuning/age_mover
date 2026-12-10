@@ -38,7 +38,6 @@
 # If an error occurs in copying a file, the partial file, if present, is deleted and the
 # operation continues on to the next file.
 
-PIDFILE="/var/run/mover.pid"
 SOFTSTOPFILE="/var/run/moversoft.stop"
 WATCHDOGSTAMP="/var/run/mover.watchdog"
 # the Pause button: the run holds while it exists
@@ -2245,8 +2244,8 @@ syncRecordRestore() {
     return 1
 }
 
-# copies the record to the flash drive (never in test mode) when it has no copy there, or changed since a copy about a
-# day old; an empty record has none
+# copies the record to the flash drive (never in a test mode run) when it has no copy there, or changed since a copy
+# about a day old, or with "now" since any copy; an empty record has none
 syncRecordSave() {
     local tmp=$SYNC_RECORD_FLASH.tmp mtime
     [ "$TESTMODE" != yes ] && [ -f "$SYNC_RECORD" ] || return 0
@@ -2258,7 +2257,8 @@ syncRecordSave() {
     fi
     if [ -f "$SYNC_RECORD_FLASH" ] && mtime=$(stat -c %Y -- "$SYNC_RECORD_FLASH" 2>/dev/null); then
         # dated by its run's start, so a daily run can renew it daily; one dated in the future (the clock went back) at once
-        ((mtime > START_TIME)) || { [ "$SYNC_RECORD" -nt "$SYNC_RECORD_FLASH" ] && ((START_TIME - mtime >= 82800)); } ||
+        ((mtime > START_TIME)) ||
+            { [ "$SYNC_RECORD" -nt "$SYNC_RECORD_FLASH" ] && { [ "$1" = now ] || ((START_TIME - mtime >= 82800)); }; } ||
             return 0
     fi
     if { [ -d "${SYNC_RECORD_FLASH%/*}" ] || mkdir -- "${SYNC_RECORD_FLASH%/*}" 2>/dev/null; } &&
@@ -2269,7 +2269,7 @@ syncRecordSave() {
         return
     fi
     rm -f -- "$tmp"
-    mvlogger "Warning: cannot copy the sync record to $(qp "$SYNC_RECORD_FLASH"): a later run tries again"
+    mvlogger "Warning: cannot copy the sync record to $(qp "$SYNC_RECORD_FLASH"): a later run tries again; after a restart before then, the files synchronized since its last copy there and missing from it are checked again"
 }
 
 # before a run moves a recorded file, whose record lines it drops: its copy on the flash drive still holds them; false
@@ -2411,22 +2411,27 @@ syncRecordLost() {
     done < <(awk -v KEY="$SYNC_RECORD_KEY" '{ sub(KEY, ""); print }' "$SYNC_RECORD" 2>/dev/null)
 }
 
+# takePidFile, freed at exit: no Mover Tuning run nor other move starts while the record changes; false while a run
+# holds the pid file
+holdRun() {
+    takePidFile || return 1
+    # softstop takes this pid for a run's, so its stop file goes with the pid file, as in startRefused
+    trap '[ "$(cat "$PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$PIDFILE" "$SOFTSTOPFILE"' EXIT
+    START_TIME=$(date +%s)
+}
+
 # before Unraid's move, which leaves the record as it is: a file it puts back where a recorded copy was lost would read as
 # that copy, and the prune would remove it. Exits 1, so no move runs, while another move runs, such a key stays or a soft
 # stop was asked for
 forgetRecord() {
-    local pid MOVER_LOG=/dev/null
-    pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
-    # shellcheck disable=SC2009 # share_mover's check: pgrep -f would match any mover, not only this pid
-    if [ -n "$pid" ] && ps h "$pid" | grep -q mover; then
+    # the record's warnings go to the syslog alone, as this path's own lines do
+    local MOVER_LOG=/dev/null LOGLEVEL=1
+    exec >/dev/null
+    # held as start() holds it: no Mover Tuning run, nor another such move, starts while the record changes
+    if ! holdRun; then
         logger -t move -- "Mover Tuning: the move did not start: another move is running"
         exit 1
     fi
-    # held as start() holds it: no Mover Tuning run, nor another such move, starts while the record changes. softstop
-    # takes this pid for a run's, so its stop file goes with the pid file, as in startRefused
-    echo $$ >"$PIDFILE"
-    trap '[ "$(cat "$PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$PIDFILE" "$SOFTSTOPFILE"' EXIT
-    START_TIME=$(date +%s)
     syncRecordForgetLost || exit 1
     [ -e "$SOFTSTOPFILE" ] || exit 0
     logger -t move -- "Mover Tuning: the move did not start: a soft stop was asked for"
@@ -2462,6 +2467,24 @@ syncRecordForgetLost() {
     NOTIFY=$(cfg_read "$MOVERTUNINGCFGFILE" notify)
     unraid_notify "$(translate_text "$template" "$stuck")" failure
     return 1
+}
+
+# at an array stop (event/stopping), the record goes to the flash drive if it changed since its copy there: a restart
+# empties RAM. Never while a run holds the pid file: its moves drop record lines that copy would bring back
+saveRecord() {
+    local MOVER_LOG=/dev/null LOGLEVEL=1
+    exec >/dev/null
+    [ -e "$SYNC_RECORD" ] || [ -e "$SYNC_RECORD.changes" ] || exit 0
+    if ! holdRun; then
+        logger -t move -- "Mover Tuning: the sync record was not copied to the flash drive at the array stop, as a run is in progress: after a restart, the files synchronized since its last copy there and missing from it are checked again"
+        exit 0
+    fi
+    if ! syncRecordRead; then
+        logger -t move -- "Mover Tuning: the sync record $(qp "$SYNC_RECORD") could not be read at the array stop, so it was not copied to the flash drive"
+        exit 0
+    fi
+    syncRecordSave now
+    exit 0
 }
 
 # 0 while $1's size and date are still those of $2, the copy a sync recorded, its birth time, when known, is not after
@@ -4734,14 +4757,11 @@ startRefused() {
 start() {
 
     # Do not start if already running
-    if [ -f $PIDFILE ]; then
-        if ps h $(cat $PIDFILE) | grep -q mover; then
-            echo "mover: already running"
-            exit 1
-        fi
+    if ! takePidFile; then
+        echo "mover: already running"
+        exit 1
     fi
 
-    echo $$ >"$PIDFILE"
     TOTALS_DUE=yes
 
     # Remove any old /var/run/moversoft.stop files
@@ -5417,6 +5437,9 @@ holdmoves)
     ;;
 forgetrecord)
     forgetRecord
+    ;;
+saverecord)
+    saveRecord
     ;;
 status)
     status

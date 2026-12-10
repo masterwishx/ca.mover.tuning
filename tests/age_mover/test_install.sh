@@ -278,6 +278,13 @@ log_lacks "$MIGRATED"
 unset SETUP
 rm -rf /var/local/emhttp
 
+# Unraid runs an event script only when it is executable: a package from a checkout that kept no modes has it 644
+lost_exec_bit() { chmod 644 /usr/local/emhttp/plugins/ca.mover.tuning/event/stopping; }
+SETUP=lost_exec_bit
+run_step "the array stop's event script, its exec bit lost" '' 'logging="yes"' 'version="2026.01.01"'
+check "event/stopping is executable" yes "$([ -x /usr/local/emhttp/plugins/ca.mover.tuning/event/stopping ] && echo yes || echo no)"
+unset SETUP
+
 CASE="the step without cfg.sh"
 rm -rf /boot/config
 mkdir -p "${CFG%/*}"

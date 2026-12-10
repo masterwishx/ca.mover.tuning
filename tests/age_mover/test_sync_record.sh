@@ -1003,7 +1003,7 @@ mk cache sh/n.txt
 : >"${SYNC_RECORD_FLASH%/*}"
 plan sh/n.txt
 run_moves
-log_has "Warning: cannot copy the sync record to \"$SYNC_RECORD_FLASH\": a later run tries again"
+log_has "Warning: cannot copy the sync record to \"$SYNC_RECORD_FLASH\": a later run tries again; after a restart before then, the files synchronized since its last copy there and missing from it are checked again"
 recorded user0/sh/n.txt
 rm "${SYNC_RECORD_FLASH%/*}"
 fresh synchronizeCache yes
@@ -1017,7 +1017,7 @@ on_flash
 mkdir "$SYNC_RECORD_FLASH"
 plan sh/n.txt
 run_moves
-log_has "Warning: cannot copy the sync record to \"$SYNC_RECORD_FLASH\": a later run tries again"
+log_has "Warning: cannot copy the sync record to \"$SYNC_RECORD_FLASH\": a later run tries again; after a restart before then, the files synchronized since its last copy there and missing from it are checked again"
 check "nothing written into it" "" "$(ls -A "$SYNC_RECORD_FLASH")"
 check "no temporary copy left" no "$([ -e "$SYNC_RECORD_FLASH.tmp" ] && echo yes || echo no)"
 recorded user0/sh/n.txt
