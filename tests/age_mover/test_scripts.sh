@@ -805,6 +805,24 @@ wait "$SHARE" 2>/dev/null
 gone "$PIDF"
 rm -rf /tmp/mt_standin
 
+cleared "mover.php's stop with Move now without the filters, of a Mover Tuning run started by the plugin's age_mover link: age_mover's stop ends it" yes \
+    movenow no
+echo 'version="7.2.1"' >>/var/local/emhttp/var.ini
+rm -f "$T/calls"
+# its command line as age_mover's own when started as `age_mover start`: mover /usr/local/sbin/age_mover start
+mkdir -p /tmp/mt_standin/sbin
+printf '#!/bin/bash\nsleep 30\n' >/tmp/mt_standin/sbin/age_mover
+bg mover bash /tmp/mt_standin/sbin/age_mover start
+CLI=$!
+echo "$CLI" >"$PIDF"
+mover_php bash stop
+check "the stop said it stopped" 'mover: stopped' "$(tail -n 1 "$T/php.out")"
+calls
+alive 'the run' "$CLI" no
+wait "$CLI" 2>/dev/null
+gone "$PIDF"
+rm -rf /tmp/mt_standin
+
 cleared "mover.php's stop with Move now without the filters, of Unraid's own mover: Unraid's stop, as before" yes movenow no
 echo 'version="7.2.1"' >>/var/local/emhttp/var.ini
 rm -f "$T/calls"
