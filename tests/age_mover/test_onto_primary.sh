@@ -404,9 +404,25 @@ for inuse in no yes; do
         log_lacks 'Changed while being copied'
     else
         cache_is sh sh/p sh/p/a.txt
-        log_has 'Its copy "/mnt/cache/sh/p/a.txt" is in use, so it stays on the primary as a file apart from "/mnt/disk1/sh/p/a.txt"'
+        log_has 'Its copy "/mnt/cache/sh/p/a.txt" is in use, so it stays on the primary as a file apart from the one on "/mnt/disk1/"'
     fi
 done
+
+# a group's name renamed on the array once linked on the primary: that copy goes too, so the old name does not come back
+start "a move from secondary whose group's name was renamed during the copy leaves no copy under the old name"
+mk disk1 sh/p/a.txt
+ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/b.txt
+for n in a b; do row 'move from secondary' f "sh/p/$n.txt"; done | list
+# shellcheck disable=SC2016 # expanded by the stand-in
+printf '#!/bin/bash\n%q "$@" || exit\ncase "${@: -1}" in /mnt/cache/sh/p/b.txt) mv /mnt/disk1/sh/p/b.txt /mnt/disk1/sh/p/c.txt ;; esac\n' \
+    "$(PATH=${PATH#"$T/bin:"} command -v ln)" >"$T/bin/ln"
+chmod 755 "$T/bin/ln"
+hash -r
+run_moves
+holds disk1 sh sh/p sh/p/a.txt sh/p/c.txt
+cache_is sh sh/p
+counter LINKEDFILES 2
+log_has "Gained a name outside this run's plan during its move (2 names, 1 planned), left for a later run: \"/mnt/disk1/./sh/p/a.txt\""
 
 for mode in no yes; do
     start "a link group whose copies on the primary are separate files stays on the secondary, as linking them would replace one (testmode $mode)" testmode "$mode"

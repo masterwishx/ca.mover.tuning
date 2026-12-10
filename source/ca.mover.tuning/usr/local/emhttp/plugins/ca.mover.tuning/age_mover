@@ -3719,11 +3719,12 @@ logged() {
 # rsync of a move file row's present names, then each source whose copy matches goes, as --remove-source-files did, unless
 # rsync stopped short or the file gained or changed a name meanwhile (names_changed). Returns rsync's code
 rsyncMove() {
-    local f rel to t rc=0
-    local -A made=()
+    local f rel to now copy rc=0 moved=()
+    local -A was=() made=()
     for f in "${present[@]}"; do
         rel=${f#"$SOURCE/./"}
-        [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ] || made[$rel]=$(sizeTime "$SOURCE/$rel")
+        was[$rel]=$(stat -c '%s %.9Y' -- "$SOURCE/$rel" 2>/dev/null)
+        [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ] || made[$rel]=1
     done
     logged "${RSYNC_CMD[@]}" "${present[@]}" "$DESTINATION/" || rc=$?
     # rsync stopped short (an exit other than 23, a file's own error, or 24, vanished names): every source stays
@@ -3732,17 +3733,22 @@ rsyncMove() {
     for f in "${present[@]}"; do
         rel=${f#"$SOURCE/./"}
         to=$DESTINATION/$rel
+        now=$(stat -c '%s %.9Y' -- "$SOURCE/$rel" 2>/dev/null)
+        copy=""
+        [ ! -f "$to" ] || [ -L "$to" ] || copy=$(sizeTime "$to")
+        # as --remove-source-files: a source goes when its copy matches and its size and mtime, to the nanosecond, are as
+        # before the transfer
         if [ "$names_changed" = 0 ]; then
-            ! same_copy "$SOURCE/$rel" "$to" || logged rm -f -- "$SOURCE/$rel"
+            [ -n "$copy" ] && [ -n "$now" ] && [ "$now" = "${was[$rel]}" ] && [ "$copy" = "${now%.*}" ] && moved+=("$SOURCE/$rel")
             continue
         fi
-        # every source stays: a copy this row made where nothing was, still the file as planned or as it is now, goes,
-        # also for a name gone from the source meanwhile
-        t=$(sizeTime "$to")
-        [ -n "${made[$rel]}" ] && [ -f "$to" ] && [ ! -L "$to" ] &&
-            { [ "$t" = "${made[$rel]}" ] || [ "$t" = "$(sizeTime "$SOURCE/$rel")" ]; } && logged rm -f -- "$to" && continue
+        # every source stays: a copy this row made where nothing was, of the file as planned or as it is now, goes, also
+        # for a name gone from the source meanwhile
+        [ -n "${made[$rel]}" ] && [ -n "$copy" ] && { [ "$copy" = "${was[$rel]%.*}" ] || [ "$copy" = "${now%.*}" ]; } &&
+            logged rm -f -- "$to" && continue
         [ ! -e "$SOURCE/$rel" ] || syncRecordKept "$rel" "${SENT[$rel]}"
     done
+    [ ${#moved[@]} -eq 0 ] || logged rm -f -- "${moved[@]}"
     return "$rc"
 }
 
@@ -3761,9 +3767,9 @@ copyFolders() {
     [ ${#dirs[@]} -eq 0 ] || logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/"
 }
 
-# Copies an ontoPrimary row's present names, never over a file: per filesystem, a temporary copy linked (or renamed) to each
-# missing name (DIFFERS: those a different file took meanwhile); a move then removes matching sources, none if DIFFERS has one,
-# installLink failed on one, or the file gained or changed a name during the copy (names_changed)
+# Copies an ontoPrimary row's present names, never over a file: a temporary copy per filesystem, linked (or renamed)
+# to each missing name (DIFFERS: taken by another file); a move removes matching sources, none after DIFFERS, a failed
+# link or a name change
 installNoReplace() {
     local f rel fp why rc=0 lrc=0 removed=0 need=() have=()
     # joined: the filesystems whose temporary name installJoin linked to a copy already there, not a copy of this run;
@@ -3809,10 +3815,10 @@ installNoReplace() {
         [ -n "${moded[$rel]}" ] || continue
         ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || { logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
     done
-    # a copy linked before its source changed, or before the file gained or changed a name, goes again, unless written since,
-    # in use or not checkable, a name of its group left the source, or its removal fails
+    # a copy linked before its source changed, or before the file gained or changed a name (one gone meanwhile too), goes
+    # again, unless written since, in use or not checkable, a name of its group left the source, or its removal fails
     for rel in "${!linked[@]}"; do
-        [ -e "$SOURCE/$rel" ] && { [ "$names_changed" != 0 ] || ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel"; } &&
+        { [ "$names_changed" != 0 ] || { [ -e "$SOURCE/$rel" ] && ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel"; }; } &&
             [ "$(stat -c '%d:%i %s %.9Y' -- "$DESTINATION/$rel" 2>/dev/null)" = "${linked[$rel]}" ] || continue
         if [ "$removed" -gt 0 ]; then
             why="stays, as another name of its group left the source"
@@ -3827,7 +3833,7 @@ installNoReplace() {
             why="could not be removed"
         fi
         if [ "$names_changed" != 0 ]; then
-            mvlogger "Its copy $(qp "$DESTINATION/$rel") $why, so it stays on the primary as a file apart from $(qp "$SOURCE/$rel")"
+            mvlogger "Its copy $(qp "$DESTINATION/$rel") $why, so it stays on the primary as a file apart from the one on $(qp "$SOURCE/")"
             continue
         fi
         mvlogger "Changed while being copied, and its outdated copy on the primary $why: the share shows $(qp "$DESTINATION/$rel") until you remove it; the newer file stays at $(qp "$SOURCE/$rel")"
