@@ -217,12 +217,15 @@ if [ -n "$(cat "${0%/bin/rmdir}/zfs" "${0%/bin/rmdir}/zfs.private" 2>/dev/null |
 fi
 exec /bin/rmdir "$@"
 EOF
-# a path in $T/mounts is mounted: the pools', listed at load and again by begin
+# a path in $T/mounts is mounted: the pools' and, as with the array started, the array's, listed at load and again by
+# begin and share
 cat >"$T/bin/mountpoint" <<'EOF'
 #!/bin/bash
 grep -qsxF -- "${*: -1}" "${0%/bin/mountpoint}/mounts"
 EOF
-pools_mounted() { printf '%s\n' /mnt/cache /mnt/other /mnt/other2 >"$T/mounts"; }
+pools_mounted() { printf '%s\n' /mnt/cache /mnt/other /mnt/other2 /mnt/user0 >"$T/mounts"; }
+# unmounted <path>...: these are not mounted, until begin or share
+unmounted() { local p; for p; do grep -vxF -- "$p" "$T/mounts" >"$T/mounts.new"; mv "$T/mounts.new" "$T/mounts"; done; }
 pools_mounted
 chmod 755 "$T/bin/findmnt" "$T/bin/mountpoint" "$T/bin/zfs" "$T/bin/mount" "$T/bin/umount" "$T/bin/rmdir"
 PATH=$T/bin:$PATH
@@ -468,6 +471,7 @@ share() {
     local use=$2
     shift 2
     rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /var/run/mover.pid /var/run/mover.with_scripts.pid "$T/mdcmd.calls"
+    pools_mounted
     mkdir -p /mnt/cache /mnt/user0 /mnt/disk1 /boot/config/plugins/ca.mover.tuning /boot/config/shares /boot/config/pools /var/local/emhttp \
         /usr/local/emhttp/state
     printf '%s\n' 'shareCacheEnabled="yes"' 'shareMoverLogging="yes"' >/boot/config/share.cfg

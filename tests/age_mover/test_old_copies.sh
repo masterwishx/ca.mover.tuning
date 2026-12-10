@@ -6,8 +6,6 @@
 . "$(dirname "$0")/lib.sh"
 ident_cfg
 
-# as on Unraid with the array started, the array is mounted too
-pools_mounted() { printf '%s\n' /mnt/cache /mnt/other /mnt/other2 /mnt/user0 >"$T/mounts"; }
 LIST=$T/boot/ca.mover.tuning/old-copies.txt
 TITLE='Copies left before the sync record'
 yes='shareUseCache="yes"\nshareCachePool="cache"'
@@ -307,6 +305,8 @@ begin "a pool or the array not mounted: a warning, nothing walked, and the next 
 synced_before
 twin cache sh/new.txt sh/old.txt
 stand_in find "-printf %" "printf '%s\\n' \"\$*\" >>$(printf %q "$T/find.args")"
+# the share loop skips the share too, so nothing may call find
+: >"$T/find.args"
 for up in /mnt/cache /mnt/user0; do
     printf '%s\n' "$up" >"$T/mounts"
     looked

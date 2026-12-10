@@ -74,6 +74,8 @@ SYNC_RECORD_OK=""
 PRUNE_SHARES=""
 # "pool|secondary|share" of each cache:yes share that synchronized before (a lastCacheSync), for listOldCopies
 OLD_COPY_SHARES=""
+# the storage not mounted that skipIfNotMounted's notice named this run, each after a space
+UNMOUNTED_NOTICED=""
 # files listOldCopies listed this run, for reportTotals' notice
 OLDCOPIESLISTED=0
 # a share with more stale copies than PRUNE_MAX, or than PRUNE_FLOOR and a tenth of its recorded ones, removes none
@@ -1499,10 +1501,7 @@ makeShareFolder() {
     local folder=$1 from="" f ds="" out why=""
     shift
     for f; do [ -d "$f" ] && from=$f && break; done
-    # a pool not mounted leaves its mount folder in RAM
-    if ! mountpoint -q "/mnt/$PRIMARYSTORAGENAME"; then
-        why="/mnt/$PRIMARYSTORAGENAME is not mounted"
-    elif [ "$TESTMODE" = yes ]; then
+    if [ "$TESTMODE" = yes ]; then
         mvlogger "TEST MODE: Would create $(qp "$folder") for the files that come to it"
         return 0
     # a name with a character Unraid's share page calls restricted on ZFS, as an older share's can have, gets a plain folder
@@ -1560,9 +1559,21 @@ anySync() {
     return 1
 }
 
-# true when storage $1 is a pool removed from the server: no folder under /mnt and no pool settings, which a pool that failed
-# to mount keeps
-storageGone() { [ "$1" != user0 ] && [ ! -d "/mnt/$1" ] && ! poolNames | grep -qxF -- "$1"; }
+# true when the share loop skips its share, with storage $1 or $2 not mounted: logged, noticed once a run for each; a cache:yes
+# share that synchronizes holds every last sync date, as its folders sync by date alone
+skipIfNotMounted() {
+    local store text="%s is not mounted: Mover Tuning skips the shares that use it and moves none of their files."
+    store=$(notMounted "$@") || return 1
+    if [[ "$UNMOUNTED_NOTICED " == *" $store "* ]]; then
+        mvlogger "$(fill_template "$text" "/mnt/$store")"
+    else
+        UNMOUNTED_NOTICED+=" $store"
+        mvlogger_t "$text" "warning" "/mnt/$store"
+    fi
+    mvlogger "=> Skipping"
+    [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] && SYNCFAILED=1
+    return 0
+}
 
 createFilteredFilelist() {
     local why names
@@ -1642,14 +1653,14 @@ createFilteredFilelist() {
         [ "$SHAREUSECACHE" = yes ] && [ "${LASTCACHESYNC:-0}" != 0 ] && ! storageGone "$PRIMARYSTORAGENAME" &&
             ! storageGone "$SECONDARYSTORAGENAME" && OLD_COPY_SHARES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME"$'\n'
 
-        # Check if the storage exists
-        if [ ! -d "/mnt/$PRIMARYSTORAGENAME" ]; then
-            # Do not process this pool if path does not exist
+        # a pool removed from the server; one that failed to mount keeps its settings and is skipped below
+        if storageGone "$PRIMARYSTORAGENAME"; then
             mvlogger "$(qp "/mnt/$PRIMARYSTORAGENAME") does not exist. Is the pool still used? Consider removing $SHARECFG if not."
             mvlogger "Tip: Safely remove unused shares via the Unraid Shares -> Clean Up button."
             mvlogger "=> Skipping"
             continue # Move to the next iteration of the loop
         fi
+        skipIfNotMounted "$PRIMARYSTORAGENAME" "$SECONDARYSTORAGENAME" && continue
 
         pool_usage "$PRIMARYSTORAGENAME"
 
@@ -2946,11 +2957,9 @@ listOldCopies() {
     mvlogger "$(titleLine 'Copies left before the sync record' '-')"
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
-        for store in "$pool" "$secondary"; do
-            mountpoint -q "/mnt/$store" && continue
-            mvlogger "Warning: [$share] cannot look for copies left before the sync record: $(qp "/mnt/$store") is not mounted. The next run tries again"
-            return 0
-        done
+        store=$(notMounted "$pool" "$secondary") || continue
+        mvlogger "Warning: [$share] cannot look for copies left before the sync record: $(qp "/mnt/$store") is not mounted. The next run tries again"
+        return 0
     done <<<"$OLD_COPY_SHARES"
     if ! mkdir -p -- "$dir" 2>/dev/null; then
         mvlogger "Warning: cannot make $(qp "$dir") for the list of copies left before the sync record: the next run tries again"

@@ -214,6 +214,7 @@ gone "$PIDF"
 # after the settings are read: the scripts' too
 scripts_case 'a run that cannot start (one pool, /mnt/user0 not mounted): neither script runs'
 rm /boot/config/pools/fast.cfg
+unmounted /mnt/user0
 start_run
 ended 5
 log_has 'Fatal error: cache not present, or only cache present, and less than 2 pools set up.'

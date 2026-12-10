@@ -221,13 +221,6 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
     if [ -z "$PRIMARYSTORAGENAME" ]; then
         PRIMARYSTORAGENAME="user0"
     fi
-    # Check if the storage exists
-    if [ ! -d "/mnt/$PRIMARYSTORAGENAME" ]; then
-        # Do not process this pool if path does not exist
-        mvlogger "$(qp "/mnt/$PRIMARYSTORAGENAME") does not exist. Is the pool still used? Consider removing $SHARECFG if not."
-        mvlogger "=> Skipping"
-        exit
-    fi
 
     # Determine secondary storage
     SECONDARYSTORAGENAME=$(grep "shareCachePool2=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
@@ -237,6 +230,18 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         else
             SECONDARYSTORAGENAME="user0"
         fi
+    fi
+
+    # a pool removed from the server; one that failed to mount keeps its settings and is skipped below
+    if storageGone "$PRIMARYSTORAGENAME"; then
+        mvlogger "$(qp "/mnt/$PRIMARYSTORAGENAME") does not exist. Is the pool still used? Consider removing $SHARECFG if not."
+        mvlogger "=> Skipping"
+        exit
+    fi
+    if store=$(notMounted "$PRIMARYSTORAGENAME" "$SECONDARYSTORAGENAME"); then
+        mvlogger "$(qp "/mnt/$store") is not mounted: the share is skipped and none of its files are moved."
+        mvlogger "=> Skipping"
+        exit
     fi
 
     # Print pool info:

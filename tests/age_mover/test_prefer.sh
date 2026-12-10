@@ -40,7 +40,7 @@ begin "Rebalance moves a cache:prefer share's file on another pool to its pool, 
     rebalanceShares yes
 mkdir -p /mnt/cache/sh
 mk other sh/f.txt
-planned "$prefer"'\nshareCachePool2="fast"' "move unattended to primary|/mnt/other|/mnt/cache|sh/f.txt"
+planned "$prefer"'\nshareCachePool2="other2"' "move unattended to primary|/mnt/other|/mnt/cache|sh/f.txt"
 content_is /mnt/cache/sh/f.txt x
 holds other sh
 plan_log_lacks 'Created'
@@ -70,8 +70,8 @@ for second in array pool; do
         planned "$prefer" ""
         plan_log_has 'Nothing to bring back: this cache:prefer share has no files on the array (no "sh" folder on any array disk).'
     else
-        planned "$prefer"'\nshareCachePool2="fast"' ""
-        plan_log_has 'Nothing to bring back: this cache:prefer share has no files on secondary storage ("/mnt/fast/sh" does not exist).'
+        planned "$prefer"'\nshareCachePool2="other2"' ""
+        plan_log_has 'Nothing to bring back: this cache:prefer share has no files on secondary storage ("/mnt/other2/sh" does not exist).'
     fi
     check "the list holds no file" 1 "$(wc -l <"$T/filtered")"
 done
@@ -119,7 +119,7 @@ planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/f.txt"
 plan_log_lacks 'Would create'
 
 # chown: the stand-in fails on the new folder
-for fail in zfs unmounted unlisted mkdir chown pool-unmounted; do
+for fail in zfs unmounted unlisted mkdir chown; do
     begin "a cache:prefer share whose folder cannot be made on its pool ($fail) is skipped with a warning, its file left on the array"
     mk disk1 sh/f.txt
     printf '/mnt/cache\n' >"$T/zfs"
@@ -150,10 +150,6 @@ for fail in zfs unmounted unlisted mkdir chown pool-unmounted; do
         printf '#!/bin/bash\ncase "$*" in *" -- /mnt/cache/sh") echo "chown: changing ownership of %s: Operation not permitted" >&2; exit 1 ;; esac\nexec %q "$@"\n' \
             "'/mnt/cache/sh'" "$(PATH=${PATH#"$T/bin:"} command -v chown)" >"$T/bin/chown" && chmod 755 "$T/bin/chown" && hash -r
         why="chown: changing ownership of '/mnt/cache/sh': Operation not permitted"
-        ;;
-    pool-unmounted)
-        : >"$T/mounts"
-        why="/mnt/cache is not mounted"
         ;;
     esac
     planned "$prefer" ""
