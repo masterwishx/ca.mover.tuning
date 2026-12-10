@@ -132,13 +132,13 @@ mvlogger "$(titleLine "Global settings" '-')"
 getMoverSettings $MOVERTUNINGCFGFILE
 
 shopt -s nullglob
-POOLCFGS=(/boot/config/pools/*.cfg)
+mapfile -t POOLS < <(poolNames)
 # Only start if cache enabled and present
-if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ ${#POOLCFGS[@]} -lt 2 ]; then
+if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ ${#POOLS[@]} -lt 2 ]; then
     mvlogger "Fatal error: cache not enabled and less than 2 pools set up."
     exit 4
 fi
-if ! mountpoint -q /mnt/user0 && [ ${#POOLCFGS[@]} -lt 2 ]; then
+if ! mountpoint -q /mnt/user0 && [ ${#POOLS[@]} -lt 2 ]; then
     mvlogger "Fatal error: cache not present, or only cache present, and less than 2 pools set up."
     exit 5
 fi
@@ -265,9 +265,7 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
             # "cache=prefer": the share's folder on each array disk and each other pool, never on a mount such as
             # Unassigned Devices' that only shares its name, for the move to the primary
             paths=()
-            for dir in /mnt/disk[0-9] /mnt/disk[1-9][0-9] "${POOLCFGS[@]}"; do
-                dir=/mnt/${dir##*/}
-                dir=${dir%.cfg}
+            for dir in /mnt/disk[0-9] /mnt/disk[1-9][0-9] "${POOLS[@]/#//mnt/}"; do
                 if [ -d "$dir/$SHARENAME" ] && [ "$dir/$SHARENAME" != "/mnt/$PRIMARYSTORAGENAME/$SHARENAME" ]; then
                     paths+=("$dir/$SHARENAME")
                 fi

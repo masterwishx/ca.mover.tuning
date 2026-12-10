@@ -1,12 +1,12 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # the settings set here are read by age_mover's functions, sourced from funcs.sh
 # Sourced by test_*.sh: each age_mover case runs the real processTheMoves with real rsync and the shipped default.cfg read by the real
-# getMoverSettings; Unraid's move, notify, findmnt, zfs, mount, umount and rmdir are stand-ins. It deletes the folders in ROOTS.
+# getMoverSettings; Unraid's move, notify, findmnt, mountpoint, zfs, mount, umount and rmdir are stand-ins. It deletes the folders in ROOTS.
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PLUGIN=$HERE/../../source/ca.mover.tuning/usr/local/emhttp/plugins/ca.mover.tuning
 AM=${AM:-$PLUGIN/age_mover}
 T=${T:-/tmp/age_mover_test} # test_folders.sh runs its plain-user half with its own T
-ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other /mnt/other2)
+ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other /mnt/other2 /mnt/none)
 
 # a mount at or under /mnt or /tmp (the test folders, and the sync record's) would put the host's files under the wipe,
 # and one at a stand-in's path or above it the host's own under the stand-in; an unreadable mount table refuses too
@@ -95,6 +95,16 @@ case "$*" in
 # $T/zfs.children holds the children and snapshots
 "list -r -H -t filesystem,volume,snapshot -o name "*)
     echo "$n"; cat "$d/zfs.children" 2>/dev/null || :
+    ;;
+# a pool 10% used of 1 TB
+"list -Hpo available,used "*) printf '900000000000\t100000000000\n' ;;
+# create makes the dataset's folder under its parent's mountpoint, and lists it; with $T/zfs.unmounted, as under a parent
+# whose canmount is off, neither
+"create "*)
+    p=$(awk -F'\t' -v n="${n%/*}" '(NF > 1 ? $2 : substr($1, 6)) == n { print $1; exit }' "$d/zfs" 2>/dev/null)
+    [ -n "$p" ] || { echo "cannot create '$n': parent does not exist" >&2; exit 1; }
+    [ ! -e "$d/zfs.unmounted" ] || exit 0
+    mkdir -- "$p/${n##*/}" && printf '%s\t%s\n' "$p/${n##*/}" "$n" >>"$d/zfs"
     ;;
 # unmount unlists the dataset and hides its files, keeping its folder; mount lists it and brings them back, hiding,
 # as an overlay mount does, what the folder gained meanwhile, and fails while mount has it at a private folder. The
@@ -190,7 +200,12 @@ if [ -n "$(cat "${0%/bin/rmdir}/zfs" "${0%/bin/rmdir}/zfs.private" 2>/dev/null |
 fi
 exec /bin/rmdir "$@"
 EOF
-chmod 755 "$T/bin/findmnt" "$T/bin/zfs" "$T/bin/mount" "$T/bin/umount" "$T/bin/rmdir"
+# a path in $T/mounts is mounted: begin lists the pools'; with no list (a suite with no begin), none is
+cat >"$T/bin/mountpoint" <<'EOF'
+#!/bin/bash
+grep -qsxF -- "${*: -1}" "${0%/bin/mountpoint}/mounts"
+EOF
+chmod 755 "$T/bin/findmnt" "$T/bin/mountpoint" "$T/bin/zfs" "$T/bin/mount" "$T/bin/umount" "$T/bin/rmdir"
 PATH=$T/bin:$PATH
 export NOTIFY_LOG=$T/notify
 
@@ -212,7 +227,8 @@ notices() { check "notices" "$1" "$(cat "$NOTIFY_LOG" 2>/dev/null)"; }
 awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) \{/,/^\}/' "$AM" >"$T/funcs.sh"
 . "$PLUGIN/cfg.sh"
 . "$T/funcs.sh"
-grep -E '^[A-Z_]+=(-?[0-9]+|"")$' "$AM" >"$T/globals.sh"
+# -g: fresh sources them inside a function
+{ grep -E '^[A-Z_]+=(-?[0-9]+|"")$' "$AM"; sed -En 's/^declare -A ([A-Z_]+=\(\))$/declare -gA \1/p' "$AM"; } >"$T/globals.sh"
 if ! declare -F processTheMoves getMoverSettings >/dev/null; then
     echo "lib.sh: processTheMoves or getMoverSettings did not load from $AM" >&2
     exit 2
@@ -221,7 +237,7 @@ LOGFOLDER=$T MOVER_LOG=$T/log MOVER_DEBUG_LOG=$T/dlog
 MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTSTOPFILE=$T/softstop SOFTSTOP_ACK=false
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
-SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz PRUNE_POOLS=$T/pools
+SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz POOLCFG_DIR=$T/pools
 SYNC_RECORD_UNTRUSTED=$T/untrusted
 eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
@@ -266,6 +282,7 @@ begin() {
         "$SYNC_RECORD_UNTRUSTED" "$T/fstypes"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
     mkdir -p /mnt/cache /mnt/user0 "$T/boot"
+    printf '%s\n' /mnt/cache /mnt/other /mnt/other2 >"$T/mounts"
     fresh "$@"
 }
 
@@ -315,7 +332,7 @@ row() {
     local from to p m i n s
     case "$1" in
     "keep on primary") from=/mnt/cache to=none ;;
-    *"from primary" | "sync unattended to secondary") from=/mnt/cache to=/mnt/user0 ;;
+    *"from primary") from=/mnt/cache to=/mnt/user0 ;;
     *"from secondary") from=/mnt/disk1 to=/mnt/cache; [ -e "/mnt/disk2/$3" ] && from=/mnt/disk2 ;;
     "move unattended to primary") from=/mnt/other to=/mnt/cache ;;
     *) from=/mnt/other to=/mnt/user0 ;;
@@ -332,21 +349,19 @@ list() {
         echo "list: awk or the write of the action list failed" >>"$T/row_error"
 }
 
-# run_moves [stderr]: processTheMoves after the totals the planner counts per direction (a staged move to the primary is
-# counted by its sync row); stderr must be exactly the given text, nothing by default. START_AT dates the run's start
+# run_moves [stderr]: processTheMoves after the totals the planner counts per direction; stderr must be exactly the given
+# text, nothing by default. START_AT dates the run's start
 run_moves() {
     read -r TOTALPRIMARYFILES TOTALPRIMARYFOLDERS TOTALPRIMARYSIZE TOTALSECONDARYFILES TOTALSECONDARYFOLDERS TOTALSECONDARYSIZE \
         TOTALUNATTENDEDFILES TOTALUNATTENDEDFOLDERS TOTALUNATTENDEDSIZE < <(awk -F'|' '
-        function path(  p, i) { p = $15; for (i = 16; i <= NF; i++) p = p "|" $i; return p }
-        NR == FNR { if ($11 == "sync unattended to secondary") staged[path()] = 1; next }
-        FNR == 1 { next }
+        NR == 1 { next }
         { d = "" }
         $11 == "move from primary" || $11 == "sync from primary" || $11 == "sync unrecorded from primary" { d = "p" }
-        $11 == "move from secondary" || $11 == "sync from secondary" { d = "s" }
-        $11 ~ /unattended/ && !($11 == "move unattended to primary" && (path() in staged)) { d = "u" }
+        $11 == "move from secondary" { d = "s" }
+        $11 ~ /unattended/ { d = "u" }
         d != "" { n[d ($14 == "d" ? "d" : "f")]++; sz[d] += $5 }
         END { print n["pf"] + 0, n["pd"] + 0, sz["p"] + 0, n["sf"] + 0, n["sd"] + 0, sz["s"] + 0, n["uf"] + 0, n["ud"] + 0, sz["u"] + 0 }
-    ' "$MOVER_ACTIONLIST" "$MOVER_ACTIONLIST")
+    ' "$MOVER_ACTIONLIST")
     TOTALFILES=$((TOTALPRIMARYFILES + TOTALSECONDARYFILES + TOTALUNATTENDEDFILES))
     TOTALFOLDERS=$((TOTALPRIMARYFOLDERS + TOTALSECONDARYFOLDERS + TOTALUNATTENDEDFOLDERS))
     START_TIME=${START_AT:-$EPOCHSECONDS}
@@ -356,11 +371,31 @@ run_moves() {
     (
         cd "$T/cwd" || exit
         processTheMoves
-        while IFS='=' read -r v _; do printf '%s=%q\n' "$v" "${!v}"; done <"$T/globals.sh" >"$T/counters"
+        while IFS='=' read -r v _; do [[ $v == declare* ]] || printf '%s=%q\n' "$v" "${!v}"; done <"$T/globals.sh" >"$T/counters"
     ) >"$T/out" 2>"$T/err"
     check "the rows were built and processTheMoves returned with $([ -n "${1:-}" ] && echo the expected text || echo nothing) on stderr" "${1:-}" \
         "$(cat "$T/row_error" "$T/err" 2>/dev/null; [ -f "$T/counters" ] || echo "processTheMoves did not return")"
     [ ! -f "$T/counters" ] || . "$T/counters"
+}
+
+# planned <share cfg lines> <actions>: the real share loop and planner on share sh, with pools cache and other (other2
+# is a mount that is not a pool), then the moves
+planned() {
+    rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST"
+    mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
+    touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/other.cfg"
+    : >"$T/held"
+    (
+        # shellcheck disable=SC2034 # read by createFilteredFilelist and decideMoveActions
+        CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
+        createFilteredFilelist && decideMoveActions
+    ) >/dev/null 2>"$T/plan.err"
+    cp "$MOVER_LOG" "$T/plan.log" 2>/dev/null || : >"$T/plan.log"
+    check "the share loop and planner wrote nothing on stderr" "" "$(cat "$T/plan.err")"
+    check "the planner's actions" "$2" "$(awk -F'|' 'NR > 1 { print $11 "|" $12 "|" $13 "|" $15 }' "$MOVER_ACTIONLIST" 2>/dev/null)"
+    run_moves
+    check "nothing is written to /mnt/none" no "$([ -e /mnt/none ] && echo yes || echo no)"
+    rm -rf "$POOLCFG_DIR"
 }
 
 check() { # check <what> <expected> <got>
@@ -392,6 +427,9 @@ counter() { check "$1 is $2" "$2" "${!1}"; }
 log() { sed -E 's/^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} //' "$MOVER_LOG"; }
 log_has() { check "log has: $1" 1 "$(log | grep -cF -- "$1" | sed 's/^[1-9][0-9]*$/1/')"; }
 log_lacks() { check "log lacks: $1" 0 "$(log | grep -cF -- "$1")"; }
+# plan_log_has / plan_log_lacks <text>: the log of planned's share loop and planner, which run_moves starts over
+plan_log_has() { check "the planning log has: $1" 1 "$(grep -cF -- "$1" "$T/plan.log" | sed 's/^[1-9][0-9]*$/1/')"; }
+plan_log_lacks() { check "the planning log lacks: $1" 0 "$(grep -cF -- "$1" "$T/plan.log")"; }
 log_count() { check "log has $1 lines with: $2" "$1" "$(log | grep -cF -- "$2")"; }
 dlog_has() { check "debug log has: $1" 1 "$(grep -cF -- "$1" "$MOVER_DEBUG_LOG" | sed 's/^[1-9][0-9]*$/1/')"; }
 dlog_lacks() { check "debug log lacks: $1" 0 "$(grep -cF -- "$1" "$MOVER_DEBUG_LOG")"; }

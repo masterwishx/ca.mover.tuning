@@ -10,7 +10,9 @@
 %s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=Mover Tuning 插件未能移动/同步 %s 个文件和 %s 个文件夹，共 %s。
 %s files and %s folders were movedsynced, but rsync reported errors for them If Mover Tuning logs its actions, its log has the errors=%s 个文件和 %s 个文件夹已移动/同步，但 rsync 报告了错误。如果 Mover Tuning 记录其操作，日志中有这些错误。
 %s files were not synchronized something else is already in their place or on their way on the secondary storage If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s 个文件未同步：次存储上它们的位置或路径上已有其他内容。如果 Mover Tuning 记录其操作，日志会显示是什么挡住了它们，每次运行最多 100 个名称。
-%s files were not moved or synchronized to the primary storage something else is already in their place there, and the share shows that If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s 个文件未移动或同步到主存储：那里的相同位置已有其他内容，共享显示的是该内容。如果 Mover Tuning 记录其操作，日志会显示是什么挡住了它们，每次运行最多 100 个名称。
+%s files were not moved to the primary storage something else is already in their place there, and the share shows that If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s 个文件未移动到主存储：那里的相同位置已有其他内容，共享显示的是该内容。如果 Mover Tuning 记录其操作，日志会显示是什么挡住了它们，每次运行最多 100 个名称。
+Share %s was skipped its folder %s on the primary storage was missing, and creating it failed %s Its files stay where they are=共享 %s 已跳过：其在主存储上的文件夹 %s 不存在，且创建失败（%s）。其文件保留在原处。
+Mover Tuning found %s, a folder in RAM, not a disk or pool anything in it is lost at the next reboot Earlier versions of Mover Tuning moved files of cacheno shares there when rebalancing move them back to their shares now=Mover Tuning 发现了 %s，它是内存中的文件夹，不是磁盘或池：其中的所有内容会在下次重启时丢失。早期版本的 Mover Tuning 在重新平衡时会把 cache:no 共享的文件移到那里：请立即将它们移回各自的共享。
 Action=操作
 a file is hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=其下有文件被遮盖：停止向该共享写入，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=已重新挂载，但对挂载期间写入 %s 的文件的检查被中断，其下可能有文件被遮盖：停止向该共享写入，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
@@ -392,7 +394,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_sizefsync_plug:
-> 选择<strong>是</strong>后，cache:yes 共享中保留在主存储上的文件同步到次存储时，只复制小于下方大小（<strong>MiB</strong>）的文件。仅在<strong>主存储文件同步到次存储</strong>设为<strong>是</strong>时有效，重新同步时同样适用。移回 cache:prefer 共享的文件和重新平衡的文件不受限制。
+> 选择<strong>是</strong>后，cache:yes 共享中保留在主存储上的文件同步到次存储时，只复制小于下方大小（<strong>MiB</strong>）的文件。仅在<strong>主存储文件同步到次存储</strong>设为<strong>是</strong>时有效，重新同步时同样适用。
 :end
 
 :mover_tune_sizeinmsync_plug:
@@ -447,7 +449,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 
 :mover_tune_movefilestool_plug:
 <p>选择应用<strong>插件过滤器</strong>时用于移动文件的工具，可以在 <strong>Rsync</strong> 和 Unraid 内置的文件移动工具<strong>移动</strong>之间选择。</p>
-<p><strong>移动</strong> - 使用 Unraid 内置的文件移动工具移动文件，但文件同步仍使用 <strong>Rsync</strong>。</p>
+<p><strong>移动</strong> - 使用 Unraid 内置的文件移动工具移动文件，但文件同步仍使用 <strong>Rsync</strong>；将文件移到已有相同文件的主存储池时也使用 <strong>Rsync</strong>，因为 Unraid 的工具会将其留在原处。</p>
 <p><strong>Rsync</strong> - 文件移动和同步都使用 Rsync。</p>
 <p><strong>暂停</strong>会立即暂停 <strong>Rsync</strong> 复制；使用 <strong>Move</strong> 时，会等当前文件完成后再暂停。</p>
 :end
@@ -481,6 +483,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 <p><u>注意：</u></p>
 <ul>
   <li><strong>仅</strong>运行后仍留在缓存池中的<strong>文件</strong>会被<strong>同步</strong>。</li>
+  <li>Mover 将 cache:prefer 共享的文件移回主存储时，只会移动，从不复制。如果主存储上已有相同的文件（例如早期版本复制的），Mover 在移动该文件时会删除次存储上的副本。</li>
   <li>文件在上次同步后被修改时会同步；无论其日期如何，Mover 尚未记录它的副本（例如被重命名的文件，或以旧日期复制进来的新文件），或它与已记录的副本不再一致（例如被旧日期文件替换的文件；开启“使用状态更改时间（CTIME）”或“使用访问时间（ATIME）”时，只能发现大小的变化）时，也会同步。没有记录时（例如首次运行），它会把每个文件检查一次；这次运行可能与重新同步一样耗时。记录保存在内存中，并在闪存盘上留有一份副本：当记录有变化且副本已存在约一天时，或运行移动了已同步的文件或不再跟踪某个已同步文件时，运行会更新该副本；重启后，记录会恢复为该副本，因此自该副本以来同步的文件可能会被再次同步。如果运行开始时无法读取记录，这次运行只按日期选择文件（重新同步时选择全部文件），且不记录任何内容；如果运行期间无法更新记录，这次运行仍会同步已选择的文件，但不再记录。无论哪种情况，一旦之后有运行移动了文件，该记录都会在任何运行再次读取它之前被删除，那次运行将如同重启后一样开始。闪存盘上的副本无法删除时，运行不会删除次存储上的任何副本；如果运行将要移动已同步的文件（无法读取记录时为任何文件），则这次运行不移动任何文件，但仍会同步。</li>
   <li>仅因没有已记录副本而同步的文件，绝不会替换次存储上已在其位置、或在其路径上某个文件夹位置的其他内容：它保持原样；如果 Mover Tuning 记录其操作，日志会列出它（每次运行最多列出 100 个名称，其余只给出数量）。将次存储上挡路的内容移走即可同步该文件。</li>
   <li>设置年龄过滤后，新文件要等到超过过滤天数后才首次同步。“全部移动”运行会忽略该过滤：它留在主存储上的文件（例如正在使用的文件）可能不论年龄都会被同步。</li>

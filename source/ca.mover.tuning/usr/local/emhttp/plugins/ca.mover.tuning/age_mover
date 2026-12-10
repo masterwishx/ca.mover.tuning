@@ -70,8 +70,6 @@ PRUNE_SHARES=""
 # a share with more stale copies than PRUNE_MAX, or than PRUNE_FLOOR and a tenth of its recorded ones, removes none
 PRUNE_MAX=100
 PRUNE_FLOOR=10
-# the pools Unraid configures, one <name>.cfg each: a stale copy whose file is still on another pool of its share stays
-PRUNE_POOLS="/boot/config/pools"
 # set once syncRecordPruneUnsave cannot remove the record's copy on the flash drive: the prune changes nothing more
 PRUNE_STUCK=""
 # a run's log names at most this many files left for a different file in their place, and as many stale copies kept
@@ -127,6 +125,7 @@ TOOLERRORFOLDERS=0
 VANISHEDFILES=0
 VANISHEDFOLDERS=0
 INUSEFILES=0
+UNCHECKEDFILES=0
 SYNCCONFLICTFILES=0
 PRIMARYCONFLICTFILES=0
 STALEREMOVED=0
@@ -1341,7 +1340,7 @@ copyHold() {
 }
 
 # While tool $1 copies the current row for the run's process $4: each second, holds an rsync copy while the run is
-# paused, and every 5 s rewrites the progress rows for counted file $3 of $2 bytes. Unraid move copies inside shfs, which
+# paused, and every 5 s rewrites the progress rows for file $3 of $2 bytes. Unraid move copies inside shfs, which
 # serves every share, so its copy is never held: the run holds before its next row. move advances in steps of up to
 # 2 GiB; rsync as it reads.
 copyWatch() {
@@ -1369,13 +1368,13 @@ copyWatch() {
     done
 }
 
-# Runs copyWatch while tool $1 moves or syncs the current row, whose present names follow; only a counted file shows
+# Runs copyWatch while tool $1 moves or syncs the current row, whose present names follow; only a file row shows
 # its bytes. copyWatchStop must end it before the next status write, so the two never write at once.
 copyWatchStart() {
     # the run's process here: inside the & below, $BASHPID is the watcher's own
     local file="" run=$BASHPID
     COPY_WATCH=""
-    if [ "$MOVER_PROGRESS" != no ] && [ "$FILETYPE" = f ] && [ "$STAGE_ROW" = 0 ] && [ $# -ge 2 ]; then
+    if [ "$MOVER_PROGRESS" != no ] && [ "$FILETYPE" = f ] && [ $# -ge 2 ]; then
         file=${2//\/.\//\/}
     fi
     if [ -z "$file" ] && [ "$1" != rsync ]; then
@@ -1424,8 +1423,51 @@ removeStaleTemp() {
     fi
 }
 
+# notifies each run while /mnt/none, a folder in RAM and not a mount, holds anything
+warnRamFolder() {
+    [ -d /mnt/none ] && ! mountpoint -q /mnt/none || return 0
+    # an error from find counts as found: only an empty folder stays quiet
+    [ -n "$(find /mnt/none -mindepth 1 -maxdepth 1 -print -quit 2>&1)" ] || return 0
+    mvlogger_t "Mover Tuning found %s, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now." "failure" "/mnt/none"
+}
+
 # prints 1 when the list holds modified times, as it does unless the CTIME or ATIME setting in force is on
 listsMtime() { [ "$CTIME" = yes ] || [ "$ATIME" = yes ] || echo 1; }
+
+# makes share folder $1 on the primary for moves onto it, a dataset on a ZFS pool when its name allows, with the owner
+# and mode of the first of folders $2... that is there; keeps one another process made first; else warns and returns 1
+makeShareFolder() {
+    local folder=$1 from="" f ds="" out why=""
+    shift
+    for f; do [ -d "$f" ] && from=$f && break; done
+    # a pool not mounted leaves its mount folder in RAM
+    if ! mountpoint -q "/mnt/$PRIMARYSTORAGENAME"; then
+        why="/mnt/$PRIMARYSTORAGENAME is not mounted"
+    elif [ "$TESTMODE" = yes ]; then
+        mvlogger "TEST MODE: Would create $(qp "$folder") for the files that come to it"
+        return 0
+    # a name with a character Unraid's share page calls restricted on ZFS, as an older share's can have, gets a plain folder
+    elif ! is_zfs_pool "$PRIMARYSTORAGENAME" || ! [[ $SHARENAME =~ ^[A-Za-z0-9._-]+$ ]]; then
+        out=$(mkdir -- "$folder" 2>&1) || why=${out:-mkdir failed}
+    elif ! ds=$(zfs_dataset_at "/mnt/$PRIMARYSTORAGENAME"); then
+        why="no ZFS dataset is mounted at /mnt/$PRIMARYSTORAGENAME"
+    elif ! out=$(zfs create "$ds/$SHARENAME" 2>&1); then
+        why="zfs: $(zfs_reason "$out")"
+    elif [ ! -d "$folder" ]; then
+        why="ZFS dataset [$ds/$SHARENAME] is not mounted there"
+    fi
+    # made meanwhile by another process, such as a write through /mnt/user
+    [ -n "$why" ] && [ -d "$folder" ] && return 0
+    if [ -z "$why" ] && ! out=$({ chown --reference="$from" -- "$folder" && chmod --reference="$from" -- "$folder"; } 2>&1); then
+        why=${out:-chown or chmod failed}
+    fi
+    if [ -n "$why" ]; then
+        mvlogger_t "Share %s was skipped: its folder %s on the primary storage was missing, and creating it failed (%s). Its files stay where they are." \
+            "warning" "$SHARENAME" "$folder" "$why"
+        return 1
+    fi
+    mvlogger "Created $(qp "$folder")${ds:+ as ZFS dataset [$ds/$SHARENAME]} for the files that come to it"
+}
 
 createFilteredFilelist() {
     local why names
@@ -1483,9 +1525,9 @@ createFilteredFilelist() {
         # decideMoveActions takes each share's Synchronize setting, mark and list time kind from here
         SHARE_SYNC_SETTINGS+="$SYNCHRONIZECACHE|$LASTCACHESYNC|$(listsMtime)|$SHARENAME"$'\n'
 
-        # Determine primary storage
+        # Determine primary storage: a cache:no share's is the array, whatever pool its settings kept
         PRIMARYSTORAGENAME=$(grep "shareCachePool=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
-        if [ -z "$PRIMARYSTORAGENAME" ]; then
+        if [ -z "$PRIMARYSTORAGENAME" ] || [ "$SHAREUSECACHE" = "no" ]; then
             PRIMARYSTORAGENAME="user0"
         fi
         # Check if the storage exists
@@ -1497,14 +1539,12 @@ createFilteredFilelist() {
             continue # Move to the next iteration of the loop
         fi
 
-        # Determine secondary storage
+        # Determine secondary storage: a cache:only or cache:no share has none, whatever pool its settings kept
         SECONDARYSTORAGENAME=$(grep "shareCachePool2=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
-        if [ -z "$SECONDARYSTORAGENAME" ]; then
-            if [ "$SHAREUSECACHE" = "only" ] || [ "$SHAREUSECACHE" = "no" ]; then
-                SECONDARYSTORAGENAME="none"
-            else
-                SECONDARYSTORAGENAME="user0"
-            fi
+        if [ "$SHAREUSECACHE" = "only" ] || [ "$SHAREUSECACHE" = "no" ]; then
+            SECONDARYSTORAGENAME="none"
+        elif [ -z "$SECONDARYSTORAGENAME" ]; then
+            SECONDARYSTORAGENAME="user0"
         fi
 
         pool_usage "$PRIMARYSTORAGENAME"
@@ -1523,22 +1563,19 @@ createFilteredFilelist() {
         mvlogger "Primary storage: $PRIMARYSTORAGENAME (${POOLFSTYPE:-unknown}) - size: $(bytes_to_human $POOLSIZE) - used: $POOLPCTUSED % ($(bytes_to_human $POOLBYTEUSED))"
         mvlogger "Secondary storage: $SECONDARYSTORAGENAME"
 
-        # Find unattended storage for a share when rebalancing shares
+        # Find unattended storage for a share when rebalancing shares: its folder on another pool and, for a share
+        # without the array, on an array disk; never on a mount such as Unassigned Devices' that only shares its name
+        UNATTENDEDSTORAGE=""
         if [ "$REBALANCESHARES" = "yes" ]; then
-            if [ "$PRIMARYSTORAGENAME" = "user0" ] || [ "$SECONDARYSTORAGENAME" = "user0" ]; then
-                UNATTENDEDSTORAGE=$(find /mnt -type d -name "$SHARENAME" \
-                    -not -path "/mnt/$PRIMARYSTORAGENAME/*" \
-                    -not -path "/mnt/$SECONDARYSTORAGENAME/*" \
-                    -not -path "/mnt/user*" \
-                    -not -path "/mnt/disk[0-9]/*" -not -path "/mnt/disk[0-9][0-9]/*" \
-                    -maxdepth 2 | cut -d'/' -f3 | tr '\n' ' ')
-            else
-                UNATTENDEDSTORAGE=$(find /mnt -type d -name "$SHARENAME" \
-                    -not -path "/mnt/$PRIMARYSTORAGENAME/*" \
-                    -not -path "/mnt/$SECONDARYSTORAGENAME/*" \
-                    -not -path "/mnt/user*" \
-                    -maxdepth 2 | cut -d'/' -f3 | tr '\n' ' ')
-            fi
+            local store
+            local -a stores
+            mapfile -t stores < <(poolNames)
+            [ "$PRIMARYSTORAGENAME" = "user0" ] || [ "$SECONDARYSTORAGENAME" = "user0" ] ||
+                stores+=(disk{0..9} disk{1..9}{0..9})
+            for store in "${stores[@]}"; do
+                [ "$store" != "$PRIMARYSTORAGENAME" ] && [ "$store" != "$SECONDARYSTORAGENAME" ] &&
+                    [ -d "/mnt/$store/$SHARENAME" ] && UNATTENDEDSTORAGE+="$store "
+            done
         fi
 
         if [[ "$REBALANCESHARES" == "yes" && -n "$UNATTENDEDSTORAGE" ]]; then
@@ -1547,8 +1584,11 @@ createFilteredFilelist() {
 
         # Determine sharepath
         SHAREPATH="/mnt/$PRIMARYSTORAGENAME/$SHARENAME"
+        PRIMARY_SHAREPATH="$SHAREPATH"
 
-        if [ ! -d "$SHAREPATH" ]; then # && [ $SHAREUSECACHE != "no" ]
+        # with no folder on its primary, a share still walks its files Rebalance finds on unattended storage, and a cache:prefer
+        # share those on its secondary; a cache:prefer or cache:only share then gets its pool folder from makeShareFolder
+        if [ ! -d "$SHAREPATH" ] && [ "$SHAREUSECACHE" != prefer ] && [ -z "$UNATTENDEDSTORAGE" ]; then
             # Check if share mount point is ZFS
             if is_zfs_pool "$PRIMARYSTORAGENAME"; then
                 # Do not process this pool if path does not exist
@@ -1563,7 +1603,8 @@ createFilteredFilelist() {
             fi
             continue # Move to the next iteration of the loop
         fi
-        [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] &&
+        # not without its folder: every file its record holds would look gone from the primary
+        [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] && [ -d "$SHAREPATH" ] &&
             PRUNE_SHARES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME"$'\n'
 
         # Alterate SHAREPATH when RebalanceShare=true
@@ -1589,7 +1630,6 @@ createFilteredFilelist() {
             COUNT_SECONDARY_FILES=0
             PREFER_SHAREPATH=""
             SKIPLIST_ROOTS=()
-            PRIMARY_SHAREPATH="$SHAREPATH"
 
             if [[ -n "$SECONDARYSTORAGENAME" ]]; then
                 # Set the share path from the secondary storage share
@@ -1604,7 +1644,7 @@ createFilteredFilelist() {
                         # Count the number of files in the secondary storage directory
                         tmp=$(find "$SECONDARY_SHAREPATH" -type f | wc -l)
                         COUNT_SECONDARY_FILES=$((COUNT_SECONDARY_FILES + tmp))
-                    else
+                    elif [ -z "$UNATTENDEDSTORAGE" ]; then
                         # Do not process this pool if path does not exist
                         mvlogger "Nothing to bring back: this cache:prefer share has no files on secondary storage ($(qp "$SECONDARY_SHAREPATH") does not exist)."
                         mvlogger "=> Skipping"
@@ -1624,7 +1664,7 @@ createFilteredFilelist() {
                         fi
                     done
                     # Check if no paths were found
-                    if [[ -z "$PREFER_SHAREPATH" ]]; then
+                    if [[ -z "$PREFER_SHAREPATH" && -z "$UNATTENDEDSTORAGE" ]]; then
                         # Do not process this pool if path does not exist
                         mvlogger "Nothing to bring back: this cache:prefer share has no files on the array (no \"$SHARENAME\" folder on any array disk)."
                         mvlogger "=> Skipping"
@@ -1636,11 +1676,11 @@ createFilteredFilelist() {
 
         SKIPLIST_ROOTS+=("${UNATTENDED_ROOTS[@]}")
 
-        if [[ "$SHAREUSECACHE" == "prefer" ]]; then
-            mvlogger "Share Information: Name: $SHARENAME - Path: $PRIMARY_SHAREPATH"
-        else
-            mvlogger "Share Information: Name: $SHARENAME - Path: $SHAREPATH"
+        if [ ! -d "$PRIMARY_SHAREPATH" ] && { [ "$SHAREUSECACHE" = prefer ] || [ "$SHAREUSECACHE" = only ]; }; then
+            makeShareFolder "$PRIMARY_SHAREPATH" "${SKIPLIST_ROOTS[@]}" || continue
         fi
+
+        mvlogger "Share Information: Name: $SHARENAME - Path: $PRIMARY_SHAREPATH"
 
         # set for a cache:yes share below its moving threshold; reset here because the find filters read it for every share
         KEEP_PRIMARY=0
@@ -1759,7 +1799,7 @@ createFilteredFilelist() {
         if [[ "$SHAREUSECACHE" == "prefer" ]]; then
             FINDSTR+=" $PREFER_SHAREPATH"
         # Alter SHAREPATH on Cache=yes
-        elif [[ "$SHAREUSECACHE" == "yes" ]]; then
+        elif [[ "$SHAREUSECACHE" == "yes" && -d "$SHAREPATH" ]]; then
             FINDSTR+=" \"${SHAREPATH}\""
         fi
 
@@ -1818,11 +1858,13 @@ createFilteredFilelist() {
             mvlogger "Skipping Hidden Files. File size are taken into account in the calculation of the threshold"
             FINDSTR="$FINDSTR -not -path '*/\.*'"
             # pipefail: a part-way find still hands du a valid list
-            if ! HIDDENFILES_RESERVED_SPACE=$(set -o pipefail; find "/mnt/$PRIMARYSTORAGENAME/$SHARENAME" -type f -name '.*' -print0 | du_total_bytes --files0-from=-); then
-                mvlogger "Error calculating size for hidden files in ${SHAREPATH}"
+            HIDDENFILES_RESERVED_SPACE=0
+            # none yet in test mode, or for a cache:yes or cache:no share whose files Rebalance finds only on other storage
+            if [ -d "$PRIMARY_SHAREPATH" ] && ! HIDDENFILES_RESERVED_SPACE=$(set -o pipefail; find "$PRIMARY_SHAREPATH" -type f -name '.*' -print0 | du_total_bytes --files0-from=-); then
+                mvlogger "Error calculating size for hidden files in ${PRIMARY_SHAREPATH}"
                 HIDDENFILES_RESERVED_SPACE=0
             fi
-            echo "$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME|skipped|9999999999|$PRIMARYSIZETHRESH|$POOLBYTEUSED|$HIDDENFILES_RESERVED_SPACE|0|0|0|f|${SHAREPATH}/ hidden files" >>"$FILTERED_FILELIST"
+            echo "$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME|skipped|9999999999|$PRIMARYSIZETHRESH|$POOLBYTEUSED|$HIDDENFILES_RESERVED_SPACE|0|0|0|f|${PRIMARY_SHAREPATH}/ hidden files" >>"$FILTERED_FILELIST"
             mvlogger "    Hidden files are using $(bytes_to_human "$HIDDENFILES_RESERVED_SPACE")"
         fi
 
@@ -1918,9 +1960,10 @@ createFilteredFilelist() {
             read -ra SKIP_EXTS <<<"$SKIPFILETYPES"
             for ext in "${SKIP_EXTS[@]}"; do
                 FINDSTR="$FINDSTR -not -name '*.${ext//\'/\'\\\'\'}'"
-                if SKIPPED_FILETYPES_DU="$(set -o pipefail; find "/mnt/${PRIMARYSTORAGENAME}/${SHARENAME}" -type f -name "*.$ext" -print0 | du -c --block-size=1 --files0-from=- 2>/dev/null)" &&
+                [ -d "$PRIMARY_SHAREPATH" ] || continue
+                if SKIPPED_FILETYPES_DU="$(set -o pipefail; find "$PRIMARY_SHAREPATH" -type f -name "*.$ext" -print0 | du -c --block-size=1 --files0-from=- 2>/dev/null)" &&
                     SKIPPED_FILETYPES_RESERVED_SPACE=$(tail -n1 <<<"$SKIPPED_FILETYPES_DU" | cut -f1) && [ -n "$SKIPPED_FILETYPES_RESERVED_SPACE" ]; then
-                    echo "$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME|skipped|9999999999|$PRIMARYSIZETHRESH|$POOLBYTEUSED|$SKIPPED_FILETYPES_RESERVED_SPACE|0|0|0|f|$SHAREPATH/**/*.$ext" >>"$FILTERED_FILELIST"
+                    echo "$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME|skipped|9999999999|$PRIMARYSIZETHRESH|$POOLBYTEUSED|$SKIPPED_FILETYPES_RESERVED_SPACE|0|0|0|f|$PRIMARY_SHAREPATH/**/*.$ext" >>"$FILTERED_FILELIST"
                     TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE=$((TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE + SKIPPED_FILETYPES_RESERVED_SPACE))
                 else
                     mvlogger "Error calculating size for ${ext}"
@@ -2294,7 +2337,7 @@ syncRecordNote() {
     local key=${DESTINATION#/mnt/}/$1 line
     [ "$SYNC_RECORD_OK" = yes ] && [ "$FILETYPE" = f ] || return 0
     case "$ACTION" in
-    "sync from primary" | "sync unrecorded from primary" | "sync unattended to secondary")
+    "sync from primary" | "sync unrecorded from primary")
         # a copy gone again, or one rsync reported an error for ($2), is left out, so a later run syncs it again
         [ "$2" = 0 ] || return 0
         if [ "$TESTMODE" = yes ]; then TEST_SYNCED[$key]=1 VIEW_DROPPED[$key]=""; return 0; fi
@@ -2505,9 +2548,9 @@ syncRecordPrune() {
     local pool secondary share from root entries left kept born was other entry path target n said store
     local mounted at x zfs_pools unread
     local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
-    local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
-    local -a hidden shown moved
+    local -a stale gone stores hidden shown moved pools
     local -A origin=() roots=()
+    mapfile -t pools < <(poolNames)
     [ -s "$SYNC_RECORD" ] || shares=""
     # a share's own line, keyed secondary/share: the pool and birth time of the folder its copies were synchronized from
     [ -z "$shares" ] || while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(awk -v KEY="$SYNC_RECORD_KEY" '
@@ -2523,7 +2566,6 @@ syncRecordPrune() {
         # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
         roots[$pool]=1
         for store in "${pools[@]}" user0; do
-            store=${store##*/} store=${store%.cfg}
             [ "$store" != "$pool" ] && [ "$store" != "$secondary" ] || continue
             stores+=("/mnt/$store/$share")
             if [ "$store" != user0 ]; then roots[$store]=1; else for x in /mnt/disk[0-9]*; do [ ! -d "$x" ] || roots[${x#/mnt/}]=1; done; fi
@@ -2902,11 +2944,6 @@ decideMoveActions() {
                 }
             }
 
-            # the Synchronize and lastCacheSync of this share; the syncs from secondary and from unattended storage below read them too
-            share_sync($3)
-            SYNCHRONIZECACHE = sync_on[$3]
-            LASTCACHESYNC = sync_mark[$3]
-
             # Take decision
             held = (full_path() in held_paths)
             if (storage_pool == $1) {
@@ -2952,7 +2989,7 @@ decideMoveActions() {
                     pool_stats[$1]["total_size_from_primary"] += $8
                 }
             } else {
-                if (storage_pool == "user" || ($2 == "user0" && storage_pool ~ /^disk[0-9]+$/)) {
+                if (storage_pool == "user" || storage_pool == $2 || ($2 == "user0" && storage_pool ~ /^disk[0-9]+$/)) {
                     # Make decision to move or keep:
                     action = (!held && (($4 == "only" && REBALANCESHARES == "yes") || ($4 == "prefer" && remaining_bytes_used[$1] <= $6 && (AGE == -1 || AGE >= 0)))) ? "move from secondary" : "keep on secondary"
 
@@ -2966,9 +3003,6 @@ decideMoveActions() {
                         source = storage_path
                         destination = "/mnt/" $1
                         net_delta[$1] += $8
-                        if (SYNCHRONIZECACHE == "yes" && ($4 != "only" && $4 != "skipped")) {
-                            action = "sync from secondary"
-                        }
                         if ($12 == "d") {
                             pool_stats[$1]["folders_from_secondary"] += 1
                         } else {
@@ -2979,28 +3013,14 @@ decideMoveActions() {
                 } else {
                     # a move size left to the planner keeps smaller misplaced files where they are, as find left them out before
                     if (REBALANCESHARES == "yes" && $4 != "skipped" && !held && !small($3, file_size)) {
-                        action = ($4 == "only" || ($4 == "prefer" && remaining_bytes_used[$1] <= $6)) ? "move unattended to primary" : "move unattended to secondary"
-                        if (action == "move unattended to primary" && SYNCHRONIZECACHE == "yes" && $4 != "only" ) {
-                            source = storage_path
+                        # a cache:only or cache:no share keeps all its files on its primary
+                        action = ($4 == "only" || $4 == "no" || ($4 == "prefer" && remaining_bytes_used[$1] <= $6)) ? "move unattended to primary" : "move unattended to secondary"
+                        source = storage_path
+                        if (action == "move unattended to primary") {
                             destination = "/mnt/" $1
-                            # the follow-up is a sync, which keeps the file on the primary
                             net_delta[$1] += $8
-                            # two rows, one file: the shared block below counts it once
-                            # Add a line in mover_action as intermediary step
-                            printf "%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%s|%s\n", $1, $3, $4, $5, $8, pool_sums[$1], $6, remaining_bytes_used[$1], $10, $11, action, source, destination, $12, file_path
-                            action="sync unattended to secondary"
-                            source = "/mnt/" $1
-                            destination = "/mnt/" $2
                         } else {
-                            if (action == "move unattended to primary") {
-                                source = storage_path
-                                destination = "/mnt/" $1
-                                net_delta[$1] += $8
-                            } else {
-                                action = "move unattended to secondary"
-                                source = storage_path
-                                destination = "/mnt/" $2
-                            }
+                            destination = "/mnt/" $2
                         }
                         if ($12 == "d") {
                             pool_stats[$1]["folders_from_unattended"] += 1
@@ -3106,10 +3126,10 @@ decideMoveActions() {
             done <"$STATS_FILE"
         fi
         if [ "$TOTALSECONDARYFILES" -gt 0 ]; then
-            mvlogger "- $TOTALSECONDARYFILES new files representing $(bytes_to_human $TOTALSECONDARYSIZE) will then be moved/synced from secondary to primary"
+            mvlogger "- $TOTALSECONDARYFILES new files representing $(bytes_to_human $TOTALSECONDARYSIZE) will then be moved from secondary to primary"
         fi
         if [ "$TOTALSECONDARYFOLDERS" -gt 0 ]; then
-            mvlogger "- $TOTALSECONDARYFOLDERS empty folders will then be moved/synced from secondary to primary"
+            mvlogger "- $TOTALSECONDARYFOLDERS empty folders will then be moved from secondary to primary"
         fi
         if [ "$TOTALUNATTENDEDFILES" -gt 0 ]; then
             mvlogger "- $TOTALUNATTENDEDFILES files from unattended storage and representing $(bytes_to_human $TOTALUNATTENDEDSIZE) will then be rebalanced from unattended shares to primary and/or secondary"
@@ -3120,7 +3140,7 @@ decideMoveActions() {
         warnMinimumFreeSpace
     else
         mvlogger "No new files will be moved/synced from primary to secondary"
-        mvlogger "No new files will be moved/synced from secondary to primary"
+        mvlogger "No new files will be moved from secondary to primary"
     fi
 }
 
@@ -3221,7 +3241,10 @@ not_moved() {
 }
 
 # whether file $2 is a copy of file $1 as rsync --archive leaves one: same size and mtime, and no link, whose own may match
-same_copy() { [ -f "$2" ] && [ ! -L "$2" ] && [ "$(stat -c '%s %Y' "$1" 2>/dev/null)" = "$(stat -c '%s %Y' "$2" 2>/dev/null)" ]; }
+same_copy() { [ -f "$2" ] && [ ! -L "$2" ] && [ "$(sizeTime "$1")" = "$(sizeTime "$2")" ]; }
+
+# file $1's size and time, as same_copy compares them and test mode records them (TEST_THERE)
+sizeTime() { stat -c '%s %Y' -- "$1" 2>/dev/null; }
 
 # the names of the row (SYNCED_FILES_ARR) whose place on the destination holds something else (a file, folder or link), or whose way
 # meets placeHeld but ontoPrimary (installNoReplace checks that), in DIFFERS; GONE counts the names gone from the source
@@ -3234,7 +3257,7 @@ differentTargets() {
         if ! ontoPrimary && placeHeld "$rel"; then DIFFERS+=("$rel"); continue; fi
         # test mode: a place an earlier row's simulated transfer filled holds that file (its size and time), not what is there
         if [ -n "${TEST_THERE[$DESTINATION/$rel]}" ]; then
-            [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(stat -c '%s %Y' -- "$SOURCE/$rel" 2>/dev/null)" ] || DIFFERS+=("$rel")
+            [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(sizeTime "$SOURCE/$rel")" ] || DIFFERS+=("$rel")
         elif [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ]; then
             same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || DIFFERS+=("$rel")
         fi
@@ -3279,16 +3302,33 @@ leftForDiffer() {
     remaining_done "$NBFILES" "$FILESIZE"
 }
 
-# a row onto the primary, which must not replace a different file there: the share shows that one
+# a row onto a pool primary, which must not replace a different file there: the share shows that one. Onto the array
+# (a cache:no rebalance) it is a plain move, as from a cache:yes pool: there the share shows the pool copy
 towardPrimary() {
-    [[ "$ACTION" = "move from secondary" || "$ACTION" = "sync from secondary" || "$ACTION" = "move unattended to primary" ]]
+    [[ "$ACTION" = "move from secondary" || "$ACTION" = "move unattended to primary" ]] &&
+        [ "$DESTINATION" != /mnt/user0 ]
 }
 
 # its file rows; installNoReplace moves them with rsync
 ontoPrimary() { towardPrimary && [ "$FILETYPE" = f ]; }
 
-# a row Unraid's move takes: a sync always goes to rsync
-byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]]; }
+# a row Unraid's move takes: a sync always goes to rsync, and an ALREADY_THERE row to installNoReplace
+byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]] && [ "$ALREADY_THERE" != 1 ]; }
+
+# whether a name of the row still on the source has its same copy on the destination, in test mode also one an earlier
+# row put there; none may be the source itself, through a link on the way
+anyThere() {
+    local f rel there=1
+    for f in "${SYNCED_FILES_ARR[@]}"; do
+        rel=${f#"$SOURCE/./"}
+        [ ! "$SOURCE/$rel" -ef "$DESTINATION/$rel" ] || return 1
+        if same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || { [ "$TESTMODE" = yes ] && [ -n "${TEST_THERE[$DESTINATION/$rel]}" ] &&
+            [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(sizeTime "$SOURCE/$rel")" ]; }; then
+            there=0
+        fi
+    done
+    return "$there"
+}
 
 # Unraid's move never replaces what is at the target: file row name $1 (share/path) stays on the source, as in Test Mode
 # when an earlier row would have put a file there
@@ -3297,17 +3337,12 @@ unraidMoveLeaves() {
         { [ -e "$DESTINATION/$1" ] || [ -L "$DESTINATION/$1" ] || [ -n "${TEST_THERE[$DESTINATION/$1]-}" ]; }
 }
 
-# logs the names in DIFFERS (listDiffer caps them) and leaves the row, with GONE of its names gone from the source; a
-# staged move leaves the count to its sync row
+# logs the names in DIFFERS (listDiffer caps them) and leaves the row, with GONE of its names gone from the source
 keptForDiffer() {
     local rel
     for rel in "${DIFFERS[@]}"; do
         listDiffer "Left where it is: $(qp "$SOURCE/$rel") differs from what is already at $(qp "$DESTINATION/$rel"), which the share shows; remove the copy you do not want"
     done
-    if [ "$STAGE_ROW" = 1 ]; then
-        STAGED_KEPT[$chain_key]=$GONE
-        return
-    fi
     leftForDiffer PRIMARYCONFLICTFILES "$GONE"
 }
 
@@ -3338,7 +3373,7 @@ copyFolders() {
 # missing name (DIFFERS: those a different file took meanwhile); a move then removes matching sources, none if DIFFERS has one
 # or installLink failed on one
 installNoReplace() {
-    local f rel fp rc=0 lrc=0 removed=0 need=() have=()
+    local f rel fp why rc=0 lrc=0 removed=0 need=() have=()
     # joined: the filesystems whose temporary name installJoin linked to a copy already there, not a copy of this run;
     # moded: the names whose copy has the source's attributes, whose source a move removes
     local -A tmp_of=() linked=() joined=() moded=()
@@ -3380,22 +3415,24 @@ installNoReplace() {
         [ -n "${moded[$rel]}" ] || continue
         ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || { logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
     done
-    # a copy linked before its source changed goes again, unless written since, open, or a name of its group left the source
-    [ "$removed" -gt 0 ] || for rel in "${!linked[@]}"; do
+    # a copy linked before its source changed goes again, unless written since, in use or not checkable, a name of its group
+    # left the source, or its removal fails
+    for rel in "${!linked[@]}"; do
         [ -e "$SOURCE/$rel" ] && ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" &&
             [ "$(stat -c '%d:%i %s %.9Y' -- "$DESTINATION/$rel" 2>/dev/null)" = "${linked[$rel]}" ] || continue
-        # an outdated copy never counts as arrived, whether it goes or stays (open, or its removal failed)
-        unset 'linked[$rel]'
+        if [ "$removed" -gt 0 ]; then
+            why="stays, as another name of its group left the source"
         # the in-use check a move makes of its source; a writer that opens the copy after it is every unlink's window
-        if [ "$MOVE_IN_USE" != yes ] && filesInUse "$DESTINATION/$rel"; then
-            mvlogger "Changed while being copied, and its copy on the primary is in use, so both stay: $(qp "$SOURCE/$rel")"
+        elif [ "$MOVE_IN_USE" != yes ] && filesInUse "$DESTINATION/$rel"; then
+            why="is in use"
+            [ "$FILE_IN_USE_UNCHECKED" != yes ] || why="could not be checked for use"
+        elif logged rm -f -- "$DESTINATION/$rel"; then
+            mvlogger "Changed while being copied, left for a later run: $(qp "$SOURCE/$rel")"
             continue
+        else
+            why="could not be removed"
         fi
-        logged rm -f -- "$DESTINATION/$rel" && mvlogger "Changed while being copied, left for a later run: $(qp "$SOURCE/$rel")"
-    done
-    # for the arrival check: the names whose place on the primary still holds the copy this attempt linked
-    for rel in "${!linked[@]}"; do
-        [ "$(stat -c '%d:%i %s %.9Y' -- "$DESTINATION/$rel" 2>/dev/null)" != "${linked[$rel]}" ] || INSTALLED[$rel]=1
+        mvlogger "Changed while being copied, and its outdated copy on the primary $why: the share shows $(qp "$DESTINATION/$rel") until you remove it; the newer file stays at $(qp "$SOURCE/$rel")"
     done
     # for keptForDiffer: names can go during the copy
     GONE=0
@@ -3654,15 +3691,17 @@ namesOutsidePlan() {
     printf -v "$var" '%s names, %s planned' "$now" "$planned"
 }
 
-# Succeeds when a path is in use or when FILES_IN_USE_CMD gives no answer, which it logs once per run through
-# processTheMoves' FILE_IN_USE_FAILURE_LOGGED
+# Succeeds when a path is in use or when FILES_IN_USE_CMD gives no answer (FILE_IN_USE_UNCHECKED=yes), which it logs
+# once per run through processTheMoves' FILE_IN_USE_FAILURE_LOGGED
 filesInUse() {
     local rc
+    FILE_IN_USE_UNCHECKED=no
     if "${FILES_IN_USE_CMD[@]}" "$@" 2>/dev/null; then rc=0; else rc=$?; fi
     case "$rc" in
     0) return 0 ;;
     1) return 1 ;;
     esac
+    FILE_IN_USE_UNCHECKED=yes
     if [ "$FILE_IN_USE_FAILURE_LOGGED" != yes ]; then
         mvlogger "A file could not be checked for use, so it stays where it is until a later run. Set 'Move files that are in use' to Yes to move such files anyway."
         FILE_IN_USE_FAILURE_LOGGED=yes
@@ -4004,14 +4043,7 @@ processTheMoves() {
     # files a test-mode move or sync would have put on its destination, for a later row
     local -A TEST_THERE=()
     local -A CHARGED_BYTES=()
-    local -A STAGED_OK=() STAGED_ERROR=()
-    local -A STAGED_VANISHED=()
-    local -A STAGED_INUSE=()
-    local -A STAGED_KEPT=()
-    # names a staged move left on the unattended storage though their copy is on the primary, by chain_key|name
-    local -A STAGED_STAYED=()
     local -A SWEPT_DIRS=()
-    local -A INSTALLED=()
     local -a noted=()
     local -A TOP_SEEN=()
     local -a TOP_FOLDERS=()
@@ -4021,7 +4053,7 @@ processTheMoves() {
     local DATASET_PROBLEM_LEVEL=""
     local top ds notice_lines stopped=""
     # set by filesInUse the first time a file cannot be checked
-    local FILE_IN_USE_FAILURE_LOGGED=no
+    local FILE_IN_USE_FAILURE_LOGGED=no FILE_IN_USE_UNCHECKED=no
     local -a FILES_IN_USE_CMD=()
     chooseFilesInUseCheck
 
@@ -4038,9 +4070,7 @@ processTheMoves() {
         "sync from primary"
         "sync unrecorded from primary"
         "move from secondary"
-        "sync from secondary"
         "move unattended to primary"
-        "sync unattended to secondary"
     )
     # "keep on primary", "keep on secondary" and "keep misplaced" are not actions, so they are absent
     local moves_held=0
@@ -4074,20 +4104,6 @@ processTheMoves() {
                 link_key="$ACTION|$SOURCE|$DESTINATION|$NBLINKS|$INODE|$MODIFYTIME"
                 [ -n "${HANDLED_LINKS[$link_key]}" ] && continue
                 HANDLED_LINKS[$link_key]=1
-            fi
-
-            # A chained rebalance moves the file to the pool and a second row syncs it on. That sync row
-            # owns the file's count, so its move row transfers without counting; a lone move still counts.
-            # the sync row names the primary, not the unattended storage: the size keeps two chains of one path apart,
-            # unless same_copy takes them for one file
-            chain_key="$PRIMARYSTORAGENAME|$SHARENAME|$MODIFYTIME|$FILESIZE|$NBLINKS|$INODE|$FILEPATH"
-            STAGE_ROW=0
-            if [ "$ACTION" = "move unattended to primary" ] && STAGE_PATH="$FILEPATH" awk -F'|' -v inode="$INODE" -v mtime="$MODIFYTIME" -v pool="$DESTINATION" '
-                function full_path(   p, i) { p = $15; for (i = 16; i <= NF; i++) p = p "|" $i; return p }
-                BEGIN { inode = inode ""; mtime = mtime "" }
-                $11 == "sync unattended to secondary" && $10 == inode && $4 == mtime && $12 == pool && full_path() == ENVIRON["STAGE_PATH"] { found = 1; exit }
-                END { exit !found }' "$MOVER_ACTIONLIST"; then
-                STAGE_ROW=1
             fi
 
             # Temporary fix: prevent moving empty directories that are in the skip list (better to remove duplicate empty folders from the lists instead?)
@@ -4149,26 +4165,30 @@ processTheMoves() {
             NBFILES=${#SYNCED_FILES_ARR[@]}
             # held by syncRecordUnsave
             if [ "$moves_held" = 1 ] && [[ "$ACTION" == move* ]]; then
-                [ "$STAGE_ROW" = 0 ] && not_moved "$NBFILES"
+                not_moved "$NBFILES"
                 # as for one in use: a move from primary left in place was not synced either
                 [ "$ACTION" != "move from primary" ] || SYNCFAILED=1
                 continue
             fi
             if [ -f "${SOURCE}/${FILEPATH}" ] && [ $NBFILES != "$NBLINKS" ]; then
                 mvlogger "Expected $NBLINKS files, got $NBFILES. Not moving $SYNCED_FILES to prevent breaking hardlinks"
-                [ "$STAGE_ROW" = 0 ] && not_moved "$(( NBFILES > 0 ? NBFILES : 1 ))"
+                not_moved "$(( NBFILES > 0 ? NBFILES : 1 ))"
                 continue
             fi
+            # Unraid's move skips a name already at its target, leaving the file on the source or its hardlink group
+            # split: installNoReplace takes a row onto the primary with such a name, as for rsync
+            ALREADY_THERE=0
+            if byUnraidMove && ontoPrimary && anyThere; then ALREADY_THERE=1; fi
             # installNoReplace links one copy to every name: a name another writer replaced since planning is no longer the group's
             if [ "$link_group" = 1 ] && ontoPrimary && ! byUnraidMove &&
                 [ "$(stat -c '%d:%i' -- "${SYNCED_FILES_ARR[@]//\/.\//\/}" 2>/dev/null | sort -u | wc -l)" -gt 1 ]; then
                 mvlogger "Left where they are, as they are no longer hardlinks of one file: $SYNCED_FILES"
-                [ "$STAGE_ROW" = 0 ] && not_moved "$NBFILES"
+                not_moved "$NBFILES"
                 continue
             fi
             if [ "$link_group" = 1 ] && ontoPrimary && ! byUnraidMove && primarySplit; then
                 mvlogger "Left where they are, as their copies on the primary are separate files, not hardlinks of one: $SYNCED_FILES"
-                [ "$STAGE_ROW" = 0 ] && not_moved "$NBFILES"
+                not_moved "$NBFILES"
                 continue
             fi
 
@@ -4176,7 +4196,7 @@ processTheMoves() {
             # second copy, so the row waits for a later run to plan it again. A sync keeps its source
             if [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && namesOutsidePlan NAMES_NOW "$INODE" "${SYNCED_FILES_ARR[@]//\/.\//\/}"; then
                 mvlogger "Has names outside this run's plan ($NAMES_NOW), left for a later run: $SYNCED_FILES"
-                if [ "$STAGE_ROW" = 1 ]; then STAGED_INUSE[$chain_key]=linked; else LINKEDFILES=$((LINKEDFILES + NBFILES)); fi
+                LINKEDFILES=$((LINKEDFILES + NBFILES))
                 [ "$ACTION" = "move from primary" ] && SYNCFAILED=1
                 continue
             fi
@@ -4184,42 +4204,17 @@ processTheMoves() {
             # An open name keeps its source copy alive, so moving it frees nothing: skip it like Unraid's move.
             # filesInUse takes an exclusive lease at this point, or uses fuser when leases are unavailable.
             if [ "$MOVE_IN_USE" != "yes" ] && [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && [ "$NBFILES" -gt 0 ] && filesInUse "${SYNCED_FILES_ARR[@]//\/.\//\/}"; then
-                mvlogger "In use, left for a later run: $SYNCED_FILES"
-                # a move from primary left in place was not synced either, so lastCacheSync must wait; a staged row leaves that to its sync row
-                if [ "$STAGE_ROW" = 1 ]; then STAGED_INUSE[$chain_key]=1; else INUSEFILES=$((INUSEFILES + NBFILES)); fi
+                if [ "$FILE_IN_USE_UNCHECKED" = yes ]; then
+                    mvlogger "Could not be checked for use, left for a later run: $SYNCED_FILES"
+                    UNCHECKEDFILES=$((UNCHECKEDFILES + NBFILES))
+                else
+                    mvlogger "In use, left for a later run: $SYNCED_FILES"
+                    INUSEFILES=$((INUSEFILES + NBFILES))
+                fi
+                # a move from primary left in place was not synced either, so lastCacheSync must wait
                 [ "$ACTION" = "move from primary" ] && SYNCFAILED=1
                 continue
             fi
-            # a chain whose staged move was in use or had names outside the plan is left whole for a later run; its sync mark must wait too
-            if [ "$ACTION" = "sync unattended to secondary" ] && [ -n "${STAGED_INUSE[$chain_key]}" ]; then
-                if [ "${STAGED_INUSE[$chain_key]}" = linked ]; then LINKEDFILES=$((LINKEDFILES + NBFILES)); else INUSEFILES=$((INUSEFILES + NBFILES)); fi
-                SYNCFAILED=1
-                continue
-            fi
-
-            # a chain whose staged move found a different file on the primary is left whole; its sync row counts it
-            if [ "$ACTION" = "sync unattended to secondary" ] && [ -n "${STAGED_KEPT[$chain_key]}" ]; then
-                leftForDiffer PRIMARYCONFLICTFILES "${STAGED_KEPT[$chain_key]}"
-                continue
-            fi
-
-            # the sync row of a chain has nothing to sync unless its staged move delivered every name
-            if [ "$ACTION" = "sync unattended to secondary" ] && [ -z "${STAGED_OK[$chain_key]}" ]; then
-                if [ "$TESTMODE" = yes ]; then
-                    mvlogger "TEST MODE: Would not sync $SYNCED_FILES: its move to the primary would be left"
-                else
-                    mvlogger "Not syncing $SYNCED_FILES: its move to the primary did not complete"
-                fi
-                # names already gone when the staged move ran were never the mover's to move
-                gone=${STAGED_VANISHED[$chain_key]:-0}
-                failed=$(( (NBFILES > 0 ? NBFILES : 1) - gone ))
-                [ "$failed" -gt 0 ] && not_moved "$failed"
-                if [ "$FILETYPE" = "f" ]; then VANISHEDFILES=$((VANISHEDFILES + gone)); else VANISHEDFOLDERS=$((VANISHEDFOLDERS + gone)); fi
-                # gone names are no longer waiting; the group's bytes go with them once none is left
-                remaining_done "$gone" "$(( gone > 0 && failed <= 0 ? FILESIZE : 0 ))"
-                continue
-            fi
-
             # synced for want of a recorded copy: something else at a name's place or on its way is not the
             # sync's to replace
             if [ "$ACTION" = "sync unrecorded from primary" ] && differentTargets && [ ${#DIFFERS[@]} -gt 0 ]; then
@@ -4272,7 +4267,7 @@ processTheMoves() {
 
             rc=0
             MOVE_OUT=""
-            DIFFERS=() INSTALLED=()
+            DIFFERS=()
             [[ "$ACTION" != "move "* ]] || syncRecordMoving "${present[@]#"$SOURCE/./"}"
             # Check if action and move files tool is unraid move
             if byUnraidMove; then
@@ -4290,7 +4285,9 @@ processTheMoves() {
                 fi
             else
                 # If action is sync/move and move files tool is rsync
-                if [ "$TESTMODE" = "yes" ]; then
+                if [ "$TESTMODE" = "yes" ] && [ "$ALREADY_THERE" = 1 ]; then
+                    mvlogger "TEST MODE: Would move as with the Rsync tool, as Unraid's move skips the same file already on the primary: $SYNCED_FILES"
+                elif [ "$TESTMODE" = "yes" ]; then
                     mvlogger "TEST MODE: Would $rsync_action using rsync utility"
                 else
                     # Perform rsync. relative paths and hardlinks
@@ -4330,9 +4327,6 @@ processTheMoves() {
             # names gone before the transfer count as vanished, as in a real run
             arrived=${#present[@]}
             vanished=$((names - arrived))
-            # names still on the source whose copy on the primary matches it or is the one this attempt linked, which a
-            # staged sync row can take
-            stayed=0
             if [ "$TESTMODE" = "yes" ]; then
                 for f in "${SYNCED_FILES_ARR[@]}"; do
                     [ -z "${GONE_BEFORE[$f]}" ] || mvlogger "TEST MODE: Gone from the source before its turn: $(qp "${f//\/.\//\/}")"
@@ -4348,14 +4342,12 @@ processTheMoves() {
                 for f in "${present[@]}"; do
                     rel=${f#"$SOURCE/./"}
                     if unraidMoveLeaves "$rel"; then
-                        arrived=$((arrived - 1)) stayed=$((stayed + 1))
-                        [ "$STAGE_ROW" = 0 ] || STAGED_STAYED[$chain_key|$rel]=1
+                        arrived=$((arrived - 1))
                         mvlogger "TEST MODE: Would stay on the source, as Unraid's move does not replace $(qp "$DESTINATION/$rel"): $(qp "$SOURCE/$rel")"
                         continue
                     fi
-                    TEST_THERE[$DESTINATION/$rel]=$([ "$FILETYPE" = f ] && stat -c '%s %Y' -- "$SOURCE/$rel" 2>/dev/null || echo "$FILETYPE")
-                    # synced, but its staged move would leave it on the unattended storage: not moved, nor recorded
-                    if [ -z "${STAGED_STAYED[$chain_key|$rel]}" ]; then syncRecordNote "$rel" 0; else arrived=$((arrived - 1)); fi
+                    TEST_THERE[$DESTINATION/$rel]=$([ "$FILETYPE" = f ] && sizeTime "$SOURCE/$rel" || echo "$FILETYPE")
+                    syncRecordNote "$rel" 0
                     [[ "$ACTION" =~ "move" ]] || continue
                     f=${f//\/.\//\/}
                     [ "$FILETYPE" = "f" ] || { byUnraidMove && would_rmdir "$f"; } && TEST_GONE[$f]=1
@@ -4364,8 +4356,6 @@ processTheMoves() {
 
             # a dry run counts every present name of a row it did not leave as done; a real run counts only verified arrivals
             tool_error=0
-            # a staged move's rsync error is its sync row's: the sync mark waits, and a later run checks the copies again
-            [ "$ACTION" != "sync unattended to secondary" ] || [ -z "${STAGED_ERROR[$chain_key]}" ] || tool_error=1
             # names no longer waiting on the source: arrived, or already gone before their turn
             left=$((arrived + vanished))
             # Unraid move exits 0 even when it fails or skips an existing target, so check every name
@@ -4376,7 +4366,7 @@ processTheMoves() {
                 noted=()
                 for f in "${SYNCED_FILES_ARR[@]}"; do
                     rel=${f#"$SOURCE/./"}
-                    reason="" still=0 kept=1
+                    reason="" kept=1
                     [ "$ACTION" != "sync unrecorded from primary" ] || { putBackKept "$rel"; kept=$?; }
                     if [ "$kept" = 0 ]; then
                         listDiffer "Not synchronized: something else arrived at $(qp "$DESTINATION/$rel") as it was copied; move it aside to synchronize $(qp "$SOURCE/$rel")"
@@ -4400,7 +4390,6 @@ processTheMoves() {
                     # rsync leaves a moved folder's source behind, so only a file must be gone
                     elif [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" && -e "$SOURCE/$rel" ]]; then
                         reason="Still on the source after the move"
-                        { same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || [ -n "${INSTALLED[$rel]}" ]; } && still=1
                     fi
                     if [ -n "$reason" ]; then
                         said=""
@@ -4410,14 +4399,10 @@ processTheMoves() {
                             vanished=$((vanished + 1))
                         else
                             said=$(move_tool_said "$SOURCE/$rel" "$rel")
-                            stayed=$((stayed + still))
-                            [ "$still" = 0 ] || [ "$STAGE_ROW" = 0 ] || STAGED_STAYED[$chain_key|$rel]=1
                         fi
                         mvlogger "$reason: $(qp "$SOURCE/$rel")${said:+ ($said)}"
                         continue
                     fi
-                    # synced, but its staged move left it on the unattended storage: not moved, nor recorded
-                    [ -z "${STAGED_STAYED[$chain_key|$rel]}" ] || continue
                     arrived=$((arrived + 1))
                     noted+=("$rel")
                 done
@@ -4434,30 +4419,22 @@ processTheMoves() {
             fi
             # the group's bytes count as moved once no name is left on the source and one arrived: until then
             # its space was not freed, and a group that was entirely gone moved nothing
-            if [ "$STAGE_ROW" = 0 ]; then
-                [ "$FILETYPE" = "f" ] && [ "$arrived" -gt 0 ] && MOVEDFILES=$((MOVEDFILES + arrived))
-                [ "$FILETYPE" = "d" ] && [ "$arrived" -gt 0 ] && MOVEDFOLDERS=$((MOVEDFOLDERS + 1))
-                [ "$FILETYPE" = "f" ] && [ "$arrived" -gt 0 ] && [ "$left" = "$names" ] && MOVEDSIZE=$((MOVEDSIZE + FILESIZE))
-                [ "$FILETYPE" = "f" ] && VANISHEDFILES=$((VANISHEDFILES + vanished))
-                [ "$FILETYPE" = "d" ] && VANISHEDFOLDERS=$((VANISHEDFOLDERS + vanished))
-                if [ "$names" -eq 0 ]; then
-                    not_moved
-                elif [ "$left" != "$names" ]; then
-                    # vanished names are counted apart above, so the failure notice lists only real failures
-                    not_moved "$((names - left))"
-                elif [ "$tool_error" = 1 ]; then
-                    # every name arrived or was gone, yet rsync reported an error: hold the sync mark and report it apart
-                    not_moved 0 0
-                    [ "$FILETYPE" = "f" ] && TOOLERRORFILES=$((TOOLERRORFILES + arrived))
-                    [ "$FILETYPE" = "d" ] && [ "$arrived" -gt 0 ] && TOOLERRORFOLDERS=$((TOOLERRORFOLDERS + 1))
-                fi
+            [ "$FILETYPE" = "f" ] && [ "$arrived" -gt 0 ] && MOVEDFILES=$((MOVEDFILES + arrived))
+            [ "$FILETYPE" = "d" ] && [ "$arrived" -gt 0 ] && MOVEDFOLDERS=$((MOVEDFOLDERS + 1))
+            [ "$FILETYPE" = "f" ] && [ "$arrived" -gt 0 ] && [ "$left" = "$names" ] && MOVEDSIZE=$((MOVEDSIZE + FILESIZE))
+            [ "$FILETYPE" = "f" ] && VANISHEDFILES=$((VANISHEDFILES + vanished))
+            [ "$FILETYPE" = "d" ] && VANISHEDFOLDERS=$((VANISHEDFOLDERS + vanished))
+            if [ "$names" -eq 0 ]; then
+                not_moved
+            elif [ "$left" != "$names" ]; then
+                # vanished names are counted apart above, so the failure notice lists only real failures
+                not_moved "$((names - left))"
+            elif [ "$tool_error" = 1 ]; then
+                # every name arrived or was gone, yet rsync reported an error: hold the sync mark and report it apart
+                not_moved 0 0
+                [ "$FILETYPE" = "f" ] && TOOLERRORFILES=$((TOOLERRORFILES + arrived))
+                [ "$FILETYPE" = "d" ] && [ "$arrived" -gt 0 ] && TOOLERRORFOLDERS=$((TOOLERRORFOLDERS + 1))
             fi
-
-            # a staged move that put every name on the primary lets its sync row proceed, even with a name still on the
-            # source (a removed one would go unsynced otherwise); that row takes its rsync error and counts stayed and gone apart
-            [ "$STAGE_ROW" = 1 ] && [ $((arrived + stayed)) -gt 0 ] && [ $((arrived + stayed + vanished)) = "$names" ] && STAGED_OK[$chain_key]=1
-            [ "$STAGE_ROW" = 1 ] && [ "$tool_error" = 1 ] && STAGED_ERROR[$chain_key]=1
-            [ "$STAGE_ROW" = 1 ] && [ "${vanished:-0}" -gt 0 ] && STAGED_VANISHED[$chain_key]=$vanished
 
             # Clean parent folder of files if empty
             if [[ "$ACTION" =~ "move" && "$FILETYPE" == "f" ]] && [[ "$CLEANFOLDERS" = "yes" || "$CLEANFOLDERS" = "topFolder" ]]; then
@@ -4594,8 +4571,6 @@ processTheMoves() {
             # and a group's bytes leave once none of its names is still waiting on the source
             done_bytes=0
             [ "$names" -gt 0 ] && [ "$left" = "$names" ] && done_bytes=$FILESIZE
-            # a staged move leaves the remaining counters to its sync row as well
-            [ "$STAGE_ROW" = 1 ] && { left=0; done_bytes=0; }
             remaining_done "$left" "$done_bytes"
             if [[ "$ACTION" =~ "unattended" ]]; then
                 if [[ "$ACTION" =~ "unattended to secondary" ]]; then
@@ -4635,6 +4610,7 @@ processTheMoves() {
     done
 
     [ "$INUSEFILES" -gt 0 ] && mvlogger "$INUSEFILES files were in use and stay on the source until a later run"
+    [ "$UNCHECKEDFILES" -gt 0 ] && mvlogger "$UNCHECKEDFILES files could not be checked for use and stay on the source until a later run"
     [ "$LINKEDFILES" -gt 0 ] && mvlogger "$LINKEDFILES files have names outside this run's plan and stay on the source until a later run"
     mvlogger "$(titleLine "Cleaning up" '-')"
     movesEnd
@@ -4833,11 +4809,13 @@ start() {
     warn_freeing_above_moving
 
     # Only start if cache enabled and present
-    if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ $(ls /boot/config/pools/*.cfg | wc -l) -lt 2 ]; then
+    local pools
+    pools=$(poolNames | wc -l)
+    if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ "$pools" -lt 2 ]; then
         mvlogger_t "Fatal error: cache not enabled and less than 2 pools set up." "failure"
         startRefused 4
     fi
-    if ! mountpoint -q /mnt/user0 && [ $(ls /boot/config/pools/*.cfg | wc -l) -lt 2 ]; then
+    if ! mountpoint -q /mnt/user0 && [ "$pools" -lt 2 ]; then
         mvlogger_t "Fatal error: cache not present, or only cache present, and less than 2 pools set up." "failure"
         startRefused 5
     fi
@@ -4873,6 +4851,7 @@ start() {
     moverStep "Calculating"
 
     # Proceed with filter and create filtered filelist and action filelist
+    warnRamFolder
     [ ! -e $SOFTSTOPFILE ] && createFilteredFilelist
     [ ! -e $SOFTSTOPFILE ] && [ "$MOVE_IN_USE" != "yes" ] && holdOpenFiles
     [ ! -e $SOFTSTOPFILE ] && holdPartialHardlinks
@@ -4991,9 +4970,9 @@ reportTotals() {
         if [ "$SYNCCONFLICTFILES" -gt 0 ]; then
             mvlogger_t "%s files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "warning" "$SYNCCONFLICTFILES"
         fi
-        # a failure: Notify errors only must still say a file stays on the secondary storage, hidden by another
+        # a failure: Notify errors only must still say a file stays where it is, hidden by another on the primary
         if [ "$PRIMARYCONFLICTFILES" -gt 0 ]; then
-            mvlogger_t "%s files were not moved or synchronized to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "failure" "$PRIMARYCONFLICTFILES"
+            mvlogger_t "%s files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "failure" "$PRIMARYCONFLICTFILES"
         fi
         if [ $((NOTMOVEDFILES + NOTMOVEDFOLDERS)) -gt 0 ]; then
             mvlogger "$NOTMOVEDFILES files and $NOTMOVEDFOLDERS folders representing $(bytes_to_human "$NOTMOVEDSIZE") could not be moved/synced."

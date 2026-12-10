@@ -1,6 +1,6 @@
 #!/bin/bash
-# The plugin config's reader and writer, for age_mover, debug_mover, share_mover and the plg's install step. A key
-# matches as the settings pages read it: spaces around it, and a BOM before the first one, do not count.
+# The plugin config's reader and writer, and the pool list, for age_mover, debug_mover, share_mover and the plg's install
+# step. A key matches as the settings pages read it: spaces around it, and a BOM before the first one, do not count.
 
 # trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
 # UTF-8 cannot stop the match
@@ -112,4 +112,17 @@ cfg_set() {
     fi
     rm -f "$tmp"
     return 1
+}
+
+# the pools Unraid configures, one <name>.cfg each
+POOLCFG_DIR=/boot/config/pools
+
+# poolNames: prints the name of each pool Unraid configures, one a line; nothing when there is none
+poolNames() {
+    local f
+    for f in "$POOLCFG_DIR"/*.cfg; do
+        [ -e "$f" ] || continue
+        f=${f##*/}
+        printf '%s\n' "${f%.cfg}"
+    done
 }

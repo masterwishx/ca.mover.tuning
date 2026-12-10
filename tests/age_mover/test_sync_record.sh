@@ -90,7 +90,7 @@ exec -a stat $(printf %q "$(command -v stat)") "\$@"
 EOF
 chmod 755 "$T/fusestat/stat"
 # the pools as Unraid configures them: the shares' primary and two others
-mkdir -p "$PRUNE_POOLS" && touch "$PRUNE_POOLS"/cache.cfg "$PRUNE_POOLS"/other.cfg "$PRUNE_POOLS"/other2.cfg
+mkdir -p "$POOLCFG_DIR" && touch "$POOLCFG_DIR"/cache.cfg "$POOLCFG_DIR"/other.cfg "$POOLCFG_DIR"/other2.cfg
 
 begin "a file renamed after its sync is synced under its new name" synchronizeCache yes
 mk cache sh/r/new.txt
@@ -468,37 +468,6 @@ row 'move from primary' f sh/m.txt | list
 run_moves
 array_is sh sh/m.txt
 recorded user0/sh/kept.txt
-
-begin "a file synced or moved to the secondary storage from unattended storage is recorded, or taken out" synchronizeCache yes
-mk other sh/s.txt sh/o.txt
-mkdir -p "$T/record"
-printf '%s\n' '2|1.0|1.0|user0/sh/o.txt' >"$SYNC_RECORD"
-SYNC_RECORD_OK=yes
-# s.txt as the planner stages it: to the primary, then synced from there
-{ row 'move unattended to primary' f sh/s.txt; row 'sync unattended to secondary' f sh/s.txt; row 'move unattended to secondary' f sh/o.txt; } | list
-run_moves
-cache_is sh sh/s.txt
-array_is sh sh/o.txt sh/s.txt
-recorded user0/sh/s.txt
-
-# the stand-in changes the group's file once a.txt has left the source, so b.txt stays with no error
-begin "a staged link group records the name that left the unattended storage, not the one that changed and stayed" synchronizeCache yes
-mk other sh/a.txt
-ln /mnt/other/sh/a.txt /mnt/other/sh/b.txt
-mkdir -p "$T/record"
-# only this stand-in goes afterwards: $T/bin holds the shared ones, first on PATH
-printf '#!/bin/bash\n/bin/rm "$@" || exit\ncase " $* " in *" /mnt/other/sh/a.txt "*) printf "more\\n" >>/mnt/other/sh/b.txt ;; esac\n' >"$T/bin/rm"
-chmod 755 "$T/bin/rm"
-hash -r
-for r in 'move unattended to primary' 'sync unattended to secondary'; do row "$r" f sh/a.txt; row "$r" f sh/b.txt; done | list
-SYNC_RECORD_OK=yes
-run_moves
-rm -f "$T/bin/rm"
-hash -r
-holds other sh sh/b.txt
-array_is sh sh/a.txt sh/b.txt
-recorded user0/sh/a.txt
-counter NOTMOVEDFILES 1
 
 begin "test mode records none of its own syncs" synchronizeCache yes testmode yes
 mk cache sh/t.txt
@@ -1323,16 +1292,15 @@ on_flash
 gzip -c "$SYNC_RECORD" >"$SYNC_RECORD_FLASH"
 touch -d '1 hour ago' "$SYNC_RECORD_FLASH"
 mkdir -p /mnt/cache/sh/d
-# a staged chain: its sync row counts the file, so the held move to the primary does not count it again
 mk other sh/u.txt
 { row 'move from primary' f sh/m.txt; row 'move from primary' d sh/d; row 'sync from primary' f sh/s.txt
-  row 'move unattended to primary' f sh/u.txt; row 'sync unattended to secondary' f sh/u.txt; } | list
+  row 'move unattended to primary' f sh/u.txt; } | list
 SYNC_RECORD_OK=yes
 PATH=$T/keepflash:$PATH run_moves
 log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": this run moves no file, as a restart would bring back their records; it still synchronizes"
 cache_is sh sh/d sh/m.txt sh/s.txt
 array_is sh sh/s.txt
-check "the staged file stays on the unattended storage" yes "$([ -f /mnt/other/sh/u.txt ] && echo yes || echo no)"
+check "the unattended file stays where it is" yes "$([ -f /mnt/other/sh/u.txt ] && echo yes || echo no)"
 counter NOTMOVEDFILES 2
 counter NOTMOVEDFOLDERS 1
 counter NOTMOVEDSIZE 4
@@ -2344,5 +2312,17 @@ check "the shares listed" "cache|user0|yes" "$(printf '%s' "$PRUNE_SHARES")"
 setting synchronizeCache no
 CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered createFilteredFilelist >/dev/null 2>&1
 check "the shares listed with Synchronize off" "" "$(printf '%s' "$PRUNE_SHARES")"
+rm -f "$T/shares/yes.cfg" "$T/shares/pre.cfg"
+
+begin "the share loop lists no cache:yes share whose pool holds no folder of it, which Rebalance still walks" synchronizeCache yes \
+    rebalanceShares yes
+mkdir -p "$T/shares" "$POOLCFG_DIR"
+touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/other.cfg"
+mk other yes/f.txt
+printf 'shareUseCache="yes"\nshareCachePool="cache"\n' >"$T/shares/yes.cfg"
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered createFilteredFilelist >/dev/null 2>&1
+check "the shares listed" "" "$(printf '%s' "$PRUNE_SHARES")"
+check "the files listed" /mnt/other/yes/f.txt "$(awk -F'|' 'NR > 1 { print $13 }' "$T/filtered")"
+rm -rf "$T/shares/yes.cfg" "$POOLCFG_DIR"
 
 finish
