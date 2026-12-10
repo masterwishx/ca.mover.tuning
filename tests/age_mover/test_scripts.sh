@@ -754,7 +754,7 @@ agree 'with with_scripts running its before script' 1
 rm -f "$T/syslog"
 mover_php crond start
 php_out
-syslog_is 'Starting Mover Tuning ...' 'Cron + options: start' 'Mover already running'
+syslog_is 'Cron + options: start' 'Mover already running'
 rm -f "$T/syslog"
 mover_php force start
 php_out
@@ -768,7 +768,7 @@ php_out 'mover: stopped'
 calls
 ran 'before ' 'after '
 cache_is sh sh/a.txt sh/b.txt
-syslog_is 'Starting Mover Tuning ...' "ionice -c 2 -n 0 nice -n 0 $INSTALLED/age_mover stop" 'Before script finished with result: 143' \
+syslog_is "ionice -c 2 -n 0 nice -n 0 $INSTALLED/age_mover stop" 'Before script finished with result: 143' \
     'Mover Tuning: the move did not start: it was stopped' "${SCRIPTS_LOG[@]:2}"
 gone "$HOLD"
 
