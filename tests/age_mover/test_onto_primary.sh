@@ -137,6 +137,7 @@ standin rsync 's=${@: -2:1}; [ ! -f "$s" ] || rm -f "$s"'
 run_moves
 cache_is sh sh/p
 log_has 'Gone from the source during its turn: "/mnt/disk1/sh/p/f.txt"'
+log_lacks 'its copy'
 counter VANISHEDFILES 1
 counter NOTMOVEDFILES 0
 

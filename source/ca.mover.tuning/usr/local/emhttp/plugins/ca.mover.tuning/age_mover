@@ -3811,7 +3811,7 @@ installNoReplace() {
         for f in "${present[@]}"; do
             rel=${f#"$SOURCE/./"}
             [ ! -e "$SOURCE/$rel" ] || continue
-            if keepsAName; then extra[$rel]=1; elif [ -e "$DESTINATION/$rel" ]; then goneKept "$DESTINATION/$rel" "$SOURCE/$rel"; fi
+            if keepsAName; then extra[$rel]=1; else goneKept "$DESTINATION/$rel" "$SOURCE/$rel"; fi
         done
         # a name linked to this run's own copy has its attributes, and one joined to a copy already there (joined holds
         # its fingerprint's device) takes them as that does
