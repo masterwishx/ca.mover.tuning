@@ -1273,7 +1273,8 @@ run_moves
 check "the copy stays as it is" "$COPIED" "$(stat -c %.9Y "$SYNC_RECORD_FLASH" 2>&1)"
 recorded user0/sh/m.txt
 
-begin "with Unraid's move, a synchronized file whose copy is there stays on the primary and keeps its key" synchronizeCache yes movefilesTool move
+begin "with Unraid's move, a synchronized file whose copy is there moves as with the Rsync tool and loses its key" synchronizeCache yes \
+    movefilesTool move
 mk cache sh/m.txt
 copy_of sh/m.txt
 mkdir -p "$T/record"
@@ -1281,8 +1282,9 @@ line_of sh/m.txt >"$SYNC_RECORD"
 row 'move from primary' f sh/m.txt | list
 SYNC_RECORD_OK=yes
 run_moves
-cache_is sh sh/m.txt
-recorded user0/sh/m.txt
+cache_is sh
+array_is sh sh/m.txt
+recorded
 
 begin "with Unraid's move, a synchronized file whose copy went as the move began moves all the same and loses its key" synchronizeCache yes movefilesTool move
 mk cache sh/m.txt
