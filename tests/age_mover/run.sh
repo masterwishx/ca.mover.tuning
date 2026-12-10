@@ -9,7 +9,7 @@ if [ "${AGE_MOVER_TEST:-}" != 1 ]; then
     trap '[ -z "$c" ] || docker kill "$c" >/dev/null' EXIT
     c=$(docker run -d --rm -v "$(cd "$HERE/../.." && pwd):/src:ro" "${AGE_MOVER_IMAGE:-debian:bookworm-slim}" \
         sleep 7200) || exit 2
-    docker exec -e AGE_MOVER_TEST=1 "$c" bash /src/tests/age_mover/run.sh
+    docker exec -e AGE_MOVER_TEST=1 -e AGE_MOVER_FILE_LIMIT "$c" bash /src/tests/age_mover/run.sh
     exit
 fi
 # packages go in only inside a container: AGE_MOVER_TEST=1 on a host must not change its packages
@@ -31,11 +31,48 @@ export MT_PHP
 locale -a | grep -qx en_US.utf8 || { sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen && locale-gen >/dev/null; } || exit 2
 # Unraid's awk is gawk; Debian's default mawk would test other awk behaviour
 awk --version 2>/dev/null | grep -q '^GNU Awk' || { echo "awk is not GNU awk" >&2; exit 2; }
+# a test file still running after LIMIT seconds ends the run, after every process and the file's open files are printed,
+# so a hang shows what it waited on; the files after it would run with what it left in place
+LIMIT=${AGE_MOVER_FILE_LIMIT:-225}
+[[ $LIMIT =~ ^[1-9][0-9]*$ ]] || { echo "run.sh: AGE_MOVER_FILE_LIMIT is not a whole number of seconds: $LIMIT" >&2; exit 2; }
+# tagged <tag>: the pids of the processes whose environment holds the tag, which setsid and a new parent keep; another
+# user's environment is unreadable here, so its processes show only in ps
+tagged() { grep -lzxF -- "AGE_MOVER_FILE_TAG=$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3; }
+# stopFile <test file> <tag>: the report, then KILL for the tagged processes
+stopFile() {
+    local q
+    local -a pids
+    echo "not ok - $(basename "$1"): still running after $LIMIT s; the run ends here. Every process, then each tagged one's open files:"
+    # zombies whose parent is PID 1 left out: the container's PID 1 reaps none, so each finished orphan of the suite is one
+    ps -eo pid,ppid,pgid,stat,wchan:24,etime,args --forest | awk 'NR == 1 || $2 != 1 || $4 !~ /^Z/'
+    mapfile -t pids < <(tagged "$2")
+    for q in "${pids[@]}"; do
+        echo "--- $q: $({ tr '\0' ' ' <"/proc/$q/cmdline"; } 2>/dev/null | cut -c1-160)"
+        find "/proc/$q/fd" -mindepth 1 -printf '    %f -> %l\n' 2>/dev/null
+    done
+    kill -KILL "${pids[@]}" 2>/dev/null
+}
+# runFile <test file>: the file, under LIMIT; returns its exit code
+runFile() {
+    local p s=$SECONDS tag="${1##*/}:$AGE_MOVER_DEBUG"
+    # a command started with & ignores SIGINT and SIGQUIT: the file starts with the signals a foreground one gets
+    (trap - INT QUIT && AGE_MOVER_FILE_TAG=$tag exec bash "$1") &
+    p=$!
+    while kill -0 "$p" 2>/dev/null; do
+        if ((SECONDS - s >= LIMIT)); then
+            stopFile "$1" "$tag"
+            wait "$p"
+            exit 1
+        fi
+        sleep 0.2
+    done
+    wait "$p"
+}
 rc=0
 for debug in 0 2; do
     for t in "$HERE"/test_*.sh; do
         echo "# $(basename "$t"), debug logging $([ "$debug" = 2 ] && echo on || echo off)"
-        AGE_MOVER_DEBUG=$debug bash "$t" || rc=1
+        AGE_MOVER_DEBUG=$debug runFile "$t" || rc=1
     done
 done
 exit $rc

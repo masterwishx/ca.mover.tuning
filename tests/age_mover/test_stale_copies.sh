@@ -924,4 +924,25 @@ check "the shares listed" "" "$(printf '%s' "$PRUNE_SHARES")"
 check "the files listed" /mnt/other/yes/f.txt "$(awk -F'|' 'NR > 1 { print $13 }' "$T/filtered")"
 rm -rf "$T/shares/yes.cfg" "$POOLCFG_DIR"
 
+begin "a run removes the stale copy of a share the share loop lists as synchronizing" synchronizeCache yes \
+    movingThreshold 0 freeingThreshold 0 age yes daysold 5
+mk cache sh/keep.txt
+stale sh/gone.txt
+planned 'shareUseCache="yes"\nshareCachePool="cache"' "sync from primary|/mnt/cache|/mnt/user0|sh/keep.txt"
+array_is sh sh/keep.txt
+recorded user0/sh/keep.txt
+counter STALEREMOVED 1
+
+# keep.txt's copy is recorded: a share with none of its recorded files left would keep the stale copy even if listed
+begin "a run keeps the stale copy of a share with Synchronize off" synchronizeCache no \
+    movingThreshold 0 freeingThreshold 0 age yes daysold 5
+kept sh/keep.txt
+stale sh/gone.txt
+planned 'shareUseCache="yes"\nshareCachePool="cache"' "keep on primary|/mnt/cache|none|sh/keep.txt"
+array_is sh sh/gone.txt sh/keep.txt
+recorded user0/sh/gone.txt user0/sh/keep.txt
+counter STALEREMOVED 0
+counter STALENOTREMOVED 0
+log_lacks 'none of the files recorded'
+
 finish
