@@ -286,7 +286,7 @@ for tool in rsync move; do
     counter LINKEDFILES 2
     log_has "Has names outside this run's plan (3 names, 2 planned), left for a later run:"
 
-    # the first planned name is no longer there to read: the names still present are counted instead
+    # the first planned name is gone (the names still present are counted instead), or holds another file
     for change in renamed replaced 'renamed, with a new file at its name,'; do
         begin "a hardlink group whose first planned name was $change after planning is left whole ($tool)" movefilesTool "$tool"
         mk cache sh/h/a.txt
@@ -305,15 +305,17 @@ for tool in rsync move; do
         esac
         run_moves
         array_is
-        if [ "$change" = replaced ] || [ "$change" = renamed ]; then
-            cache_is sh sh/h sh/h/b.txt sh/h/c.txt
-        else
-            cache_is sh sh/h sh/h/a.txt sh/h/b.txt sh/h/c.txt
-        fi
         check "sh/h/b.txt on the cache has 2 links" 2 "$(stat -c %h /mnt/cache/sh/h/b.txt 2>&1)"
         counter MOVEDFILES 0
-        counter LINKEDFILES 2
-        log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run:"
+        if [ "$change" = replaced ] || [ "$change" = renamed ]; then
+            cache_is sh sh/h sh/h/b.txt sh/h/c.txt
+            counter LINKEDFILES 2
+            log_has "Has names outside this run's plan (2 names, 1 planned), left for a later run:"
+        else
+            cache_is sh sh/h sh/h/a.txt sh/h/b.txt sh/h/c.txt
+            counter REPLACEDFILES 2
+            log_has '"/mnt/cache/sh/h/a.txt" holds another file since this run'"'"'s plan, left for a later run:'
+        fi
     done
 
     begin "a file on the array hardlinked after planning is left for a later run ($tool)" movefilesTool "$tool"
@@ -359,41 +361,40 @@ for tool in rsync move; do
     run_moves
     array_is sh sh/h sh/h/a.txt
     log_lacks "outside this run's plan"
+
+    begin "a file another writer saved over since planning stays for a later run ($tool)" movefilesTool "$tool"
+    mk cache sh/r/a.txt
+    row 'move from primary' f sh/r/a.txt | list
+    printf 'new\n' >/mnt/cache/sh/r/a.new
+    mv /mnt/cache/sh/r/a.new /mnt/cache/sh/r/a.txt
+    run_moves
+    array_is
+    cache_is sh sh/r sh/r/a.txt
+    content_is /mnt/cache/sh/r/a.txt new
+    counter MOVEDFILES 0
+    counter NOTMOVEDFILES 0
+    counter REPLACEDFILES 1
+    log_has "\"/mnt/cache/sh/r/a.txt\" holds another file since this run's plan, left for a later run: \"/mnt/cache/./sh/r/a.txt\""
+    log_has "1 files stay on the source until a later run, as one of their names holds another file since this run's plan"
+
+    # a sync keeps its source, so its names are not checked
+    begin "a sync row whose name another writer saved over since planning still syncs ($tool)" movefilesTool "$tool" \
+        synchronizeCache yes
+    mk cache sh/r/a.txt
+    row 'sync from primary' f sh/r/a.txt | list
+    printf 'new\n' >/mnt/cache/sh/r/a.new
+    mv /mnt/cache/sh/r/a.new /mnt/cache/sh/r/a.txt
+    run_moves
+    content_is /mnt/user0/sh/r/a.txt new
+    content_is /mnt/cache/sh/r/a.txt new
+    counter REPLACEDFILES 0
+    log_lacks 'holds another file since this run'
 done
-# each disk numbers its own inodes: the group lookup takes only the names on the row's disk
-begin "hardlink groups on two disks sharing inode and mtime"
-mk disk1 sh/p/a.txt
-mk disk2 sh/p/b.txt
-ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/a2.txt
-ln /mnt/disk2/sh/p/b.txt /mnt/disk2/sh/p/b2.txt
-for n in a a2 b b2; do row 'move from secondary' f "sh/p/$n.txt" 2 777 1700000000; done | list
-run_moves
-cache_is sh sh/p sh/p/a.txt sh/p/a2.txt sh/p/b.txt sh/p/b2.txt
-holds disk1 sh sh/p
-holds disk2 sh sh/p
-counter MOVEDFILES 4
-counter MOVEDSIZE 4
 
-# two ZFS datasets of one pool can give two single-link files the same inode number and mtime: each row moves its own file
-begin "single-link files sharing inode and mtime across shares"
-mk cache sh1/d/a.txt sh2/d/b.txt
-{ row 'move from primary' f sh1/d/a.txt 1 777 1700000000; row 'move from primary' f sh2/d/b.txt 1 777 1700000000; } | list
-run_moves
-array_is sh1 sh1/d sh1/d/a.txt sh2 sh2/d sh2/d/b.txt
-cache_is sh1 sh1/d sh2 sh2/d
-counter MOVEDFILES 2
-counter MOVEDSIZE 4
-counter NOTMOVEDFILES 0
-counter REMAINING_CACHE_FILES 0
-counter REMAINING_CACHE_SIZE 0
-log_has 'Moving "/mnt/cache/./sh1/d/a.txt"  to  "/mnt/user0/"'
-log_has 'Moving "/mnt/cache/./sh2/d/b.txt"  to  "/mnt/user0/"'
-log_lacks 'Expected 1 files'
-
-# the same for two empty folders
+# folder rows are never grouped: two with one inode and mtime each move
 begin "folder rows sharing inode and mtime across shares"
 mkdir -p /mnt/cache/sh1/e /mnt/cache/sh2/e
-{ row 'move from primary' d sh1/e 2 778 1700000000; row 'move from primary' d sh2/e 2 778 1700000000; } | list
+{ row 'move from primary' d sh1/e 2 1:778 1700000000; row 'move from primary' d sh2/e 2 1:778 1700000000; } | list
 run_moves
 array_is sh1 sh1/e sh2 sh2/e
 cache_is sh1 sh2

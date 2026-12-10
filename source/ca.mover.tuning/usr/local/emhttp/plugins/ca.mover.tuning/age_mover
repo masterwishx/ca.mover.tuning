@@ -143,7 +143,10 @@ STALENOTREMOVED=0
 STALEKEPT=0
 DIFFERNAMES=0
 LINKEDFILES=0
+REPLACEDFILES=0
 SYNCFAILED=0
+# 1 once holdPartialHardlinks holds a hardlink group
+LINKS_HELD=0
 # a run's warnings that Notify set to Moved Only holds for its totals, as it may yet move something; each ends in \x1e,
 # as a path can hold a newline
 TOTALS_DUE=""
@@ -2087,7 +2090,8 @@ createFilteredFilelist() {
         [ "$ATIME" == "yes" ] && LISTTIME=%A@
         [ "$CTIME" == "yes" ] && LISTTIME=%C@
         #Add Size to find string and pass to awk to modify some fields
-        FINDSTR="$FINDSTR -printf '$LISTTIME|%s|%S|%n|%i|%y|%T@|%p|\0'"
+        # the device with the inode: ZFS numbers inodes per dataset and Btrfs per subvolume, so two files can share a number
+        FINDSTR="$FINDSTR -printf '$LISTTIME|%s|%S|%n|%D:%i|%y|%T@|%p|\0'"
         FINDSTR="$FINDSTR | awk -v RS='\0' -v FS='|' \
         -v SPARSENESS='$SPARSENESS' \
         -v PRIMARYSTORAGENAME='$PRIMARYSTORAGENAME' \
@@ -2118,7 +2122,7 @@ createFilteredFilelist() {
         #            "
         #        fi
         # field 5 is the list time, field 9 the modification time: a sync goes by the later of the two, the record by the latter
-        FINDSTR="$FINDSTR printf \"%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s\\n\", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE, \$1, PRIMARYSIZETHRESH, POOLBYTEUSED, \$2, \$7, \$4, \$5, \$6, path}'"
+        FINDSTR="$FINDSTR printf \"%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s\\n\", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE, \$1, PRIMARYSIZETHRESH, POOLBYTEUSED, \$2, \$7, \$4, \$5, \$6, path}'"
 
         # Send FINDSTR to debug
         mvDebuglogger "FINDSTR: $FINDSTR" "[$SHARENAME] share Find Function"
@@ -2188,7 +2192,7 @@ createFilteredFilelist() {
                 # Handle duplicates
                 key = $3 "|" $5 "|" $8 "|" file_path
                 if (! is_duplicate(key)) {
-                    printf "%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, full_path()
+                    printf "%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, full_path()
                 }
             }' >"$FILTERED_FILELIST"
         mvlogger "Sorting"
@@ -2243,17 +2247,16 @@ holdOpenFiles() {
     rm -rf "$tmp"
 }
 
-# processTheMoves refuses a file whose hardlinks are not all listed: hold it at planning like an
-# ignored file. That refusal marks the sync incomplete through not_moved, so holding early must do
-# the same, or lastCacheSync moves past a held file and later runs no longer consider it.
+# processTheMoves refuses a file whose hardlinks are not all listed: held at planning like an ignored file. Without a
+# readable sync record it also holds lastCacheSync (LINKS_HELD), or later runs would no longer consider the file
 holdPartialHardlinks() {
     local held files bytes tmp
     [ -s "$FILTERED_FILELIST" ] || return
     tmp=$(mktemp)
-    # key mirrors the SYNCED_FILES_ARR lookup in processTheMoves: storage, links, inode, mtime
+    # key mirrors the SYNCED_FILES_ARR lookup in processTheMoves: storage, links, device:inode, mtime
     if ! held=$(awk -F'|' -v OFS='|' -v out="$tmp" '
         function full_path(   p, i) { p = $13; for (i = 14; i <= NF; i++) p = p "|" $i; return p }
-        function key(   parts) { split(full_path(), parts, "/"); return parts[3] "|" $10 "|" $11 "|" $5 }
+        function key(   parts) { split(full_path(), parts, "/"); return parts[3] "|" $10 "|" $11 "|" $9 }
         NR == FNR { if (FNR > 1 && $12 == "f" && $10 > 1) names[key()]++; next }
         FNR > 1 && $12 == "f" && $10 > 1 && $4 != "skipped" && names[k = key()] < $10 {
             $4 = "skipped"; files++
@@ -2267,8 +2270,8 @@ holdPartialHardlinks() {
     mv -f "$tmp" "$FILTERED_FILELIST"
     read -r files bytes <<<"$held"
     if [ "$files" -gt 0 ]; then
-        SYNCFAILED=1
-        mvlogger "$files files representing $(bytes_to_human "$bytes") stay where they are: some of their hardlinks are not in the list of files to move (ignore list or another filter)"
+        LINKS_HELD=1
+        mvlogger "$files files representing $(bytes_to_human "$bytes") stay where they are: some of their hardlinks are not in the list of files to move (the ignore list, a filter, or a share this run does not list)"
     fi
 }
 
@@ -3048,6 +3051,8 @@ decideMoveActions() {
     fi
 
     syncRecordLoad
+    # with the record, a later run finds a held group's file by its record line, or its lack of one, whatever its date
+    [ "$LINKS_HELD" = 0 ] || [ "$SYNC_RECORD_OK" = yes ] || SYNCFAILED=1
 
     ## Loop Filtered Filelist and for each file decide to move to/from the array
     # rows with the 9999999999 mtime only reserve space (cache:only shares, skipped files): not counted as files
@@ -3148,13 +3153,13 @@ decideMoveActions() {
             "ACTION","FROM","TO","FILETYPE","FILEPATH"
         }
 
-        # first pass: the names of a hardlink group (keyed as in holdPartialHardlinks) can sit in several cache:yes shares; the group
-        # keeps its primary files if one of those shares does, and is synced if one of them would sync it
+        # first pass: the names of a hardlink group (one file: storage, links, device:inode, mtime) can sit in several cache:yes
+        # shares; the group keeps its primary files if one of those shares does, and is synced if one of them would sync it
         FNR == 1 && NR > 1 { pass = 2 }
         pass == 1 {
             if (FNR > 1 && $10 > 1 && $4 == "yes") {
                 split(full_path(), parts, "/")
-                group = parts[3] "|" $10 "|" $11 "|" $5
+                group = parts[3] "|" $10 "|" $11 "|" $9
                 group_seen[group] = 1
                 if (keep_primary[$3] || kept_back($3, $8, $5)) group_keep[group] = 1
                 if (share_syncs($3, $8)) group_sync[group] = 1
@@ -3187,16 +3192,16 @@ decideMoveActions() {
             # and its later names take the move decision of its first name (below)
             grouped = 0
             if ($10 > 1) {
-                group = storage_pool "|" $10 "|" $11 "|" $5
+                group = storage_pool "|" $10 "|" $11 "|" $9
                 grouped = (group in group_seen)
             }
             keep = grouped ? (group in group_keep) : (keep_primary[$3] || kept_back($3, file_size, $5))
 
             # Handle hardlinks
             if ($10 > 1) {
-                # inode numbers repeat across filesystems (on ZFS each share is one), so the identity is that of processTheMoves:
-                # storage, links, inode and time; the share is not part of it, as a group can have names in several shares
-                key = $1 "|" $2 "|" storage_pool "|" $10 "|" $11 "|" $5
+                # the identity is that of processTheMoves: storage, links, device:inode and mtime (a share can list a ctime or
+                # atime); the share is not part of it, as a group can have names in several shares
+                key = $1 "|" $2 "|" storage_pool "|" $10 "|" $11 "|" $9
                 if (key in group_view) {
                     $8 = 0
                 }
@@ -3317,7 +3322,8 @@ decideMoveActions() {
             }
 
             # Create action list
-            printf "%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%s\n", $1, $3, $4, $5, $8, pool_sums[$1], $6, remaining_bytes_used[$1], $10, $11, action, source, destination, $12, file_path
+            # MODIFYTIME is the mtime: processTheMoves keys a hardlink group on it, as the planner does
+            printf "%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s|%s|%s|%s\n", $1, $3, $4, $9, $8, pool_sums[$1], $6, remaining_bytes_used[$1], $10, $11, action, source, destination, $12, file_path
         }
         END {
             if (system("[ -e \"" SOFTSTOPFILE "\" ]") == 0) {
@@ -4030,20 +4036,24 @@ chooseFilesInUseCheck() {
     fi
 }
 
-# namesOutsidePlan VAR INODE NAME...: succeeds when file INODE has more links than the NAMEs still holding it, setting
-# VAR to "<links> names, <names> planned"; like qpAll, it costs the caller no subshell
-namesOutsidePlan() {
+# namesChanged VAR INODE NAME...: 0 when the NAMEs still there are file INODE's (device:inode) only names; 2 when one holds
+# another file, set in VAR; 3 when the file has more links than they are, VAR = "<links> names, <names> planned". One stat
+# a name, and like qpAll no subshell for the caller
+namesChanged() {
     local var=$1 inode=$2 name name_inode name_links planned=0 now=0
     shift 2
     for name; do
-        read -r name_inode name_links < <(stat -c '%i %h' -- "$name" 2>/dev/null) || continue
-        # a name that now holds another file is not one of this file's names
-        [ "$name_inode" != "$inode" ] && continue
+        read -r name_inode name_links < <(stat -c '%d:%i %h' -- "$name" 2>/dev/null) || continue
+        if [ "$name_inode" != "$inode" ]; then
+            printf -v "$var" '%s' "$name"
+            return 2
+        fi
         planned=$((planned + 1))
         [ "$name_links" -gt "$now" ] && now=$name_links
     done
-    [ "$now" -gt "$planned" ] || return 1
+    [ "$now" -gt "$planned" ] || return 0
     printf -v "$var" '%s names, %s planned' "$now" "$planned"
+    return 3
 }
 
 # Succeeds when a path is in use or when FILES_IN_USE_CMD gives no answer (FILE_IN_USE_UNCHECKED=yes), which it logs
@@ -4537,30 +4547,30 @@ processTheMoves() {
                 not_moved "$NBFILES"
                 continue
             fi
+            # since planning, a name another writer replaced holds a file the plan never filtered or checked, and a name linked
+            # or renamed is outside this row: moving the others would leave it behind as a second copy. The row waits for a
+            # later run to plan it again; a sync keeps its source
+            names_changed=0
+            [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && { namesChanged NAMES_NOW "$INODE" "${SYNCED_FILES_ARR[@]//\/.\//\/}" || names_changed=$?; }
+            if [ "$names_changed" = 2 ]; then
+                mvlogger "$(qp "$NAMES_NOW") holds another file since this run's plan, left for a later run: $SYNCED_FILES"
+                REPLACEDFILES=$((REPLACEDFILES + NBFILES))
+            elif [ "$names_changed" = 3 ]; then
+                mvlogger "Has names outside this run's plan ($NAMES_NOW), left for a later run: $SYNCED_FILES"
+                LINKEDFILES=$((LINKEDFILES + NBFILES))
+            fi
+            if [ "$names_changed" != 0 ]; then
+                moveLeftHoldsMark
+                continue
+            fi
             # Unraid's move skips a name already at its target, leaving the file on the source or its hardlink group
             # split: installNoReplace takes a row onto the primary with such a name, as for rsync, and rsync a row off a
             # synchronizing share's primary
             ALREADY_THERE=0
             if byUnraidMove && { { ontoPrimary && anyThere; } || { syncedOff && anyTaken; }; }; then ALREADY_THERE=1; fi
-            # installNoReplace links one copy to every name: a name another writer replaced since planning is no longer the group's
-            if [ "$link_group" = 1 ] && ontoPrimary && ! byUnraidMove &&
-                [ "$(stat -c '%d:%i' -- "${SYNCED_FILES_ARR[@]//\/.\//\/}" 2>/dev/null | sort -u | wc -l)" -gt 1 ]; then
-                mvlogger "Left where they are, as they are no longer hardlinks of one file: $SYNCED_FILES"
-                not_moved "$NBFILES"
-                continue
-            fi
             if [ "$link_group" = 1 ] && ontoPrimary && ! byUnraidMove && primarySplit; then
                 mvlogger "Left where they are, as their copies on the primary are separate files, not hardlinks of one: $SYNCED_FILES"
                 not_moved "$NBFILES"
-                continue
-            fi
-
-            # a name linked or renamed since planning is outside this row: moving the others would leave it behind as a
-            # second copy, so the row waits for a later run to plan it again. A sync keeps its source
-            if [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && namesOutsidePlan NAMES_NOW "$INODE" "${SYNCED_FILES_ARR[@]//\/.\//\/}"; then
-                mvlogger "Has names outside this run's plan ($NAMES_NOW), left for a later run: $SYNCED_FILES"
-                LINKEDFILES=$((LINKEDFILES + NBFILES))
-                moveLeftHoldsMark
                 continue
             fi
 
@@ -4977,6 +4987,7 @@ processTheMoves() {
     [ "$INUSEFILES" -gt 0 ] && mvlogger "$INUSEFILES files were in use and stay on the source until a later run"
     [ "$UNCHECKEDFILES" -gt 0 ] && mvlogger "$UNCHECKEDFILES files could not be checked for use and stay on the source until a later run"
     [ "$LINKEDFILES" -gt 0 ] && mvlogger "$LINKEDFILES files have names outside this run's plan and stay on the source until a later run"
+    [ "$REPLACEDFILES" -gt 0 ] && mvlogger "$REPLACEDFILES files stay on the source until a later run, as one of their names holds another file since this run's plan"
     mvlogger "$(titleLine "Cleaning up" '-')"
     movesEnd
     moverStep "Cleaning up"

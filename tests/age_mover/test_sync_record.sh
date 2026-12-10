@@ -25,7 +25,7 @@ plan() {
     {
         echo 'PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|MTIME|NBLINKS|INODE|FILETYPE|FILEPATH'
         for p; do
-            read -r m s n i < <(stat -c '%Y %s %h %i' "/mnt/cache/$p")
+            read -r m s n i < <(stat -c '%Y %s %h %d:%i' "/mnt/cache/$p")
             y=f
             [ ! -d "/mnt/cache/$p" ] || y=d
             printf 'cache|%s|sh|yes|%s|0|0|%s|%s|%s|%s|%s|/mnt/cache/%s\n' "${SECONDARY:-user0}" "${TIME:-$m}" "$s" "$m" "$n" "$i" "$y" "$p"
