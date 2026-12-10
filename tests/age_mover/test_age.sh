@@ -108,6 +108,17 @@ ln /mnt/cache/sh/a.txt /mnt/cache/sh2/b.txt
 # a cache:yes share moves oldest first: sh lists the older time
 synced_whole sh/a.txt
 
+# the same group with no sync: the change-time share's age rule keeps it, though the other share would move it
+begin "a hardlink group across a share that lists change times and one that lists modification times stays, with no sync" \
+    "${MOVE[@]}"
+other_share 'ctime="yes"'
+mk cache sh/a.txt
+touch -m -d '10 days ago' /mnt/cache/sh/a.txt
+ln /mnt/cache/sh/a.txt /mnt/cache/sh2/b.txt
+planned "$yes" "keep on primary|/mnt/cache|none|sh/a.txt"$'\n'"keep on primary|/mnt/cache|none|sh2/b.txt"
+cache_is sh sh/a.txt sh2 sh2/b.txt
+array_is
+
 # a cache:prefer share's names on its pool are never listed (it walks its secondary); only without a readable record does
 # the held group hold lastCacheSync
 begin "a hardlink group with a name in a cache:prefer share stays, and lastCacheSync advances unless the record cannot be read" \
@@ -133,6 +144,7 @@ rm -f "$T/shares/sh2.cfg"
 # with the record, the held file is found by its missing record line once the hold lifts, though the mark is past its time
 begin "a held hardlink group's file syncs as unrecorded once the hold lifts, with lastCacheSync past its time" \
     synchronizeCache yes "${MOVE[@]}"
+# shellcheck disable=SC2034 # read by moverStatusWrite
 cfg_set "$T/cfg" lastCacheSync "$EPOCHSECONDS" && getMoverSettings "$T/cfg" >/dev/null 2>&1 && MOVER_PROGRESS=yes
 mkdir -p "$T/shares" /mnt/cache/sh2
 printf 'shareUseCache="prefer"\nshareCachePool="cache"\n' >"$T/shares/sh2.cfg"

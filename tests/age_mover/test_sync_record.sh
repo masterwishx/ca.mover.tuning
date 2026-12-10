@@ -31,7 +31,7 @@ plan() {
             printf 'cache|%s|sh|yes|%s|0|0|%s|%s|%s|%s|%s|/mnt/cache/%s\n' "${SECONDARY:-user0}" "${TIME:-$m}" "$s" "$m" "$n" "$i" "$y" "$p"
         done
     } >"$FILTERED_FILELIST"
-    SHARE_PLAN_RULES=${RULES:-"sh|1|0|0|0|0"} SHARE_SYNC_SETTINGS=${SYNCROWS:-"${SHARESYNC:-$SYNCHRONIZECACHE}|$MARK|sh"$'\n'}
+    SHARE_PLAN_RULES=${RULES:-"sh|1|0|0|0|0|%T@"} SHARE_SYNC_SETTINGS=${SYNCROWS:-"${SHARESYNC:-$SYNCHRONIZECACHE}|$MARK|sh"$'\n'}
     decideMoveActions >/dev/null 2>"$T/plan.err"
     check "decideMoveActions wrote nothing on stderr" "" "$(cat "$T/plan.err")"
 }
@@ -407,13 +407,13 @@ touch -d "@$((MARK - 86400))" /mnt/cache/sh/k.txt
 copy_of sh/k.txt
 mkdir -p "$T/record"
 line_of sh/k.txt >"$SYNC_RECORD"
-RULES="sh|1|0|5|0|0" plan sh/k.txt
+RULES="sh|1|0|5|0|0|%T@" plan sh/k.txt
 actions "keep on primary: sh/k.txt"
 
 begin "a file at the sync size limit syncs neither by date nor for want of a copy" synchronizeCache yes
 mk cache sh/big.txt sh/new.txt
 old sh/big.txt
-RULES="sh|1|2|0|0|0" plan sh/big.txt sh/new.txt
+RULES="sh|1|2|0|0|0|%T@" plan sh/big.txt sh/new.txt
 actions "keep on primary: sh/big.txt
 keep on primary: sh/new.txt"
 
