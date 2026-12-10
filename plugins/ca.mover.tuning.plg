@@ -957,7 +957,7 @@ remove_stale_mover_pid() {
 # Clean leftover run-state files unless a run of the plugin is in progress
 if ! plugin_run_active; then
   echo "Cleaning leftover lock/stop files..."
-  rm -f /var/run/moversoft.stop /var/run/mover.pause /var/run/mover.moving
+  rm -f "$SOFTSTOPFILE" /var/run/mover.pause /var/run/mover.moving
   remove_stale_mover_pid
 else
   # no exit here: the permissions, symlink and cron refresh below must run even during a mover run

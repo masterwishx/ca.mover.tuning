@@ -5,41 +5,91 @@
 [ "$#" -gt 0 ] || exit 2
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
 . "${0%/*}/cfg.sh" || exit 1
+# age_mover stop signals this process: the step in hand ends, no move starts, and the after script runs from the before
+# script's turn on
+STOPPED=""
+trap 'STOPPED=HUP' HUP
+trap 'STOPPED=INT' INT
+trap 'STOPPED=TERM' TERM
 # no other Mover Tuning run starts until this exits, though the pid file is free between the steps below
 if ! takeScriptsHold; then
     logger -t move -- "Mover Tuning: the move did not start: another move is running"
     exit 1
 fi
-trap dropScriptsHold EXIT
+# a soft stop left by a run that has ended goes now, one asked of this run at its end
+rm -f "$SOFTSTOPFILE"
+trap 'rm -f "$SOFTSTOPFILE"; dropScriptsHold' EXIT
+
+# step CMD [ARG...]: CMD, which a stop ends, one noted in STOPPED before it starts too (runStoppable)
+step() {
+    runStoppable "$@"
+    [ -z "$STEP_LEFT" ] || logger -t move "Processes $1 started still run a minute after the stop; going on without them"
+}
 
 run_script() {
-    local name=$1 script=$2 rc
+    local name=$1 script=$2
     [ -n "$script" ] || return 0
     if [ -f "$script" ] && [ -x "$script" ]; then
         logger -t move "Launching ${name,} script: $script"
-        "$script"
-        rc=$?
-        logger -t move "$name script finished with result: $([ "$rc" = 0 ] && echo "OK" || echo "$rc")"
+        # a stop that came meanwhile starts no script
+        if [ -n "$STOPPED" ]; then
+            logger -t move "$name script did not start: it was stopped"
+            return
+        fi
+        step "$script"
+        logger -t move "$name script finished with result: $([ "$STEP_RC" = 0 ] && echo "OK" || echo "$STEP_RC")"
     else
         logger -t move "$name script file $script does not exist or is not executable. Skipping"
     fi
 }
 
-run_script Before "${MT_BEFORE_SCRIPT:-}"
+# moveStarts: false once a stop or a soft stop has come, which the syslog then names
+moveStarts() {
+    if [ -n "$STOPPED" ]; then
+        logger -t move -- "Mover Tuning: the move did not start: it was stopped"
+    elif [ -e "$SOFTSTOPFILE" ]; then
+        logger -t move -- "Mover Tuning: the move did not start: a soft stop was asked"
+    else
+        return 0
+    fi
+    return 1
+}
+
 # COMMAND's move leaves a file whose copy is already on the secondary storage, so Mover Tuning moves the shares that
 # synchronize first; then the files Unraid's move could put back leave the record (see forgetRecord; share_mover checks them
-# itself). A stop, a failed start or another move running starts no COMMAND
-"${0%/*}/age_mover" movesynced
-rc=$?
-if [ "$rc" != 0 ]; then
-    logger -t move "The move did not start: the Mover Tuning run before it, for the shares that synchronize, exited $rc"
-elif [ "${1##*/}" = share_mover ] || "${0%/*}/age_mover" forgetrecord; then
-    MT_SCRIPTS_PID=$$ "$@"
-    rc=$?
+# itself). A stop, a soft stop, a failed start or another move running starts no COMMAND
+moves() {
+    moveStarts || return 1
+    step "${0%/*}/age_mover" movesynced
+    if [ "$STEP_RC" != 0 ]; then
+        logger -t move "The move did not start: the Mover Tuning run before it, for the shares that synchronize, exited $STEP_RC"
+        return "$STEP_RC"
+    fi
+    moveStarts || return 1
+    if [ "${1##*/}" != share_mover ]; then
+        step "${0%/*}/age_mover" forgetrecord
+        [ "$STEP_RC" = 0 ] || return 1
+        moveStarts || return 1
+    fi
+    MT_SCRIPTS_PID=$$ step "$@"
     # Unraid's mover says why only on its stderr, as when another move took the pid file first
-    [ "$rc" = 0 ] || logger -t move "The move exited $rc"
-else
-    rc=1
-fi
+    [ "$STEP_RC" = 0 ] || logger -t move "The move exited $STEP_RC"
+    # softstop refuses while the move holds the pid file: one still here came as it started or ended
+    [ ! -e "$SOFTSTOPFILE" ] ||
+        logger -t move -- "Mover Tuning: the soft stop came once the move had started, which cannot be soft stopped"
+    return "$STEP_RC"
+}
+
+# as age_mover's runBeforeScript: no before script once a soft stop has come, though the after script has its turn
+[ -e "$SOFTSTOPFILE" ] || run_script Before "${MT_BEFORE_SCRIPT:-}"
+moves "$@"
+rc=$?
+# the after script runs after a stop too: a stop from here until it starts is only noted, one during it ends it
+stopped=""
+trap 'stopped=HUP' HUP
+trap 'stopped=INT' INT
+trap 'stopped=TERM' TERM
+stopped=${stopped:-$STOPPED} STOPPED=""
 run_script After "${MT_AFTER_SCRIPT:-}"
+[ -z "$stopped$STOPPED" ] || exit 143
 exit "$rc"

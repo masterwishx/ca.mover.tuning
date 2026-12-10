@@ -1,6 +1,6 @@
 #!/bin/bash
-# Shared by age_mover, debug_mover, share_mover and the plg's install step: the plugin config's reader and writer, the
-# pool list and the running-mover check. A key matches as the settings pages read it, its spaces and a first BOM aside.
+# Used by age_mover, debug_mover, share_mover, with_scripts and the plg's install step: the config's reader and writer,
+# the pools, the running-mover check and the stops. A key matches as the settings pages read it, spaces and a BOM aside.
 
 # trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
 # UTF-8 cannot stop the match
@@ -141,23 +141,31 @@ moverRunning() { isMoverPid "$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')"
 # Unraid's mover needs, as it refuses a PIDFILE naming any mover
 SCRIPTS_PIDFILE=/var/run/mover.with_scripts.pid
 
-# true while a with_scripts holds the moves that is neither this process's parent nor the one its COMMAND runs under
-# (MT_SCRIPTS_PID: share_mover's own forgetrecord)
-heldByScripts() {
+# the soft stop: a Mover Tuning run reads it between its steps, with_scripts before each move
+# shellcheck disable=SC2034 # read by age_mover, debug_mover and with_scripts
+SOFTSTOPFILE="/var/run/moversoft.stop"
+
+# prints the pid of the with_scripts that holds the moves, unless that is this process's parent; false otherwise
+scriptsHolder() {
     local pid
     pid=$(head -n 1 "$SCRIPTS_PIDFILE" 2>/dev/null | tr -cd '0-9')
-    [ -n "$pid" ] && [ "$pid" != "$PPID" ] && [ "$pid" != "${MT_SCRIPTS_PID-}" ] &&
-        grep -qszE '(^|/)with_scripts$' "/proc/$pid/cmdline"
+    [ -n "$pid" ] && [ "$pid" != "$PPID" ] && grep -qszE '(^|/)with_scripts$' "/proc/$pid/cmdline" && echo "$pid"
 }
+
+# true while a with_scripts that is not this process's parent holds the moves
+heldByScripts() { scriptsHolder >/dev/null; }
 
 # takeFor FILE: FILE names this process, unless a mover's pid is in PIDFILE or another with_scripts holds the moves:
 # false then. The lock makes the check and the write one step: of two starting at once, the second waits, then sees
 # the first
 takeFor() {
-    local fd="" rc=1
+    local fd="" rc=1 holder
     # a lock or a write /var/run refuses says so on stderr, and the run goes on as it did before the lock
     exec {fd}>>"$PIDFILE.lock" && flock "$fd"
-    ! moverRunning && ! heldByScripts && rc=0 && echo $$ >"$1"
+    # the with_scripts whose COMMAND this runs under (MT_SCRIPTS_PID: share_mover's own forgetrecord) holds them for it
+    if ! moverRunning && { ! holder=$(scriptsHolder) || [ "$holder" = "${MT_SCRIPTS_PID-}" ]; }; then
+        rc=0 && echo $$ >"$1"
+    fi
     [ -z "$fd" ] || exec {fd}>&-
     return "$rc"
 }
@@ -165,3 +173,64 @@ takeFor() {
 takePidFile() { takeFor "$PIDFILE"; }
 takeScriptsHold() { takeFor "$SCRIPTS_PIDFILE"; }
 dropScriptsHold() { [ "$(cat "$SCRIPTS_PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$SCRIPTS_PIDFILE"; }
+
+# killtree PID: TERM to PID and every process below it, the lowest first
+killtree() {
+    local pid=$1 child
+
+    for child in $(pgrep --ns $$ -P "$pid"); do
+        killtree "$child"
+    done
+    # a paused copy acts on the TERM only once it runs again; a process can end before either signal reaches it
+    [ "$pid" -ne $$ ] && kill -TERM "$pid" 2>/dev/null && kill -CONT "$pid" 2>/dev/null
+}
+
+# putTrapsBack TRAPS: the HUP, INT and TERM traps `trap -p` printed, each set straight over the one in place, so no stop
+# finds none
+putTrapsBack() {
+    local s
+    eval "$1"
+    for s in HUP INT TERM; do [[ $'\n'$1$'\n' == *" SIG$s"$'\n'* ]] || trap - "$s"; done
+}
+
+# runStoppable CMD [ARG...]: CMD in its own session, ended with what it started (killtree) by a HUP, INT or TERM, which
+# STOPPED then names; one already there starts no CMD. STEP_RC is CMD's result, STEP_LEFT set if they outlived a minute
+# shellcheck disable=SC2034 # STOPPED, STEP_RC and STEP_LEFT are the caller's
+runStoppable() {
+    local pid="" own sid left traps
+    traps=$(trap -p HUP INT TERM)
+    trap 'STOPPED=HUP; [ -z "$pid" ] || killtree "$pid"' HUP
+    trap 'STOPPED=INT; [ -z "$pid" ] || killtree "$pid"' INT
+    trap 'STOPPED=TERM; [ -z "$pid" ] || killtree "$pid"' TERM
+    STEP_LEFT=""
+    # a stop the caller's own trap noted: STEP_RC as if it had ended CMD
+    if [ -n "${STOPPED-}" ]; then
+        STEP_RC=$((128 + $(kill -l "$STOPPED")))
+        putTrapsBack "$traps"
+        return
+    fi
+    setsid -- "$@" &
+    pid=$!
+    # a stop as CMD started found no pid yet
+    [ -z "$STOPPED" ] || killtree "$pid"
+    wait "$pid"
+    STEP_RC=$?
+    if [ -n "$STOPPED" ]; then
+        # a stop's trap cuts a wait short: wait out CMD, then ask bash for its own result
+        while kill -0 "$pid" 2>/dev/null; do wait "$pid"; done
+        wait "$pid"
+        own=$?
+        # -1: bash lost the result of a CMD that ended as the signal came; the first wait's stays
+        [ "$own" -lt 0 ] || STEP_RC=$own
+        # what it started can outlive it (a TERM trap cleaning up); its pid, free again, is no longer the traps' to kill
+        sid=$pid pid="" left=60
+        # shellcheck disable=SC2009 # pgrep counts zombies, which a PID 1 that reaps no orphan keeps
+        while ps -o stat= -s "$sid" | grep -qv '^Z'; do
+            [ $((left -= 1)) -ge 0 ] || { STEP_LEFT=1; break; }
+            sleep 1
+        done
+    fi
+    # CMD's pid is free again: a stop from here is only noted
+    pid=""
+    putTrapsBack "$traps"
+}
