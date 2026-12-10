@@ -1,7 +1,7 @@
 #!/bin/bash
 # The age filter and Move Size of a cache:yes share decide moves only: its younger and smaller files stay where they are,
 # and sync when the share synchronizes, through the real share loop, holds, planner and moves; the list keeps each file's
-# modification time for the sync.
+# modification time for the sync, and its header on its first line.
 . "$(dirname "$0")/lib.sh"
 ident_cfg
 
@@ -144,6 +144,27 @@ check "each file's modification time, and whether its listed change time is late
     "/mnt/cache/sh/k.txt 1600000000 later"$'\n'"/mnt/disk1/pr/d.txt 1600000000 later" \
     "$(awk -F'|' 'NR > 1 { print $13, $9, ($5 > $9 ? "later" : "not later") }' "$T/filtered" | LC_ALL=C sort)"
 rm -rf "$T/shares" "$POOLCFG_DIR"
+
+begin "in a locale that sorts without regard to case, the file list keeps its header on its first line, before the rows of a lowercase pool name"
+check "en_US.UTF-8 sorts the pool cache before the header" "cache"$'\n'"PRIMARYSTORAGENAME" \
+    "$(printf 'PRIMARYSTORAGENAME\ncache\n' | LC_ALL=en_US.UTF-8 sort 2>&1)"
+hdr='PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|MTIME|NBLINKS|INODE|FILETYPE|FILEPATH'
+ssd='ssd|user0|sh|yes|1|0|0|2|1|1|6|f|/mnt/ssd/sh/b.txt'
+cache='cache|user0|sh|yes|1|0|0|2|1|1|5|f|/mnt/cache/sh/a.txt'
+unsorted=$hdr$'\n'$ssd$'\n'$cache
+echo "$unsorted" >"$T/filtered"
+(export LC_ALL=en_US.UTF-8 && FILTERED_FILELIST=$T/filtered sortFilelist) 2>"$T/plan.err"
+check "sorting wrote nothing on stderr" "" "$(cat "$T/plan.err")"
+check "the header, then the rows by pool" "$hdr"$'\n'"$cache"$'\n'"$ssd" "$(cat "$T/filtered")"
+check "no temporary list is left" "" "$(compgen -G "$T/filtered.*")"
+
+begin "a file list whose rows cannot be read is left as it was, and the log says it could not be sorted"
+echo "$unsorted" >"$T/filtered"
+# shellcheck disable=SC2329 # called by sortFilelist: a tail that fails stands in for a failed read of the list
+(tail() { return 1; } && FILTERED_FILELIST=$T/filtered sortFilelist)
+check "the list as it was" "$unsorted" "$(cat "$T/filtered")"
+log_has "Error sorting the file list $T/filtered"
+check "no temporary list is left" "" "$(compgen -G "$T/filtered.*")"
 
 begin "a cache:prefer share's file on the array younger than the age filter stays there; an older one comes to the pool" \
     synchronizeCache yes age yes daysold 5

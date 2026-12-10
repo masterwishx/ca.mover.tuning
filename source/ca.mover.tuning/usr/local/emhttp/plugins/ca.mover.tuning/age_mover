@@ -1463,6 +1463,19 @@ makeShareFolder() {
     mvlogger "Created $(qp "$folder")${ds:+ as ZFS dataset [$ds/$SHARENAME]} for the files that come to it"
 }
 
+# sorts the file list below its header by pool, "Use cache", newest first and inode: in a locale that sorts without regard
+# to case, the header would land among the rows of a lowercase pool name
+sortFilelist() {
+    local tmp
+    # beside the list, so a failed write leaves the list whole; named *.list for the cleanup of old lists
+    if ! tmp=$(mktemp --suffix=.list "$FILTERED_FILELIST.XXXXXX") ||
+        ! (set -o pipefail; head -n 1 "$FILTERED_FILELIST" && tail -n +2 "$FILTERED_FILELIST" | sort -t '|' -k1,1 -k4,4 -k5,5nr -k11,11) >"$tmp" ||
+        ! mv -f "$tmp" "$FILTERED_FILELIST"; then
+        mvlogger "Error sorting the file list $FILTERED_FILELIST"
+        rm -f "$tmp"
+    fi
+}
+
 createFilteredFilelist() {
     local why names
     local -a leftOut=()
@@ -2023,8 +2036,7 @@ createFilteredFilelist() {
         mvlogger_t "Error: shares not moved, as their override cannot be read or holds no settings: %s" "failure" "${names:2}"
     fi
 
-    # Sort the file list by PRIMARYSTORAGENAME, shareusecache, file time (modification, change or access), and inode, keeping /mnt/disk at the end
-    sort -t '|' -k1,1 -k4,4 -k5,5nr -k11,11 -o "$FILTERED_FILELIST" "$FILTERED_FILELIST"
+    sortFilelist
     # Need to remove duplicate (cache and array)
     if awk -F'|' '$13 ~ /^\/mnt\/disk[0-9]+\// { found = 1; exit } END { exit !found }' "$FILTERED_FILELIST"; then
         mvlogger "$(titleLine 'Optimizing Filtered Filelist' '-')"
@@ -2075,7 +2087,7 @@ createFilteredFilelist() {
                 }
             }' >"$FILTERED_FILELIST"
         mvlogger "Sorting"
-        sort -t '|' -k1,1 -k4,4 -k5,5nr -k11,11 -o "$FILTERED_FILELIST" "$FILTERED_FILELIST"
+        sortFilelist
         rm "$tempfile1" "$tempfile2"
     fi
 
