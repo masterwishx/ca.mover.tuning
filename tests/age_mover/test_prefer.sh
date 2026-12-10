@@ -45,6 +45,23 @@ content_is /mnt/cache/sh/f.txt x
 holds other sh
 plan_log_lacks 'Created'
 
+for rb in no yes; do
+    begin "a cache:prefer share's file on its secondary pool moves to its pool (Rebalance $rb)" rebalanceShares $rb
+    mkdir -p /mnt/cache/sh
+    mk other sh/f.txt
+    planned "$prefer"'\nshareCachePool2="other"' "move from secondary|/mnt/other|/mnt/cache|sh/f.txt"
+    plan_log_lacks 'stored outside their primary or secondary storages'
+    content_is /mnt/cache/sh/f.txt x
+    holds other sh
+
+    begin "a cache:prefer share's file on its secondary pool stays there while its pool is over the fill-up limit (Rebalance $rb)" \
+        rebalanceShares $rb fillupThreshold 0
+    mkdir -p /mnt/cache/sh
+    mk other sh/f.txt
+    planned "$prefer"'\nshareCachePool2="other"' "keep on secondary|/mnt/other|none|sh/f.txt"
+    plan_log_lacks 'stored outside their primary or secondary storages'
+done
+
 # with no folder to walk, find would list the folder it runs in
 for second in array pool; do
     begin "a cache:prefer share with no folder on its secondary $second nor on another pool is skipped, with Rebalance on" rebalanceShares yes
