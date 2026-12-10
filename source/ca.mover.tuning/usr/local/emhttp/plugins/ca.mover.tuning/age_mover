@@ -38,7 +38,6 @@
 # If an error occurs in copying a file, the partial file, if present, is deleted and the
 # operation continues on to the next file.
 
-SOFTSTOPFILE="/var/run/moversoft.stop"
 WATCHDOGSTAMP="/var/run/mover.watchdog"
 # the Pause button: the run holds while it exists
 PAUSEFILE="/var/run/mover.pause"
@@ -47,6 +46,8 @@ MOVINGFILE="/var/run/mover.moving"
 HOLD_SINCE=""
 # the after script, due from the before script's turn (runBeforeScript) until runAfterScript runs it
 AFTER_DUE=""
+# the stop that ended the before script (runStoppable)
+STOPPED=""
 AGEMOVER="/usr/local/emhttp/plugins/ca.mover.tuning/age_mover"
 FILES_IN_USE_HELPER="/usr/local/emhttp/plugins/ca.mover.tuning/files_in_use"
 SOFTSTOP_ACK=false
@@ -1559,7 +1560,7 @@ createFilteredFilelist() {
     PRUNE_SHARES=""
 
     for SHARECFG in "$CFGPATH"/*.cfg; do
-        if [ -e $SOFTSTOPFILE ]; then
+        if [ -e "$SOFTSTOPFILE" ]; then
             [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
             return
         fi
@@ -2894,7 +2895,7 @@ syncRecordFinish() {
 }
 
 decideMoveActions() {
-    if [ -e $SOFTSTOPFILE ]; then
+    if [ -e "$SOFTSTOPFILE" ]; then
         [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
         return
     fi
@@ -3230,7 +3231,7 @@ decideMoveActions() {
             printf("TOTAL|%d|%d|%d|%d|%d|%d|%d|%d|%d\n", total_files_from_primary, total_size_from_primary, total_folders_from_primary, total_files_from_secondary, total_size_from_secondary, total_folders_from_secondary, total_files_from_unattended, total_size_from_unattended, total_folders_from_unattended) >> "'"${STATS_FILE}"'"
 
     }' "$FILTERED_FILELIST" "$FILTERED_FILELIST" >"$MOVER_ACTIONLIST"
-    if [ -e $SOFTSTOPFILE ]; then
+    if [ -e "$SOFTSTOPFILE" ]; then
         [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
         return
     fi
@@ -3257,7 +3258,7 @@ decideMoveActions() {
         if [ "$TOTALPRIMARYFILES" -gt 0 ]; then
             # Read data line by line using while loop, unused: _ _ _ _ _ _ = SECONDARYFILES SECONDARYSIZE ...
             while IFS="|" read -r PRIMARYSTORAGENAME PRIMARYFILES PRIMARYSIZE PRIMARYFOLDERS _ _ _ _ _ _; do
-                if [ -e $SOFTSTOPFILE ]; then
+                if [ -e "$SOFTSTOPFILE" ]; then
                     [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
                     break
                 fi
@@ -4230,7 +4231,7 @@ cleanShareDataset() {
 
 # Internal move engine
 processTheMoves() {
-    if [ -e $SOFTSTOPFILE ]; then
+    if [ -e "$SOFTSTOPFILE" ]; then
         [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
         return
     fi
@@ -4309,7 +4310,7 @@ processTheMoves() {
             if [ -n "$FILEPATH" ]; then FILEPATH=$ROW; for _ in {1..14}; do FILEPATH=${FILEPATH#*|}; done; fi
             # before the row's checks, so a long pause cannot leave them stale
             pauseHold
-            if [ -e $SOFTSTOPFILE ]; then
+            if [ -e "$SOFTSTOPFILE" ]; then
                 [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
                 # out of both loops, so the moves end as usual and turbo write is restored
                 break 2
@@ -4878,7 +4879,7 @@ processTheMoves() {
     fi
     syncRecordFinish
 
-    if [ "$TESTMODE" != "yes" ] && [ ! -e $SOFTSTOPFILE ] && [ "$SYNCFAILED" = 0 ] &&
+    if [ "$TESTMODE" != "yes" ] && [ ! -e "$SOFTSTOPFILE" ] && [ "$SYNCFAILED" = 0 ] &&
         awk -F'|' '$11 ~ /^sync / { found = 1; exit } END { exit !found }' "$MOVER_ACTIONLIST"; then
         EPOCH=$(date --date="${NOW:0:4}-${NOW:5:2}-${NOW:8:2} ${NOW:11:2}:${NOW:13:2}:${NOW:15:2}" +%s)
 
@@ -5000,9 +5001,10 @@ openRun() {
 
     TOTALS_DUE=yes
 
-    # Remove any old /var/run/moversoft.stop files
-    if [ -e $SOFTSTOPFILE ]; then
-        rm $SOFTSTOPFILE
+    # Remove any old /var/run/moversoft.stop files; under with_scripts (movesynced) one is this chain's, as with_scripts
+    # removed the old one
+    if [ -e "$SOFTSTOPFILE" ] && ! syncedPass; then
+        rm "$SOFTSTOPFILE"
         mvlogger "Mover soft stop file removed."
     fi
     # left behind by a run that was killed while it moved files
@@ -5096,45 +5098,16 @@ runBeforeScript() {
     # as in with_scripts: from the before script's turn, the after script runs at the end, whatever ends the run but a KILL
     AFTER_DUE=$AFTERSCRIPT
     #Run mover before script if specified.
-    if [ -n "$BEFORESCRIPT" ] && [ ! -e $SOFTSTOPFILE ]; then
+    if [ -n "$BEFORESCRIPT" ] && [ ! -e "$SOFTSTOPFILE" ]; then
         if [ -f "$BEFORESCRIPT" ] && [ -x "$BEFORESCRIPT" ]; then
             mvlogger "Launching before script: $BEFORESCRIPT"
             moverStep "Running before script: $(scriptLabel "$BEFORESCRIPT")"
-            local pid="" rc own sid left sig=""
             # a stop of the run alone (Unraid's stop) reaches the before script's processes too, as the plugin's stop does;
             # the EXIT trap runs the after script once the script has ended, and what it started, or after a minute more
-            trap 'sig=HUP; [ -z "$pid" ] || killtree "$pid"' HUP
-            trap 'sig=INT; [ -z "$pid" ] || killtree "$pid"' INT
-            trap 'sig=TERM; [ -z "$pid" ] || killtree "$pid"' TERM
-            # its own session, which what it starts inherits: findable once it has ended
-            setsid -- "$BEFORESCRIPT" &
-            pid=$!
-            # a stop as the script started found no pid yet
-            [ -z "$sig" ] || killtree "$pid"
-            wait "$pid"
-            rc=$?
-            if [ -n "$sig" ]; then
-                # a stop's trap cuts a wait short: wait out the script, then ask bash for its own result
-                while kill -0 "$pid" 2>/dev/null; do wait "$pid"; done
-                wait "$pid"
-                own=$?
-                # -1: bash lost the result of a script that ended as the signal came; the first wait's stays
-                [ "$own" -lt 0 ] || rc=$own
-                # what it started can outlive it (a TERM trap cleaning up) and gets a minute; its pid, free again, is no
-                # longer the traps' to signal
-                sid=$pid pid="" left=60
-                # shellcheck disable=SC2009 # pgrep counts zombies, which a PID 1 that reaps no orphan keeps
-                while ps -o stat= -s "$sid" | grep -qv '^Z'; do
-                    if [ $((left -= 1)) -lt 0 ]; then
-                        mvlogger "Processes the before script started still run after a minute; the run ends without waiting for them"
-                        break
-                    fi
-                    sleep 1
-                done
-            fi
-            mvlogger "Before script finished with result: $([ "$rc" = 0 ] && echo "OK" || echo "$rc")"
-            trap - HUP INT TERM
-            [ -z "$sig" ] || kill -s "$sig" $$
+            runStoppable "$BEFORESCRIPT"
+            [ -z "$STEP_LEFT" ] || mvlogger "Processes the before script started still run after a minute; the run ends without waiting for them"
+            mvlogger "Before script finished with result: $([ "$STEP_RC" = 0 ] && echo "OK" || echo "$STEP_RC")"
+            [ -z "$STOPPED" ] || kill -s "$STOPPED" $$
         else
             mvlogger "Before script file $BEFORESCRIPT does not exist or is not executable"
             mvlogger "Skipping"
@@ -5167,17 +5140,17 @@ planAndMove() {
 
     # Proceed with filter and create filtered filelist and action filelist
     warnRamFolder
-    [ ! -e $SOFTSTOPFILE ] && createFilteredFilelist
-    [ ! -e $SOFTSTOPFILE ] && [ "$MOVE_IN_USE" != "yes" ] && holdOpenFiles
-    [ ! -e $SOFTSTOPFILE ] && holdPartialHardlinks
-    [ ! -e $SOFTSTOPFILE ] && decideMoveActions
+    [ ! -e "$SOFTSTOPFILE" ] && createFilteredFilelist
+    [ ! -e "$SOFTSTOPFILE" ] && [ "$MOVE_IN_USE" != "yes" ] && holdOpenFiles
+    [ ! -e "$SOFTSTOPFILE" ] && holdPartialHardlinks
+    [ ! -e "$SOFTSTOPFILE" ] && decideMoveActions
 
     # Get current time to start time counter
     START_TIME=$(date +"%s")
     mvlogger "Action started at: $(date -d "@$START_TIME" +"%T")"
 
     # And now.. we move! ... if needed
-    [ ! -e $SOFTSTOPFILE ] && processTheMoves
+    [ ! -e "$SOFTSTOPFILE" ] && processTheMoves
 
     mvDebuglogger "processTheMoves completed" "processTheMoves END"
 
@@ -5200,7 +5173,7 @@ runAfterSteps() {
     mvDebuglogger "after script completed" "after script END"
 
     #Reset run-once settings; a test mode run synced and rebalanced nothing, so it keeps them
-    if [ ! -e $SOFTSTOPFILE ] && [ "$TESTMODE" != "yes" ]; then
+    if [ ! -e "$SOFTSTOPFILE" ] && [ "$TESTMODE" != "yes" ]; then
         resetRunOnceMoverSettings
     fi
 
@@ -5212,7 +5185,8 @@ runAfterSteps() {
 closeRun() {
     last_restore_turbo
     mvlogger "Cleaning lock and stop files"
-    rm -f "$SOFTSTOPFILE"
+    # under with_scripts (movesynced) a soft stop is the chain's: with_scripts reads it, then removes it at its end
+    syncedPass || rm -f "$SOFTSTOPFILE"
     dropRunFiles
 
     mvDebuglogger "Cleaning lock and stop files completed" "Cleaning lock and stop files END"
@@ -5270,8 +5244,8 @@ movesynced() {
     openRun
     mvlogger "Before Unraid's move, which leaves a file whose copy is already on the secondary storage: this run moves the files of the cache:yes shares that synchronize, whatever the filters and thresholds; it synchronizes and rebalances nothing, removes no stale copy and resets no Run once setting"
     planAndMove
-    [ ! -e "$SOFTSTOPFILE" ] || soft=1
     closeRun
+    [ ! -e "$SOFTSTOPFILE" ] || soft=1
     [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ] || reportTotals
     mvlogger "Mover tuning plugin done!"
     [ -z "$soft" ] || { logger -t move -- "Mover Tuning: the run before Unraid's move was soft stopped"; exit 1; }
@@ -5379,39 +5353,34 @@ debug() {
     echo "move: done. ZIP file at /boot/logs/ca.mover.tuning-debug-<date-time>.zip created."
 }
 
-killtree() {
-    local pid=$1 child
-
-    for child in $(pgrep --ns $$ -P $pid); do
-        killtree $child
-    done
-    # a paused copy acts on the TERM only once it runs again; a process can end before either signal reaches it
-    [ $pid -ne $$ ] && kill -TERM $pid 2>/dev/null && kill -CONT "$pid" 2>/dev/null
-}
-
 # Caution: stopping mover like this can lead to partial files on the destination
 # and possible incomplete hard link transfer.  Not recommended to do this.
 stop() {
-    local pid waited=0
-    if [ ! -f $PIDFILE ]; then
+    local pid holder p said="" waited=0
+    holder=$(scriptsHolder)
+    if [ ! -f $PIDFILE ] && [ -z "$holder" ]; then
         echo "mover: not running"
         exit 0
     fi
-    pid=$(cat $PIDFILE)
-    killtree $pid
+    pid=$(cat $PIDFILE 2>/dev/null)
+    # with_scripts ends its step in hand, starts no move and runs its after script; a run outside it is signalled here
+    [ -z "$holder" ] || kill -TERM "$holder"
+    if [ -n "$pid" ] && ! { [ -n "$holder" ] && descends_from "$pid" "$holder"; }; then
+        killtree "$pid"
+    fi
     sleep 2
     # a run cleaning ZFS datasets first finishes the step in hand and mounts the dataset back; its pid file keeps another
     # run from starting meanwhile
-    if kill -0 "$pid" 2>/dev/null; then
-        echo "mover: waiting for the run to end"
-        while kill -0 "$pid" 2>/dev/null; do
+    for p in "$holder" "$pid"; do
+        while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do
+            [ -n "$said" ] || { said=1 && echo "mover: waiting for the run to end"; }
             [ $((waited += 1)) -le 60 ] || {
-                echo "mover: the run (pid $pid) has not ended after a minute; if its after script is running, a second stop ends it"
+                echo "mover: the run (pid $p) has not ended after a minute; if its after script is running, a second stop ends it"
                 exit 1
             }
             sleep 1
         done
-    fi
+    done
     # a run started since this one ended owns them now; a run stopped while cleaning datasets has removed its own
     dropRunFiles "$pid"
     echo "mover: stopped"
@@ -5420,6 +5389,11 @@ stop() {
 
 softstop() {
     echo "Soft Stop Requested"
+    # between with_scripts' steps: it starts no move, then runs its after script
+    if [ ! -f $PIDFILE ] && heldByScripts; then
+        touch "$SOFTSTOPFILE"
+        exit
+    fi
     if [ ! -f $PIDFILE ]; then
         echo "mover: not running"
         exit 0
@@ -5429,7 +5403,7 @@ softstop() {
         echo "mover: only a Mover Tuning run can be soft stopped"
         exit 1
     fi
-    touch $SOFTSTOPFILE
+    touch "$SOFTSTOPFILE"
     # a paused run goes on to finish its current file, then stops
     rm -f "$PAUSEFILE"
     runGoesOn "$(cat $PIDFILE)"
@@ -5518,13 +5492,19 @@ usage() {
 }
 
 status() {
+    local holder
     if [ -f $PIDFILE ]; then
         echo "mover: running"
         cat $PIDFILE
         exit 0
-    else
-        echo "mover: not running"
     fi
+    # between with_scripts' steps: its hold
+    if holder=$(scriptsHolder); then
+        echo "mover: running"
+        echo "$holder"
+        exit 0
+    fi
+    echo "mover: not running"
     exit
 }
 

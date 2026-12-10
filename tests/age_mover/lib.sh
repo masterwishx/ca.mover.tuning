@@ -315,7 +315,7 @@ EOF
     if [ "$1" = run ]; then echo 'kill -TERM "$p"'; return; fi
     cat <<EOF
 echo "\$p" >"$T/pid"
-( setsid bash -c '. "$T/funcs.sh"; PIDFILE="$T/pid" MOVER_STATUS="$T/mover.ini" PAUSEFILE="$T/pause" MOVINGFILE="$T/moving"; stop' \\
+( setsid bash -c '. "$PLUGIN/cfg.sh"; . "$T/funcs.sh"; PIDFILE="$T/pid" SCRIPTS_PIDFILE="$T/scripts.pid" MOVER_STATUS="$T/mover.ini" PAUSEFILE="$T/pause" MOVINGFILE="$T/moving"; stop' \\
     </dev/null >"$T/stop.out" 2>&1 & )
 for _ in \$(seq 100); do grep -qs -e 'mover: stopped' -e 'mover: waiting' "$T/stop.out" && break; sleep 0.1; done
 [ ! -f "$T/pid" ] || echo kept >"$T/pid.kept"

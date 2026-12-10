@@ -8,7 +8,6 @@ DEFAULT_CONFIG="/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg"
 CRON="/boot/config/plugins/ca.mover.tuning/mover.cron"
 UNRAID_CRON="/boot/config/plugins/dynamix/mover.cron*"
 OVERRIDE_CFGFOLDER="/boot/config/plugins/ca.mover.tuning/shareOverrideConfig"
-SOFTSTOPFILE="/var/run/moversoft.stop"
 PAUSEFILE="/var/run/mover.pause"
 MOVINGFILE="/var/run/mover.moving"
 # shellcheck source=cfg.sh source-path=SCRIPTDIR

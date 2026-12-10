@@ -2,8 +2,8 @@
 # shellcheck disable=SC1091,SC2034 # lib.sh is sourced from this folder and reads CASE
 # The plg's post-install step on a saved config, taken from the real plg by xmllint, a real XML parser, on Unraid
 # 7.2.1, with the plugin's files copied in place; php and update_cron are stand-ins. PLG=<file> runs another plg. The step's
-# pgrep finds age_mover in this test's paths, so it always takes its "run in progress" branch and keeps /var/run's files.
-# The remove step runs last, with pgrep (no run alive) and removepkg stand-ins first in PATH.
+# pgrep finds age_mover in this test's paths, so it takes its "run in progress" branch and keeps /var/run's files, but in the
+# case with a pgrep (no run alive) stand-in first in PATH. The remove step runs last, with that pgrep and removepkg stand-ins.
 . "$(dirname "$0")/lib.sh"
 PLG=$(realpath "${PLG:-$HERE/../../plugins/ca.mover.tuning.plg}")
 CFG=/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg
@@ -285,6 +285,17 @@ run_step "the array stop's event script, its exec bit lost" '' 'logging="yes"' '
 check "event/stopping is executable" yes "$([ -x /usr/local/emhttp/plugins/ca.mover.tuning/event/stopping ] && echo yes || echo no)"
 unset SETUP
 
+mkdir -p "$T/remove.bin"
+printf '#!/bin/sh\nexit 1\n' >"$T/remove.bin/pgrep"
+chmod 755 "$T/remove.bin/pgrep"
+# with no run of the plugin, the step removes a soft stop an ended run left
+left_soft_stop() { touch /var/run/moversoft.stop; }
+SETUP=left_soft_stop
+PATH=$T/remove.bin:$PATH run_step "a soft stop file an ended run left, no run alive" '' 'logging="yes"' 'version="2026.01.01"'
+check "/var/run/moversoft.stop is gone" "" "$(ls /var/run/moversoft.stop 2>/dev/null)"
+log_has 'Cleaning leftover lock/stop files...'
+unset SETUP
+
 CASE="the step without cfg.sh"
 rm -rf /boot/config
 mkdir -p "${CFG%/*}"
@@ -296,10 +307,8 @@ mv "$T/cfg.sh.away" /usr/local/emhttp/plugins/ca.mover.tuning/cfg.sh
 check "it stops, and says why" "1|1" "$rc|$(grep -c 'cfg\.sh' "$T/err")"
 check "the config is as it was" "$(printf '%s\n' 'logging="yes"' 'version="2026.01.01"')" "$(cat "$CFG")"
 
-mkdir -p "$T/remove.bin"
-printf '#!/bin/sh\nexit 1\n' >"$T/remove.bin/pgrep"
 printf '#!/bin/sh\necho "removepkg $*" >>%q\n' "$T/install.calls" >"$T/remove.bin/removepkg"
-chmod 755 "$T/remove.bin/pgrep" "$T/remove.bin/removepkg"
+chmod 755 "$T/remove.bin/removepkg"
 # run_remove <case>: the plg's remove step; its output is the log
 run_remove() {
     CASE=$1
