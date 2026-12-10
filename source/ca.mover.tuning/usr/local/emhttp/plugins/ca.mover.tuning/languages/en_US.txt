@@ -13,6 +13,7 @@
 %s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=%s files and %s folders representing %s could not be moved/synced by Mover Tuning plugin.
 %s files and %s folders were movedsynced, but rsync reported errors for them If Mover Tuning logs its actions, its log has the errors=%s files and %s folders were moved/synced, but rsync reported errors for them. If Mover Tuning logs its actions, its log has the errors.
 %s files were not synchronized something else is already in their place or on their way on the secondary storage If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.
+%s files were not moved something else is already in their place or on their way on the secondary storage, and is not their synchronized copy If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s files were not moved: something else is already in their place or on their way on the secondary storage, and is not their synchronized copy. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.
 %s files were not moved to the primary storage something else is already in their place there, and the share shows that If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.
 Share %s was skipped its folder %s on the primary storage was missing, and creating it failed %s Its files stay where they are=Share %s was skipped: its folder %s on the primary storage was missing, and creating it failed (%s). Its files stay where they are.
 Mover Tuning found %s, a folder in RAM, not a disk or pool anything in it is lost at the next reboot Earlier versions of Mover Tuning moved files of cacheno shares there when rebalancing move them back to their shares now=Mover Tuning found %s, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now.
@@ -452,7 +453,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 
 :mover_tune_movefilestool_plug:
 <p>This will change the tool used for moving files with <strong>plugin filters</strong>, allowing you to select between <strong>Rsync</strong> or <strong>Move</strong> Unraid's built-in file-moving utility.</p>
-<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files, and for moving a file onto a Primary pool that already holds the same file, which Unraid's tool would leave in place.</p>
+<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files, and for moving a file onto a Primary pool that already holds the same file, or off Primary when Secondary already holds a copy of a synchronized file: Unraid's tool would leave those in place.</p>
 <p><strong>Rsync</strong> - Use Rsync for both moving and syncing files.</p>
 <p><strong>Pause</strong> holds an <strong>Rsync</strong> copy at once; with <strong>Move</strong> it waits until the current file is done.</p>
 :end
@@ -498,7 +499,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 
 :mover_tune_resynchronizecache_plug:
 <p>Synchronizes again the files that stay on Primary in the shares that synchronize, whatever their date: a copy on Secondary whose size or modification time differs is replaced (the filters and the sync size limit still apply). Set it to <strong>Run once</strong> if a run warns that it cannot read the sync record. This can take a long time.</p>
-<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.</p>
+<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set, and a failed copy for one more run.</p>
 :end
 
 :mover_tune_removestalecopies_plug:

@@ -240,7 +240,7 @@ MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTST
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
 SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz POOLCFG_DIR=$T/pools
-SYNC_RECORD_UNTRUSTED=$T/untrusted
+SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept
 eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
 export MT_CFG_LOCK=$T/cfg.lock # cfg.sh's config lock, in the test folder
@@ -272,6 +272,7 @@ fresh() {
     . "$T/globals.sh"
     arrays
     IS_CRON=1 # after the start values: as under cron, nothing goes to syslog
+    SHARE_SYNC_SETTINGS="" # set by the share loop, which planned() runs
     setting debuglogging "$DEBUGLOGGING" "$@"
 }
 
@@ -281,7 +282,7 @@ begin() {
     shift
     rm -rf "${ROOTS[@]}" "$SOFTSTOPFILE" "$PAUSEFILE" "$T/row_error" "$T/zfs" "$T/zfs".* "$T/after_rsync" "$T/bin/rsync" \
         "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot" \
-        "$SYNC_RECORD_UNTRUSTED" "$T/fstypes"
+        "$SYNC_RECORD_UNTRUSTED" "$T/fstypes" "$RESYNC_KEPT" "$RESYNC_KEPT.new"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
     mkdir -p /mnt/cache /mnt/user0 "$T/boot"
     pools_mounted
@@ -381,9 +382,10 @@ run_moves() {
 }
 
 # planned <share cfg lines> <actions>: the real share loop, holds and planner on share sh (and the others in $T/shares), with
-# pools cache and other (other2 is a mount that is not a pool), then the moves; the run's SYNCFAILED in $T/syncfailed
+# pools cache and other (other2 is a mount that is not a pool), then the moves; the run's SYNCFAILED in $T/syncfailed. The
+# moves get the record, Synchronize settings and SYNCFAILED the planning left, as in start()
 planned() {
-    rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST"
+    rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST" "$T/planned.vars"
     mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
     touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/other.cfg"
     : >"$T/held"
@@ -396,10 +398,13 @@ planned() {
         holdPartialHardlinks
         decideMoveActions
         echo "$SYNCFAILED" >"$T/syncfailed"
+        printf '%s=%q\n' SYNC_RECORD_OK "$SYNC_RECORD_OK" SHARE_SYNC_SETTINGS "$SHARE_SYNC_SETTINGS" SYNCFAILED "$SYNCFAILED" >"$T/planned.vars"
     ) >/dev/null 2>"$T/plan.err"
     cp "$MOVER_LOG" "$T/plan.log" 2>/dev/null || : >"$T/plan.log"
     check "the share loop and planner wrote nothing on stderr" "" "$(cat "$T/plan.err")"
     check "the planner's actions" "$2" "$(awk -F'|' 'NR > 1 { print $11 "|" $12 "|" $13 "|" $15 }' "$MOVER_ACTIONLIST" 2>/dev/null)"
+    # shellcheck disable=SC1091 # written by the subshell above
+    [ ! -f "$T/planned.vars" ] || . "$T/planned.vars"
     run_moves
     check "nothing is written to /mnt/none" no "$([ -e /mnt/none ] && echo yes || echo no)"
     rm -rf "$POOLCFG_DIR"

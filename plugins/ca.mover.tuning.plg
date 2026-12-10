@@ -1121,6 +1121,8 @@ if [[ -d /tmp/&name;-sync &amp;&amp; ! -L /tmp/&name;-sync &amp;&amp; -O /tmp/&n
   rm -rf /tmp/&name;-sync
 fi
 rm -f /var/run/&name;-sync.untrusted
+# and Resynchronize's note of a run kept for one more try (RESYNC_KEPT)
+rm -f /var/run/&name;-resync.kept /var/run/&name;-resync.kept.new
 
 # Remove config folder only if empty
 if [[ -d /boot/config/plugins/&name; ]] &amp;&amp; [[ -z $(ls -A /boot/config/plugins/&name;) ]]; then
