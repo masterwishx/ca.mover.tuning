@@ -273,7 +273,8 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         fi
         FINDSTR="find"
         for p in "${paths[@]}"; do FINDSTR+=" $(qp "$p")"; done
-        FINDSTR+=" -type f -depth"
+        # files and folders alone: a named pipe or socket can hang Unraid's move
+        FINDSTR+=" -depth \\( -type f -o -type d \\)"
 
         # find given no folder would list the one it runs in
         if [ ${#paths[@]} -eq 0 ]; then
@@ -282,14 +283,14 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         elif [ "$TESTMODE" = "yes" ]; then
             force_turbo
             mvlogger "Running in Test Mode: $FINDSTR"
-            find "${paths[@]}" -type f -depth
+            find "${paths[@]}" -depth \( -type f -o -type d \)
             restore_turbo
         else
             MOVE=/usr/libexec/unraid/move
             [ -f "$MOVE" ] || MOVE=$(which move)
             force_turbo
             mvlogger "Complete Mover Command: $FINDSTR | $MOVE -d $LOGLEVEL"
-            find "${paths[@]}" -type f -depth | "$MOVE" -d "$LOGLEVEL"
+            find "${paths[@]}" -depth \( -type f -o -type d \) | "$MOVE" -d "$LOGLEVEL"
             st=("${PIPESTATUS[@]}")
             restore_turbo
             # move's own failure first: find's SIGPIPE follows from it

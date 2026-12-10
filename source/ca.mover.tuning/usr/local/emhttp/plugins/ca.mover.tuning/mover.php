@@ -179,6 +179,8 @@ function forceMove()
     if ($turbo === true) {
         logger("Forcing turbo write on");
         setWriteMethod("1");
+        // age_mover's force_turbo then leaves the write method to this function
+        putenv("MT_TURBO_FORCED=yes");
     }
     logger("Starting forced move (Unraid mover)");
     scriptEnv();

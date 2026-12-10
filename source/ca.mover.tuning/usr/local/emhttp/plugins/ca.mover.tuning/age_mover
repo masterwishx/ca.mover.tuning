@@ -148,6 +148,8 @@ NOTSYNCED=0
 RUN_ONCE_READ=""
 # a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
 SYNC_MARK_READ=""
+# set by movesynced alone; read through syncedPass
+SYNCED_PASS=""
 COUNT_SECONDARY_FILES=0
 overrideFlag=0
 UNRAID_MOVER_LOGLEVEL=0
@@ -1289,11 +1291,17 @@ pauseAsked() {
     pauseFor "$$" && [ ! -e "$SOFTSTOPFILE" ]
 }
 
+# whether process $1 is a Mover Tuning run: its program or script, the first two arguments, is age_mover (alone or a
+# path's last part); share_mover takes the share's name after them
+isTuningPid() { head -zn 2 "/proc/$1/cmdline" 2>/dev/null | grep -qzE '^(.*/)?age_mover$'; }
+
 # A run the plugin started for Unraid's mover (forced move, Move now without the filters) or the per-share Move: the
 # plugin's with_scripts is its parent. A run Unraid starts itself (Move on Main, its schedule) is never paused, as Mover
 # Tuning stays separate from Unraid's own mover from 7.2.1.
 wrappedRun() {
     local parent
+    # with_scripts' own Mover Tuning run (movesynced) pauses as any Mover Tuning run does
+    isTuningPid "$1" && return 1
     parent=$(awk '/^PPid:/ {print $2}' "/proc/$1/status" 2>/dev/null)
     [ -n "$parent" ] && grep -qs '/ca.mover.tuning/with_scripts' "/proc/$parent/cmdline"
 }
@@ -1509,6 +1517,25 @@ sortFilelist() {
     fi
 }
 
+# the run before Unraid's move (movesynced): its shares' files move whatever the filters and thresholds, and nothing syncs,
+# rebalances or is pruned
+syncedPass() { [ -n "$SYNCED_PASS" ]; }
+
+# the share loop's share is one that run moves: cache:yes, synchronizing, and the share Move's own when MOVER_SHARE names one
+passTakes() {
+    [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] && { [ -z "${MOVER_SHARE:-}" ] || [ "$MOVER_SHARE" = "$SHARENAME" ]; }
+}
+
+# whether the global config's own Synchronize, or an active share override's, is Yes; getMoverSettings then decides each share
+anySync() {
+    local f
+    [ "$(cfg_read "$MOVERTUNINGCFGFILE" synchronizeCache)" = yes ] && return
+    for f in "$MOVERTUNING_OVERRIDE_CFGFOLDER"/*.cfg; do
+        [ -f "$f" ] && overrideActive "$f" && [ "$(cfg_read "$f" synchronizeCache)" = yes ] && return
+    done
+    return 1
+}
+
 createFilteredFilelist() {
     local why names
     local -a leftOut=()
@@ -1564,6 +1591,10 @@ createFilteredFilelist() {
         fi
         # decideMoveActions takes each share's Synchronize setting and mark from here
         SHARE_SYNC_SETTINGS+="$SYNCHRONIZECACHE|$LASTCACHESYNC|$SHARENAME"$'\n'
+        if syncedPass && ! passTakes; then
+            mvlogger "=> Skipping: before Unraid's move, Mover Tuning moves only ${MOVER_SHARE:+the share $MOVER_SHARE, if it is }a cache:yes share that synchronizes"
+            continue
+        fi
 
         # Determine primary storage: a cache:no share's is the array, whatever pool its settings kept
         PRIMARYSTORAGENAME=$(grep "shareCachePool=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
@@ -1606,7 +1637,7 @@ createFilteredFilelist() {
         # Find unattended storage for a share when rebalancing shares: its folder on another pool and, for a share
         # without the array, on an array disk; never on a mount such as Unassigned Devices' that only shares its name
         UNATTENDEDSTORAGE=""
-        if [ "$REBALANCESHARES" = "yes" ]; then
+        if [ "$REBALANCESHARES" = "yes" ] && ! syncedPass; then
             local store
             local -a stores
             mapfile -t stores < <(poolNames)
@@ -1644,7 +1675,7 @@ createFilteredFilelist() {
             continue # Move to the next iteration of the loop
         fi
         # not without its folder: every file its record holds would look gone from the primary
-        [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] && [ -d "$SHAREPATH" ] &&
+        [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] && [ -d "$SHAREPATH" ] && ! syncedPass &&
             PRUNE_SHARES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME"$'\n'
 
         # Alterate SHAREPATH when RebalanceShare=true
@@ -1725,9 +1756,10 @@ createFilteredFilelist() {
         # set for a cache:yes share below its moving threshold; reset here because the Move Size block reads it for every share
         KEEP_PRIMARY=0
 
-        # Move All (cache:yes shares only) above its threshold moves everything: none of the filters below applies
+        # Move All (cache:yes shares only) above its threshold, or the run before Unraid's move, moves everything: none of the
+        # filters below applies
         MOVE_ALL="no"
-        [ "$SHAREUSECACHE" = "yes" ] && [ -n "$OMOVERTHRESH" ] && [ "$POOLPCTUSED" -gt "$OMOVERTHRESH" ] && MOVE_ALL="yes"
+        [ "$SHAREUSECACHE" = "yes" ] && { syncedPass || { [ -n "$OMOVERTHRESH" ] && [ "$POOLPCTUSED" -gt "$OMOVERTHRESH" ]; }; } && MOVE_ALL="yes"
 
         # Give information according to cache mode and thresholds
         if [ "$SHAREUSECACHE" = "prefer" ]; then
@@ -1747,7 +1779,10 @@ createFilteredFilelist() {
                 mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME or $SECONDARYSTORAGENAME. They will be rebalanced to $SECONDARYSTORAGENAME."
             fi
             # the files on the primary follow the thresholds whether or not misplaced files are rebalanced
-            if [ "$MOVE_ALL" = "yes" ]; then
+            if syncedPass; then
+                mvlogger "Mover action: $PRIMARYSTORAGENAME->$SECONDARYSTORAGENAME (cache:yes), before Unraid's move, which leaves a file whose copy is already on $SECONDARYSTORAGENAME"
+                mvlogger "=> Moving all files from $PRIMARYSTORAGENAME to $SECONDARYSTORAGENAME"
+            elif [ "$MOVE_ALL" = "yes" ]; then
                 mvlogger "Mover action: $PRIMARYSTORAGENAME->$SECONDARYSTORAGENAME (cache:yes). Move All from Primary->Secondary shares option is selected and pool is above move all threshold percentage:  $POOLPCTUSED% > $OMOVERTHRESH%."
                 mvlogger "=> Moving all files from $PRIMARYSTORAGENAME to $SECONDARYSTORAGENAME"
             elif [ "$POOLPCTUSED" -lt "$MOVINGPCTTHRESHOLD" ]; then
@@ -1767,7 +1802,7 @@ createFilteredFilelist() {
                 mvlogger "=> Will smart move old files from $PRIMARYSTORAGENAME to $SECONDARYSTORAGENAME. Nothing will be moved from $SECONDARYSTORAGENAME to $PRIMARYSTORAGENAME"
             fi
             # the sync size limits only syncs, so it is applied by decideMoveActions, not by find
-            [ "$SYNCHRONIZECACHE" = "yes" ] && [ "$((SYNC_SIZE))" -gt 0 ] && mvlogger "Sync Size: only files smaller than ${SYNC_SIZE} MiB are synced"
+            [ "$SYNCHRONIZECACHE" = "yes" ] && [ "$((SYNC_SIZE))" -gt 0 ] && ! syncedPass && mvlogger "Sync Size: only files smaller than ${SYNC_SIZE} MiB are synced"
         elif [ "$SHAREUSECACHE" = "only" ]; then
             if [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
                 mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:only). Rebalance shares option is selected"
@@ -2880,7 +2915,7 @@ decideMoveActions() {
 
     # on its stdin, the keys the planner leaves out: this run drops them at its start, or would (VIEW_DROPPED)
     for key in "${!VIEW_DROPPED[@]}"; do [ -z "${VIEW_DROPPED[$key]}" ] || printf '%s\n' "$key"; done |
-        RECORD=$([ "$SYNC_RECORD_OK" != yes ] || echo "$SYNC_RECORD") SHARE_PLAN_RULES="$SHARE_PLAN_RULES" SHARE_SYNC_SETTINGS="$SHARE_SYNC_SETTINGS" awk -F"|" -v RECORD_KEY="$SYNC_RECORD_KEY" -v AGE="$AGE" -v STATS_FILE="$STATS_FILE" -v LASTCACHESYNC="$LASTCACHESYNC" -v SOFTSTOPFILE="$SOFTSTOPFILE" -v SYNCHRONIZECACHE="$SYNCHRONIZECACHE" -v REBALANCESHARES="$REBALANCESHARES" -v RESYNCHRONIZECACHE="$RESYNCHRONIZECACHE" -v HELD_FILELIST="$HELD_FILELIST" '
+        RECORD=$([ "$SYNC_RECORD_OK" != yes ] || echo "$SYNC_RECORD") SHARE_PLAN_RULES="$SHARE_PLAN_RULES" SHARE_SYNC_SETTINGS="$SHARE_SYNC_SETTINGS" awk -F"|" -v RECORD_KEY="$SYNC_RECORD_KEY" -v AGE="$AGE" -v STATS_FILE="$STATS_FILE" -v LASTCACHESYNC="$LASTCACHESYNC" -v SOFTSTOPFILE="$SOFTSTOPFILE" -v SYNCHRONIZECACHE="$SYNCHRONIZECACHE" -v REBALANCESHARES="$REBALANCESHARES" -v RESYNCHRONIZECACHE="$RESYNCHRONIZECACHE" -v HELD_FILELIST="$HELD_FILELIST" -v NO_SYNC="$(syncedPass && echo 1)" '
         # the path is the last field and may itself contain the separator
         function full_path(   p, i) { p = $13; for (i = 14; i <= NF; i++) p = p "|" $i; return p }
         # the Synchronize and lastCacheSync of a share, as getMoverSettings resolved them for it (else the global ones)
@@ -3056,7 +3091,8 @@ decideMoveActions() {
 
                 if (action == "keep on primary") {
                     source = storage_path
-                    if ($4 != "only" && $4 != "skipped" && $4 != "prefer") {
+                    # movesynced, the run before the Unraid move, syncs nothing
+                    if (!NO_SYNC && $4 != "only" && $4 != "skipped" && $4 != "prefer") {
                         if (grouped ? (group in group_sync) : share_syncs($3, file_size)) action = "sync from primary"
                         # a file whose copy the record lacks (renamed, or new with an old date) syncs whatever its date, a hardlink group whole
                         else if ($12 == "f" && (grouped ? (group in group_unrec) : unrecorded($3, file_size))) action = "sync unrecorded from primary"
@@ -4819,9 +4855,10 @@ processTheMoves() {
         # a second stop must not end the run, or its mdcmd, before the pid file goes
         trap '' TERM HUP INT
         last_restore_turbo
-        # the plugin's stop removes these once the run has ended; a stop that signals the run alone leaves them
-        [ "$(cat "$PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"
-        exit 0
+        # runExit's job too, where it is set
+        dropRunFiles
+        # as a stop at any other step ends the run: with_scripts then starts no move after movesynced
+        exit 143
     fi
     trap - TERM HUP INT
     for top in "${TOP_FOLDERS[@]}"; do cleanTopFolder "$top"; done
@@ -4858,6 +4895,11 @@ write_method() {
 force_turbo() {
     TURBO_WAS=""
     [ "$ENABLETURBO" = "yes" ] || return 0
+    # mover.php forceMove sets it around with_scripts: setting it back here would undo it for Unraid's move after this run
+    if [ "${MT_TURBO_FORCED:-}" = yes ]; then
+        mvlogger "Not forcing turbo write on: the forced move sets the write method itself, before and after Unraid's move"
+        return 0
+    fi
     if ! TURBO_WAS=$(write_method); then
         mvlogger "Not forcing turbo write on: /var/local/emhttp/var.ini gives no write method (0, 1 or auto) to set back after"
         return 0
@@ -4868,13 +4910,13 @@ force_turbo() {
     fi
     # set first: a stop that ends the run from here on puts the write method back on its way out, and a second stop
     # waits for it; a KILL cannot
-    trap 'trap "" HUP INT TERM; restore_turbo' EXIT
+    trap runExit EXIT
     mvlogger "Forcing turbo write on"
     /usr/local/sbin/mdcmd set md_write_method 1 || mvlogger "Could not force turbo write on: mdcmd exited $?"
 }
 
 # Sets the write method back after force_turbo, where the run ends or from the EXIT trap of a run a signal ends sooner;
-# it clears the trap, in a real run only once mdcmd has set it back
+# it clears TURBO_WAS, which arms that trap's try, in a real run only once mdcmd has set it back
 restore_turbo() {
     local m name
     [ -n "$TURBO_WAS" ] || return 0
@@ -4896,12 +4938,23 @@ restore_turbo() {
         }
     fi
     TURBO_WAS=""
-    trap - EXIT
 }
 
 # The last try, before the run removes its pid file: a run that starts after may force turbo write, which a later try
 # would undo
-last_restore_turbo() { restore_turbo || trap - EXIT; }
+last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
+
+# the run's pid, status, pause and moving files, while the pid file names it: run $1 (empty for an empty pid file), this
+# one when not given
+dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
+
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method put back while that is due, then
+# dropRunFiles
+runExit() {
+    trap '' HUP INT TERM
+    restore_turbo
+    dropRunFiles
+}
 
 # The settings pages cannot offer this combination, so it only arrives by saving a
 # lower moving threshold while the old freeing value is still selected.
@@ -4920,13 +4973,18 @@ startRefused() {
     exit "$1"
 }
 
-start() {
+# a run's opening: pid file, settings, the checks that stop it, old lists removed, progress shown
+openRun() {
 
     # Do not start if already running
     if ! takePidFile; then
         echo "mover: already running"
+        # the syslog says why, as Unraid's move does not start either
+        ! syncedPass || logger -t move -- "Mover Tuning: another move is running, so the run before Unraid's move did not start"
         exit 1
     fi
+    # mover.php starts no move while the pid file is there: from here, any end of the run but a KILL removes it
+    trap runExit EXIT
 
     TOTALS_DUE=yes
 
@@ -5020,7 +5078,9 @@ start() {
 
     # the progress rows show the run from here on, as the before script and planning a large share take a while
     moverProgressSetting
+}
 
+runBeforeScript() {
     #Run mover before script if specified.
     if [ -n "$BEFORESCRIPT" ] && [ ! -e $SOFTSTOPFILE ]; then
         if [ -f "$BEFORESCRIPT" ] && [ -x "$BEFORESCRIPT" ]; then
@@ -5034,6 +5094,9 @@ start() {
         fi
     fi
 
+}
+
+planAndMove() {
     moverStep "Calculating"
 
     # Proceed with filter and create filtered filelist and action filelist
@@ -5057,6 +5120,10 @@ start() {
 
     mvDebuglogger "moverStatusWrite completed" "moverStatusWrite END"
 
+}
+
+# a full run's steps after its moves: Unraid's disk emptying, the after script and the Run once resets
+runAfterSteps() {
     # Empty Disks if needed
     unraid_empty_disks
 
@@ -5086,11 +5153,14 @@ start() {
 
     mvDebuglogger "Reset run-once settings completed" "run-once settings END"
 
+}
+
+# a run's end: turbo write restored, its pid, stop and status files removed, the elapsed time logged
+closeRun() {
     last_restore_turbo
     mvlogger "Cleaning lock and stop files"
-    for file in $PIDFILE $SOFTSTOPFILE $MOVER_STATUS $PAUSEFILE $MOVINGFILE; do
-        [[ -e "$file" ]] && rm -f "$file"
-    done
+    rm -f "$SOFTSTOPFILE"
+    dropRunFiles
 
     mvDebuglogger "Cleaning lock and stop files completed" "Cleaning lock and stop files END"
 
@@ -5126,8 +5196,32 @@ start() {
 
     mvlogger "Elapsed time:$ELAPSED_TIME"
     mvlogger "$(titleLine 'WE ARE DONE !' '*')"
+}
+
+start() {
+    openRun
+    runBeforeScript
+    planAndMove
+    runAfterSteps
+    closeRun
     reportTotals
     mvlogger "Mover tuning plugin done!"
+}
+
+# before Unraid's move (with_scripts), which leaves a file whose target exists: the files of the cache:yes shares that
+# synchronize, MOVER_SHARE's alone when set, move whatever the filters and thresholds. A stop or failed start exits non-zero
+movesynced() {
+    local soft=""
+    anySync || exit 0
+    SYNCED_PASS=yes
+    openRun
+    mvlogger "Before Unraid's move, which leaves a file whose copy is already on the secondary storage: this run moves the files of the cache:yes shares that synchronize, whatever the filters and thresholds; it synchronizes and rebalances nothing, removes no stale copy and resets no Run once setting"
+    planAndMove
+    [ ! -e "$SOFTSTOPFILE" ] || soft=1
+    closeRun
+    [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ] || reportTotals
+    mvlogger "Mover tuning plugin done!"
+    [ -z "$soft" ] || { logger -t move -- "Mover Tuning: the run before Unraid's move was soft stopped"; exit 1; }
 }
 
 # the run's totals, in the log and as notices
@@ -5263,7 +5357,7 @@ stop() {
         done
     fi
     # a run started since this one ended owns them now; a run stopped while cleaning datasets has removed its own
-    [ "$(cat $PIDFILE 2>/dev/null)" != "$pid" ] || rm -f $PIDFILE $MOVER_STATUS $PAUSEFILE $MOVINGFILE
+    dropRunFiles "$pid"
     echo "mover: stopped"
     exit
 }
@@ -5275,7 +5369,7 @@ softstop() {
         exit 0
     fi
     # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
-    if ! grep -qs age_mover "/proc/$(cat $PIDFILE)/cmdline"; then
+    if ! isTuningPid "$(cat $PIDFILE)"; then
         echo "mover: only a Mover Tuning run can be soft stopped"
         exit 1
     fi
@@ -5607,6 +5701,9 @@ holdmoves)
     ;;
 forgetrecord)
     forgetRecord
+    ;;
+movesynced)
+    movesynced
     ;;
 saverecord)
     saveRecord

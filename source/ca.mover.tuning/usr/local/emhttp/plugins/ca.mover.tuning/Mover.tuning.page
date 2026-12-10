@@ -893,7 +893,7 @@ _(Allow force mover schedule to run during a parity check/rebuild)_:
 :mover_tune_forceparity_plug:
 <p>Setting a cron schedule to force a move will run mover on that schedule.</p>
 <p>Example: In Mover Settings you would have a schedule of Hourly. During that schedule the rules above are followed.</p>
-<p>The cron schedule for a force move could be set to <strong>30 03 * * *</strong> which would force all files to be moved at <strong>3:30 AM</strong> every day regardless of the rules</p>
+<p>The cron schedule for a force move could be set to <strong>30 03 * * *</strong> which would force all files to be moved at <strong>3:30 AM</strong> every day regardless of the rules. As Unraid's mover leaves a file whose copy is already on Secondary, Mover Tuning first moves the files of the shares that synchronize (in Test Mode, it only logs them).</p>
 <p><strong>Allow force mover schedule to run during a parity check/rebuild</strong>: with <strong>No</strong>, a forced move that falls during a parity check or disk rebuild is skipped until its next scheduled time; with <strong>Yes</strong>, it runs anyway. A paused check or rebuild does not count.</p>
 <p>The schedule must be a valid cron entry: an invalid one is not applied, and the error is written to the syslog.</p>
 :end
@@ -930,7 +930,7 @@ _(Move Now button follows plug-in filters)_:
 
 :mover_tune_movenow_plug:
 
-> Select <strong>Yes</strong> to follow plugin filters, <strong>No</strong> to run original mover (ignores plugin filters) from the button.
+> Select <strong>Yes</strong> to follow plugin filters, <strong>No</strong> to run original mover (ignores plugin filters) from the button. With <strong>No</strong>, as Unraid's mover leaves a file whose copy is already on Secondary, Mover Tuning first moves the files of the shares that synchronize (in Test Mode, it only logs them).
 
 :end
 </div>

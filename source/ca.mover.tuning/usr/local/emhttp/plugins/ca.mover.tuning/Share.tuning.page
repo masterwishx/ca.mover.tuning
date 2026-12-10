@@ -470,7 +470,7 @@ _(Move **ALL** files to current pool (ignores filters and thresholds))_:
 
 :mover_tune_share_moveshare_prefer_plug:
 
-> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Secondary->Primary_** storage space, disregarding the filters and thresholds. The priorities for the mover process and disk I/O and the before and after scripts still apply.
+> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Secondary->Primary_** storage space, disregarding the filters and thresholds. A file whose place on Primary is already taken stays on Secondary: a Mover Tuning run that moves the share's files to Primary removes it when Primary holds the same file. Test Mode, the priorities for the mover process and disk I/O and the before and after scripts still apply.
 
 :end
 </div>
@@ -809,7 +809,7 @@ _(Move **ALL** files from current pool (ignores filters and thresholds))_:
 
 :mover_tune_share_moveshare_yes_plug:
 
-> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Primary->Secondary_** storage space, disregarding the filters and thresholds. The priorities for the mover process and disk I/O and the before and after scripts still apply.
+> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Primary->Secondary_** storage space, disregarding the filters and thresholds. When the share synchronizes, Mover Tuning moves its files first, as the unraid mover leaves a file whose copy is already on Secondary. Test Mode, the priorities for the mover process and disk I/O and the before and after scripts still apply.
 
 :end
 </div>

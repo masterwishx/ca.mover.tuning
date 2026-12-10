@@ -334,7 +334,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :mover_tune_forceparity_plug:
 <p>Ein Cron‑Zeitplan für erzwungenes Verschieben führt die Datenverschiebung unabhängig von Regeln aus.</p>
 <p>Beispiel: In den Mover‑Einstellungen ist „Stündlich“ eingestellt. Die Regeln gelten während dieses Zeitplans.</p>
-<p>Ein Cron‑Eintrag wie <strong>30 03 * * *</strong> würde jedoch <strong>täglich um 03:30 Uhr</strong> alle Dateien verschieben – unabhängig von Regeln.</p>
+<p>Ein Cron‑Eintrag wie <strong>30 03 * * *</strong> würde jedoch <strong>täglich um 03:30 Uhr</strong> alle Dateien verschieben – unabhängig von Regeln. Da der Unraid‑Mover eine Datei liegen lässt, deren Kopie schon auf dem Sekundärspeicher ist, verschiebt Mover Tuning zuerst die Dateien der Freigaben, die synchronisieren (im Testmodus protokolliert es sie nur).</p>
 <p><strong>Erlaubt das erzwungene Ausführen der Datenverschiebung während einer Paritätsprüfung oder Wiederherstellung</strong>: Bei <strong>Nein</strong> wird ein erzwungenes Verschieben, das in eine Paritätsprüfung oder Wiederherstellung fällt, bis zum nächsten geplanten Zeitpunkt übersprungen; bei <strong>Ja</strong> läuft es trotzdem. Eine pausierte Prüfung oder Wiederherstellung zählt nicht.</p>
 <p>Der Zeitplan muss ein gültiger Cron‑Eintrag sein: Ein ungültiger wird nicht übernommen, und der Fehler wird ins Syslog geschrieben.</p>
 :end
@@ -348,7 +348,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_movenow_plug:
-> Wähle <strong>Ja</strong>, um die Plugin‑Filter zu verwenden. Wähle <strong>Nein</strong>, um den originalen Mover auszuführen (Filter werden ignoriert).
+> Wähle <strong>Ja</strong>, um die Plugin‑Filter zu verwenden. Wähle <strong>Nein</strong>, um den originalen Mover auszuführen (Filter werden ignoriert). Mit <strong>Nein</strong> verschiebt Mover Tuning zuerst die Dateien der Freigaben, die synchronisieren, da der Unraid‑Mover eine Datei liegen lässt, deren Kopie schon auf dem Sekundärspeicher ist (im Testmodus protokolliert es sie nur).
 :end
 
 :mover_tune_movingthreshold_plug:
@@ -551,7 +551,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_share_moveshare_prefer_plug:
-> Durch Klicken auf **Move Now** wird der **Unraid‑Mover** speziell für diese Freigabe ausgeführt. Er verschiebt die gesamte Freigabe **_Secondary→Primary_**, unabhängig von Filtern und Schwellenwerten. Die Prioritäten für den Datenverschiebungs‑Prozess und Datenträger‑I/O sowie die Skripte vor und nach der Datenverschiebung gelten trotzdem.
+> Durch Klicken auf **Move Now** wird der **Unraid‑Mover** speziell für diese Freigabe ausgeführt. Er verschiebt die gesamte Freigabe **_Secondary→Primary_**, unabhängig von Filtern und Schwellenwerten. Eine Datei, deren Platz auf dem Primärspeicher schon belegt ist, bleibt auf dem Sekundärspeicher: Ein Mover‑Tuning‑Lauf, der die Dateien der Freigabe auf den Primärspeicher verschiebt, entfernt sie, wenn der Primärspeicher dieselbe Datei hat. Der Testmodus, die Prioritäten für den Datenverschiebungs‑Prozess und Datenträger‑I/O sowie die Skripte vor und nach der Datenverschiebung gelten trotzdem.
 :end
 
 :mover_tune_share_movingthreshold_plug:
@@ -567,5 +567,5 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_share_moveshare_yes_plug:
-> Durch Klicken auf **Move Now** wird der **Unraid‑Mover** speziell für diese Freigabe ausgeführt. Er verschiebt die gesamte Freigabe **_Primary→Secondary_**, unabhängig von Filtern und Schwellenwerten. Die Prioritäten für den Datenverschiebungs‑Prozess und Datenträger‑I/O sowie die Skripte vor und nach der Datenverschiebung gelten trotzdem.
+> Durch Klicken auf **Move Now** wird der **Unraid‑Mover** speziell für diese Freigabe ausgeführt. Er verschiebt die gesamte Freigabe **_Primary→Secondary_**, unabhängig von Filtern und Schwellenwerten. Synchronisiert die Freigabe, verschiebt Mover Tuning ihre Dateien zuerst, da der Unraid‑Mover eine Datei liegen lässt, deren Kopie schon auf dem Sekundärspeicher ist. Der Testmodus, die Prioritäten für den Datenverschiebungs‑Prozess und Datenträger‑I/O sowie die Skripte vor und nach der Datenverschiebung gelten trotzdem.
 :end

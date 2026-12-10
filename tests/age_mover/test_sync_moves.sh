@@ -504,4 +504,53 @@ cache_is sh sh/a.txt sh/a.txt/in.txt
 log_has 'Did not arrive: "/mnt/cache/sh/a.txt"'
 counter NOTSYNCED 1
 
+# movesynced, the run before the Unraid move (with_scripts): every file of the cache:yes shares that synchronize moves,
+# whatever the thresholds and filters; nothing syncs or rebalances
+first "the run before the Unraid move: a.txt moves whatever the thresholds and filters, and n.txt, in use, stays and is not synchronized" \
+    synchronizeCache yes "${KEEP[@]}" sizefSync yes sizeinMSync 1 filetypesf yes filetypesv .txt
+old_file sh/a.txt a
+mk cache sh/n.txt
+sleep 60 9<"/mnt/cache/sh/n.txt" &
+holder=$!
+for _ in {1..100}; do [ "$(readlink "/proc/$holder/fd/9" 2>/dev/null)" = /mnt/cache/sh/n.txt ] && break; sleep 0.05; done
+SYNCED_PASS=yes planned "$yes" "$mv_a"$'\n'"keep on primary|/mnt/cache|none|sh/n.txt"
+kill "$holder"
+wait "$holder" 2>/dev/null
+cache_is sh sh/n.txt
+array_is sh sh/a.txt
+plan_log_has "Mover action: cache->user0 (cache:yes), before Unraid's move, which leaves a file whose copy is already on user0"
+plan_log_lacks 'Sync Size: only files smaller than'
+log_lacks 'Set last sync date'
+
+mkdir -p "$T/shares"
+for only in "" sh; do
+    first "the run before the Unraid move moves the files of the cache:yes shares that synchronize${only:+, those of $only alone for its share Move}, never those of a cache:prefer share" \
+        synchronizeCache yes "${KEEP[@]}"
+    printf '%b\n' "$yes" >"$T/shares/sh2.cfg"
+    printf '%b\n' 'shareUseCache="prefer"\nshareCachePool="cache"' >"$T/shares/pr.cfg"
+    old_file sh/a.txt a
+    mk cache sh2/b.txt
+    mk disk1 pr/c.txt
+    rows=$mv_a
+    [ -n "$only" ] || rows+=$'\n'"move from primary|/mnt/cache|/mnt/user0|sh2/b.txt"
+    MOVER_SHARE=$only SYNCED_PASS=yes planned "$yes" "$rows"
+    if [ -n "$only" ]; then
+        plan_log_has "=> Skipping: before Unraid's move, Mover Tuning moves only the share sh, if it is a cache:yes share that synchronizes"
+        cache_is sh sh2 sh2/b.txt
+        array_is sh sh/a.txt
+    else
+        cache_is sh sh2
+        array_is sh sh/a.txt sh2 sh2/b.txt
+    fi
+    holds disk1 pr pr/c.txt
+    rm -f "$T/shares/sh2.cfg" "$T/shares/pr.cfg"
+done
+
+first "the run before the Unraid move rebalances nothing" synchronizeCache yes rebalanceShares yes "${KEEP[@]}"
+old_file sh/a.txt a
+mk other sh/u.txt
+SYNCED_PASS=yes planned "$yes" "$mv_a"
+holds other sh sh/u.txt
+array_is sh sh/a.txt
+
 finish
