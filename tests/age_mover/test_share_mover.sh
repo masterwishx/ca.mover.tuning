@@ -979,7 +979,7 @@ for how in link 'bash in its folder'; do
     check 'the soft stop file is there' yes "$([ -e "$STOPFILE" ] && echo yes || echo no)"
     kill "$w"
     wait "$w"
-    rm -rf "$T/sbin" "$T/softstop.out" "$STOPFILE" /var/run/mover.pid
+    rm -rf "${T:?}/sbin" "$T/softstop.out" "$STOPFILE" /var/run/mover.pid
 done
 
 synced 'with_scripts, a stop of Mover Tuning moving first: no per-share Move' yes movefilesTool move
