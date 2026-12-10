@@ -23,8 +23,6 @@
 # The list is sorted by pool, "Use cache", newest first and file inode, then "cache yes" files are sorted again
 # in the Move order (oldest first by default). "cache prefer" files move from the secondary storage to their pool,
 # newest first, and never back; "cache yes" files move only from the pool to the secondary storage.
-# Please note that if age setting is set to something else than "Auto (smart cache)" this script is actually
-# dumb and do not check for size and free space and rely on your own calculations.
 # Files at the top level of the cache or an array disk (i.e not in a share) are never moved.
 
 # Files are then moved with rsync or Unraid's move, as the Move files tool setting says, and synchronized with rsync.
@@ -158,7 +156,7 @@ declare -A POOL_FSTYPE_CACHE=()
 declare -A VIEW_DROPPED=()
 declare -A TEST_SYNCED=()
 declare -A TEST_ORIGIN=()
-# per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|age filter days|move size
+# per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|move age in days|move size
 # minimum in bytes|move all (0/1)" lines for decideMoveActions
 SHARE_PLAN_RULES=""
 # Empty or relative values fall back to /tmp
@@ -1430,9 +1428,6 @@ warnRamFolder() {
     mvlogger_t "Mover Tuning found %s, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now." "failure" "/mnt/none"
 }
 
-# prints 1 when the list holds modified times, as it does unless the CTIME or ATIME setting in force is on
-listsMtime() { [ "$CTIME" = yes ] || [ "$ATIME" = yes ] || echo 1; }
-
 # makes share folder $1 on the primary for moves onto it, a dataset on a ZFS pool when its name allows, with the owner
 # and mode of the first of folders $2... that is there; keeps one another process made first; else warns and returns 1
 makeShareFolder() {
@@ -1475,7 +1470,7 @@ createFilteredFilelist() {
     STALE_TEMPS=$FILTERED_FILELIST.stale
 
     # create a file containing the list off all shareUseCache yes or prefer whith this format:
-    echo "PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|SPARSENESS|NBLINKS|INODE|FILETYPE|FILEPATH" >"$FILTERED_FILELIST"
+    echo "PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|MTIME|NBLINKS|INODE|FILETYPE|FILEPATH" >"$FILTERED_FILELIST"
     SHARE_SYNC_SETTINGS=""
     PRUNE_SHARES=""
 
@@ -1521,8 +1516,8 @@ createFilteredFilelist() {
             getMoverSettings "$MOVERTUNINGCFGFILE"
             mvlogger "------------------------------------------------------------------------"
         fi
-        # decideMoveActions takes each share's Synchronize setting, mark and list time kind from here
-        SHARE_SYNC_SETTINGS+="$SYNCHRONIZECACHE|$LASTCACHESYNC|$(listsMtime)|$SHARENAME"$'\n'
+        # decideMoveActions takes each share's Synchronize setting and mark from here
+        SHARE_SYNC_SETTINGS+="$SYNCHRONIZECACHE|$LASTCACHESYNC|$SHARENAME"$'\n'
 
         # Determine primary storage: a cache:no share's is the array, whatever pool its settings kept
         PRIMARYSTORAGENAME=$(grep "shareCachePool=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
@@ -1681,7 +1676,7 @@ createFilteredFilelist() {
 
         mvlogger "Share Information: Name: $SHARENAME - Path: $PRIMARY_SHAREPATH"
 
-        # set for a cache:yes share below its moving threshold; reset here because the find filters read it for every share
+        # set for a cache:yes share below its moving threshold; reset here because the Move Size block reads it for every share
         KEEP_PRIMARY=0
 
         # Move All (cache:yes shares only) above its threshold moves everything: none of the filters below applies
@@ -1811,15 +1806,13 @@ createFilteredFilelist() {
         # a temporary copy an earlier run left goes to removeStaleTemps, never to the list
         FINDSTR+=" \( -not \( -type f -name '$(installTmpName '??????')' \) -o -fprint0 \"\$STALE_TEMPS\" -false \)"
 
-        # a fixed age filter holds younger files back; they stay due for syncing, also on a Move All run that lists without it
-        AGE_WINDOW=0
-        if [ "$AGE" -ge 1 ]; then
-            AGE_WINDOW=$AGE
-            [ "$SHAREUSECACHE" = "yes" ] && [ "$SYNCHRONIZECACHE" = "yes" ] && mvlogger "Synchronize: files dated up to ${AGE} days before the last sync date are synced too, as the age filter holds files back"
-        fi
-
         # Add Age variables to find string
-        if [ "$MOVE_ALL" = "no" ] && [ "$AGE" -ge 1 ]; then
+        MOVE_AGE=0
+        if [ "$MOVE_ALL" = "no" ] && [ "$AGE" -ge 1 ] && [ "$SHAREUSECACHE" = "yes" ]; then
+            # find leaving younger files out would hide them from syncing and part a hardlink group across shares: the planner keeps them
+            MOVE_AGE=$AGE
+            mvlogger "Age applied when planning: files younger than ${AGE} days stay where they are"
+        elif [ "$MOVE_ALL" = "no" ] && [ "$AGE" -ge 1 ]; then
             mvlogger "Adding Age"
             RAGE=$((AGE - 1))
             # Use change time, access time or modification time according to settings
@@ -1841,16 +1834,16 @@ createFilteredFilelist() {
             if [ "$SIZE" -gt 0 ] && [ "$KEEP_PRIMARY" = 1 ]; then
                 mvlogger "Move Size not applied: no file is moved from $PRIMARYSTORAGENAME$([ "$SYNCHRONIZECACHE" = "yes" ] && echo ", so every file is a candidate for syncing")"
                 [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ] && mvlogger "=> Nor does it limit rebalancing: files on $UNATTENDEDSTORAGE are rebalanced whatever their size"
-            elif [ "$SIZE" -gt 0 ] && [ "$SHAREUSECACHE" = "yes" ] && [ "$SYNCHRONIZECACHE" = "yes" ]; then
-                # find would hide the smaller files from syncing too, and lastCacheSync would pass them: the planner keeps them instead
+            elif [ "$SIZE" -gt 0 ] && [ "$SHAREUSECACHE" = "yes" ]; then
+                # as with the age: find leaving the smaller files out would hide them from syncing and part a hardlink group
                 MOVE_MIN=$SIZE
-                mvlogger "Move Size applied when planning: files of ${SIZE} MiB or less stay on $PRIMARYSTORAGENAME and are synced when due"
+                mvlogger "Move Size applied when planning: files of ${SIZE} MiB or less stay where they are"
             elif [ "$SIZE" -gt 0 ]; then
                 mvlogger "Adding Move Size: ${SIZE} MiB"
                 FINDSTR="$FINDSTR -size +${SIZE}M"
             fi
         fi
-        [ "$SHAREUSECACHE" = "yes" ] && SHARE_PLAN_RULES+="$SHARENAME|$KEEP_PRIMARY|$((SYNC_SIZE * 1048576))|$AGE_WINDOW|$((MOVE_MIN * 1048576))|$([ "$MOVE_ALL" = "yes" ] && echo 1 || echo 0)"$'\n'
+        [ "$SHAREUSECACHE" = "yes" ] && SHARE_PLAN_RULES+="$SHARENAME|$KEEP_PRIMARY|$((SYNC_SIZE * 1048576))|$MOVE_AGE|$((MOVE_MIN * 1048576))|$([ "$MOVE_ALL" = "yes" ] && echo 1 || echo 0)"$'\n'
 
         # Add Ignore Hidden Files to find string
         if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ "$IGNOREHIDDENFILES" == "yes" ]; then
@@ -1971,8 +1964,12 @@ createFilteredFilelist() {
             mvlogger "    Ignored filetypes are using $(bytes_to_human $TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE)"
         fi
 
+        # the list time, picked as the age test above picks it: the change time (CTIME), else the access time (ATIME), else the modification time
+        LISTTIME=%T@
+        [ "$ATIME" == "yes" ] && LISTTIME=%A@
+        [ "$CTIME" == "yes" ] && LISTTIME=%C@
         #Add Size to find string and pass to awk to modify some fields
-        FINDSTR="$FINDSTR -printf '%T@|%s|%S|%n|%i|%y|%p|\0'"
+        FINDSTR="$FINDSTR -printf '$LISTTIME|%s|%S|%n|%i|%y|%T@|%p|\0'"
         FINDSTR="$FINDSTR | awk -v RS='\0' -v FS='|' \
         -v SPARSENESS='$SPARSENESS' \
         -v PRIMARYSTORAGENAME='$PRIMARYSTORAGENAME' \
@@ -1988,25 +1985,10 @@ createFilteredFilelist() {
         else
             FINDSTR="$FINDSTR ' {"
         fi
-        # the path is field 7 up to the trailing separator; a name containing a pipe must stay whole
-        FINDSTR="$FINDSTR path = \$7; for (i = 8; i < NF; i++) path = path \"|\" \$i;"
+        # the path is field 8 up to the trailing separator; a name containing a pipe must stay whole
+        FINDSTR="$FINDSTR path = \$8; for (i = 9; i < NF; i++) path = path \"|\" \$i;"
         # a line break in a name would split this newline-delimited row into a forged one: the name is skipped
         FINDSTR="$FINDSTR if (path ~ /[\\n\\r]/) { gsub(/[\\n\\r]/, \"?\", path); print \"Skipping a name holding a line break: \" path > \"/dev/stderr\"; next }"
-        # Change time (CTIME option, the time find -ctime tests) or access time (ATIME) comes from stat, which awk runs through
-        # sh: the path goes in single quotes with each embedded quote escaped, never bare
-        STATFMT=""
-        [ "$CTIME" == "yes" ] && STATFMT="%Z"
-        [ "$ATIME" == "yes" ] && STATFMT="%X"
-        if [ -n "$STATFMT" ]; then
-            FINDSTR="$FINDSTR q = path; gsub(/\\047/, \"\\047\\\"\\047\\\"\\047\", q);
-                cmd = \"stat -c$STATFMT \\047\" q \"\\047\";
-                cmd | getline result;
-                close(cmd);
-                sub(/\\n\$/, \"\", result);
-                \$1 = result;
-            "
-        fi
-
         # Get size with du if on zfs mountpoint with compression enabled
         #        if is_zfs_pool "$PRIMARYSTORAGENAME" && [ "$(zfs get compression -Hpo value "$PRIMARYSTORAGENAME/$SHARENAME")" == "on" ]; then
         #            FINDSTR="$FINDSTR q = path; gsub(/\\047/, \"\\047\\\"\\047\\\"\\047\", q);
@@ -2017,7 +1999,8 @@ createFilteredFilelist() {
         #                \$2 = result;
         #            "
         #        fi
-        FINDSTR="$FINDSTR printf \"%s|%s|%s|%s|%d|%d|%d|%d|%g|%d|%d|%s|%s\\n\", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE, \$1, PRIMARYSIZETHRESH, POOLBYTEUSED, \$2, \$3, \$4, \$5, \$6, path}'"
+        # field 5 is the list time, field 9 the modification time: a sync goes by the later of the two, the record by the latter
+        FINDSTR="$FINDSTR printf \"%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s\\n\", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE, \$1, PRIMARYSIZETHRESH, POOLBYTEUSED, \$2, \$7, \$4, \$5, \$6, path}'"
 
         # Send FINDSTR to debug
         mvDebuglogger "FINDSTR: $FINDSTR" "[$SHARENAME] share Find Function"
@@ -2076,12 +2059,10 @@ createFilteredFilelist() {
                 }
                 # Initialize previous inode and dictionary for pool sums
                 previous_inode = 0
-
-                # Print new header
-                printf "PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|SPARSENESS|NBLINKS|INODE|FILETYPE|FILEPATH\n"
             }
 
-            NR > 1 { # Main loop, skip header line
+            NR == 1 { print; next }
+            { # Main loop
                 if (system("[ -e \"" SOFTSTOPFILE "\" ]") == 0) {
                     exit 1
                 }
@@ -2090,7 +2071,7 @@ createFilteredFilelist() {
                 # Handle duplicates
                 key = $3 "|" $5 "|" $8 "|" file_path
                 if (! is_duplicate(key)) {
-                    printf "%s|%s|%s|%s|%d|%d|%d|%d|%g|%d|%d|%s|%s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, full_path()
+                    printf "%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%d|%s|%s\n", $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, full_path()
                 }
             }' >"$FILTERED_FILELIST"
         mvlogger "Sorting"
@@ -2800,40 +2781,39 @@ decideMoveActions() {
 
     ## Proceed with files
     # Fields: $1:PRIMARYSTORAGENAME $2:SECONDARYSTORAGENAME $3:SHARENAME $4:SHAREUSECACHE $5:MODIFYTIME
-    # $6:PRIMARYSIZETHRESH $7:POOLUSED $8:FILESIZE $9:SPARSENESS $10:NBLINKS $11:INODE $12:FILETYPE $13:FILEPATH
+    # $6:PRIMARYSIZETHRESH $7:POOLUSED $8:FILESIZE $9:MTIME $10:NBLINKS $11:INODE $12:FILETYPE $13:FILEPATH
 
     # on its stdin, the keys the planner leaves out: this run drops them at its start, or would (VIEW_DROPPED)
     for key in "${!VIEW_DROPPED[@]}"; do [ -z "${VIEW_DROPPED[$key]}" ] || printf '%s\n' "$key"; done |
-        RECORD=$([ "$SYNC_RECORD_OK" != yes ] || echo "$SYNC_RECORD") SHARE_PLAN_RULES="$SHARE_PLAN_RULES" SHARE_SYNC_SETTINGS="$SHARE_SYNC_SETTINGS" awk -F"|" -v RECORD_KEY="$SYNC_RECORD_KEY" -v LIST_MTIME="$(listsMtime)" -v AGE="$AGE" -v STATS_FILE="$STATS_FILE" -v LASTCACHESYNC="$LASTCACHESYNC" -v SOFTSTOPFILE="$SOFTSTOPFILE" -v SYNCHRONIZECACHE="$SYNCHRONIZECACHE" -v REBALANCESHARES="$REBALANCESHARES" -v RESYNCHRONIZECACHE="$RESYNCHRONIZECACHE" -v HELD_FILELIST="$HELD_FILELIST" '
+        RECORD=$([ "$SYNC_RECORD_OK" != yes ] || echo "$SYNC_RECORD") SHARE_PLAN_RULES="$SHARE_PLAN_RULES" SHARE_SYNC_SETTINGS="$SHARE_SYNC_SETTINGS" awk -F"|" -v RECORD_KEY="$SYNC_RECORD_KEY" -v AGE="$AGE" -v STATS_FILE="$STATS_FILE" -v LASTCACHESYNC="$LASTCACHESYNC" -v SOFTSTOPFILE="$SOFTSTOPFILE" -v SYNCHRONIZECACHE="$SYNCHRONIZECACHE" -v REBALANCESHARES="$REBALANCESHARES" -v RESYNCHRONIZECACHE="$RESYNCHRONIZECACHE" -v HELD_FILELIST="$HELD_FILELIST" '
         # the path is the last field and may itself contain the separator
         function full_path(   p, i) { p = $13; for (i = 14; i <= NF; i++) p = p "|" $i; return p }
-        # the Synchronize, lastCacheSync and list time kind of a share, as getMoverSettings resolved them for it (else the global ones)
+        # the Synchronize and lastCacheSync of a share, as getMoverSettings resolved them for it (else the global ones)
         function share_sync(share) {
             if (share in sync_on) return
             sync_on[share] = (share in resolved_sync) ? resolved_sync[share] : global_sync
             sync_mark[share] = (share in resolved_mark) ? resolved_mark[share] : global_mark
-            list_mtime[share] = (share in resolved_mtime) ? resolved_mtime[share] : LIST_MTIME
         }
         # whether share syncs a kept file of that size at all: Synchronize on, under its size limit
         function may_sync(share, size) {
             share_sync(share)
             return sync_on[share] == "yes" && (!sync_max[share] || size < sync_max[share])
         }
-        # whether share syncs a kept file of that time and size: at or after its lastCacheSync minus its age window, or changed
-        # since its recorded copy whatever its date
-        function share_syncs(share, t, size) { return may_sync(share, size) && (t >= sync_mark[share] - sync_window[share] || RESYNCHRONIZECACHE == "yes" || copy_changed(share, size, t)) }
-        # the list holds ctimes or atimes for a share with those settings on, so only the size can be compared then
-        function copy_changed(share, size, t,   r, k) {
+        # whether share syncs the kept file of this row at that size: dated at or after its lastCacheSync by the later of its list
+        # time (a change or access time with CTIME or ATIME) and its modification time, or changed since its recorded copy
+        function share_syncs(share, size) { return may_sync(share, size) && (($5 > $9 ? $5 : $9) >= sync_mark[share] || RESYNCHRONIZECACHE == "yes" || copy_changed(size)) }
+        function copy_changed(size,   r, k) {
             # a folder syncs by date only: a key it matches is that of a file once at its place
             if ($12 != "f" || !use_record || !((k = record_key()) in recorded)) return 0
             split(recorded[k], r, "|")
-            return r[1] != size || (list_mtime[share] && r[2] != t)
+            return r[1] != size || r[2] != $9
         }
         function unrecorded(share, size) { return use_record && may_sync(share, size) && !(record_key() in recorded) }
         # mirrors the key syncRecordNote writes: secondary storage, then the path below the pool
         function record_key(   p) { p = full_path(); return $2 substr(p, index(substr(p, 6), "/") + 5) }
-        # whether the move size left to the planner keeps a file of that size where it is (find -size +NM listed only larger files)
-        function small(share, size) { return move_min[share] && size <= move_min[share] }
+        # whether the move size or age left to the planner keeps a file of that size and list time where it is (find listed
+        # only the larger and older files)
+        function kept_back(share, size, t) { return (move_min[share] && size <= move_min[share]) || (move_age[share] && now - t < move_age[share]) }
         BEGIN {
             FS = OFS = "|"
 
@@ -2843,16 +2823,15 @@ decideMoveActions() {
             # Initialize previous inode and dictionary for pool sums
             previous_inode = 0
 
-            # the global Synchronize and lastCacheSync, and those of each share as getMoverSettings resolved them ("sync|mark|mtime|share" rows)
+            # the global Synchronize and lastCacheSync, and those of each share as getMoverSettings resolved them ("sync|mark|share" rows)
             global_sync = SYNCHRONIZECACHE
             global_mark = LASTCACHESYNC + 0
             n = split(ENVIRON["SHARE_SYNC_SETTINGS"], share_rows, "\n")
             for (i = 1; i <= n; i++) {
-                if (split(share_rows[i], f, "|") < 4) continue
-                share = substr(share_rows[i], length(f[1]) + length(f[2]) + length(f[3]) + 4)
+                if (split(share_rows[i], f, "|") < 3) continue
+                share = substr(share_rows[i], length(f[1]) + length(f[2]) + 3)
                 resolved_sync[share] = f[1]
                 resolved_mark[share] = f[2] + 0
-                resolved_mtime[share] = f[3] + 0
             }
 
             # the copies the record holds, read only when a share syncs; an empty RECORD (unreadable) means none is used
@@ -2868,16 +2847,17 @@ decideMoveActions() {
             while ((getline held_line < HELD_FILELIST) > 0) held_paths[held_line] = 1
             close(HELD_FILELIST)
 
-            # a cache:yes share below its moving threshold keeps its primary files; a size limit keeps larger files unsynced, never unmoved; an age
-            # filter held younger files back, so the share syncs from that many days before lastCacheSync; a planner move size keeps smaller files
+            # a cache:yes share below its moving threshold keeps its primary files; a size limit keeps larger files unsynced, never unmoved; a
+            # planner move age keeps younger files and a planner move size smaller ones
             n = split(ENVIRON["SHARE_PLAN_RULES"], rules, "\n")
-            for (i = 1; i <= n; i++) if (match(rules[i], /^(.*)\|([01])\|([0-9]+)\|([0-9]+)\|([0-9]+)\|([01])$/, r)) { keep_primary[r[1]] = r[2] + 0; sync_max[r[1]] = r[3] + 0; sync_window[r[1]] = r[4] * 86400; move_min[r[1]] = r[5] + 0; move_all[r[1]] = r[6] + 0 }
+            for (i = 1; i <= n; i++) if (match(rules[i], /^(.*)\|([01])\|([0-9]+)\|([0-9]+)\|([0-9]+)\|([01])$/, r)) { keep_primary[r[1]] = r[2] + 0; sync_max[r[1]] = r[3] + 0; move_age[r[1]] = r[4] * 86400; move_min[r[1]] = r[5] + 0; move_all[r[1]] = r[6] + 0 }
+            now = systime()
 
             # the first pass can change a plan only when shares keep, sync, limit or date their syncs differently, or when the record
             # decides the sync of a hardlink group; otherwise the list is read once
             for (share in keep_primary) {
                 share_sync(share)
-                sig = keep_primary[share] "|" sync_max[share] "|" sync_window[share] "|" sync_on[share] "|" sync_mark[share] "|" move_min[share] "|" move_all[share]
+                sig = keep_primary[share] "|" sync_max[share] "|" move_age[share] "|" sync_on[share] "|" sync_mark[share] "|" move_min[share] "|" move_all[share]
                 if (first_sig != "" && sig != first_sig) groups = 1
                 first_sig = sig
             }
@@ -2900,8 +2880,8 @@ decideMoveActions() {
                 split(full_path(), parts, "/")
                 group = parts[3] "|" $10 "|" $11 "|" $5
                 group_seen[group] = 1
-                if (keep_primary[$3] || small($3, $8)) group_keep[group] = 1
-                if (share_syncs($3, $5, $8)) group_sync[group] = 1
+                if (keep_primary[$3] || kept_back($3, $8, $5)) group_keep[group] = 1
+                if (share_syncs($3, $8)) group_sync[group] = 1
                 if (unrecorded($3, $8)) group_unrec[group] = 1
             }
             next
@@ -2934,7 +2914,7 @@ decideMoveActions() {
                 group = storage_pool "|" $10 "|" $11 "|" $5
                 grouped = (group in group_seen)
             }
-            keep = grouped ? (group in group_keep) : (keep_primary[$3] || small($3, file_size))
+            keep = grouped ? (group in group_keep) : (keep_primary[$3] || kept_back($3, file_size, $5))
 
             # Handle hardlinks
             if ($10 > 1) {
@@ -2982,7 +2962,7 @@ decideMoveActions() {
                 if (action == "keep on primary") {
                     source = storage_path
                     if ($4 != "only" && $4 != "skipped" && $4 != "prefer") {
-                        if (grouped ? (group in group_sync) : share_syncs($3, $5, file_size)) action = "sync from primary"
+                        if (grouped ? (group in group_sync) : share_syncs($3, file_size)) action = "sync from primary"
                         # a file whose copy the record lacks (renamed, or new with an old date) syncs whatever its date, a hardlink group whole
                         else if ($12 == "f" && (grouped ? (group in group_unrec) : unrecorded($3, file_size))) action = "sync unrecorded from primary"
                     }
@@ -3034,8 +3014,8 @@ decideMoveActions() {
                         pool_stats[$1]["total_size_from_secondary"] += $8
                     }
                 } else {
-                    # a move size left to the planner keeps smaller misplaced files where they are, as find left them out before
-                    if (REBALANCESHARES == "yes" && $4 != "skipped" && !held && !small($3, file_size)) {
+                    # a move size or age left to the planner keeps smaller or younger misplaced files where they are, as find left them out before
+                    if (REBALANCESHARES == "yes" && $4 != "skipped" && !held && !kept_back($3, file_size, $5)) {
                         # a cache:only or cache:no share keeps all its files on its primary
                         action = ($4 == "only" || $4 == "no" || ($4 == "prefer" && remaining_bytes_used[$1] <= $6)) ? "move unattended to primary" : "move unattended to secondary"
                         source = storage_path
@@ -3128,7 +3108,7 @@ decideMoveActions() {
 
     # Print stats
     if [ "$UNATTENDEDFILES" -gt 0 ]; then
-        mvlogger "Warning: $UNATTENDEDFILES files are stored outside their primary or secondary storages and won't be moved according to actual settings."
+        mvlogger "Warning: $UNATTENDEDFILES files are stored outside their primary or secondary storages and this run leaves them there."
     fi
     if [ $((TOTALFILES + TOTALFOLDERS)) -gt 0 ]; then
         mvlogger "A total of $TOTALFILES files and $TOTALFOLDERS folders representing $(bytes_to_human $TOTALSIZE) will be moved/synced:"
