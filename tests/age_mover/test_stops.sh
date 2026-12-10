@@ -306,7 +306,7 @@ rm -rf "$T/copy" "$T/watcher"
 begin "the plugin's stop, listed processes that end before or between its signals"
 real_pgrep=$(command -v pgrep)
 # this script waits on the run, so it is reaped as it ends: one nobody reaps would still answer the stop's kill -0
-bash -c 'sleep 30 && exit 3' &
+bg age_mover bash -c 'sleep 30 && exit 3'
 run=$!
 gone=$(($(cat /proc/sys/kernel/pid_max) + 1))
 # shellcheck disable=SC2016 # the stand-in expands its own $@ and $*
@@ -339,7 +339,7 @@ begin "the plugin's stop, an empty pid file"
 : >"$T/pid"
 # shellcheck disable=SC2034 # stop, from funcs.sh, reads them
 (PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving && stop) >"$T/stop.out" 2>&1
-check "the stop said it stopped" 1 "$(grep -c '^mover: stopped$' "$T/stop.out")"
+check "the stop said nothing runs" 1 "$(grep -c '^mover: not running$' "$T/stop.out")"
 check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
 rm -f "$T/stop.out"
 
