@@ -317,6 +317,23 @@ log_has "$conflict"
 keys "the record" "$SYNC_RECORD" user0/sh/a.txt
 check "the record's changes" "" "$(cat "$SYNC_RECORD.changes" 2>/dev/null)"
 
+# a key from another folder of the share, as when another pool replaced its primary, goes at the run's start when the file
+# there is not the copy's: the move then finds something else at the file's place, in Test Mode too
+for mode in no yes; do
+    first "$([ $mode = yes ] && echo 'test mode: ')a move whose copy was synchronized from another folder of the share, not from the file now there, leaves the file" \
+        synchronizeCache yes "${KEEP[@]}"
+    old_file sh/a.txt synced
+    planned "$yes" "$sync_a"
+    sed -i 's#^cache\(|[^|]*||user0/sh\)$#other\1#' "$SYNC_RECORD"
+    check "the share's line names the other pool" 1 "$(grep -c '^other|[^|]*||user0/sh$' "$SYNC_RECORD")"
+    printf 'replaced\n' >>/mnt/cache/sh/a.txt && touch -d "$OLD" /mnt/cache/sh/a.txt
+    again "${MOVE[@]}" testmode $mode
+    planned "$yes" "$mv_a"
+    log_has "$conflict"
+    content_is /mnt/user0/sh/a.txt synced
+    cache_is sh sh/a.txt
+done
+
 # group <first share> <second share>: sh/h/a.txt and sh2/k/b.txt, one file, with their rows in that order; sh synchronizes,
 # sh2 does not
 group() {

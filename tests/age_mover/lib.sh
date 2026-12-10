@@ -398,7 +398,10 @@ planned() {
         holdPartialHardlinks
         decideMoveActions
         echo "$SYNCFAILED" >"$T/syncfailed"
-        printf '%s=%q\n' SYNC_RECORD_OK "$SYNC_RECORD_OK" SHARE_SYNC_SETTINGS "$SHARE_SYNC_SETTINGS" SYNCFAILED "$SYNCFAILED" >"$T/planned.vars"
+        printf '%s=%q\n' SYNC_RECORD_OK "$SYNC_RECORD_OK" SHARE_SYNC_SETTINGS "$SHARE_SYNC_SETTINGS" SYNCFAILED "$SYNCFAILED" \
+            PRUNE_SHARES "$PRUNE_SHARES" >"$T/planned.vars"
+        # the record view start() leaves for processTheMoves, global as in a run
+        declare -p VIEW_DROPPED TEST_SYNCED TEST_ORIGIN | sed 's/^declare -A /declare -gA /' >>"$T/planned.vars"
     ) >/dev/null 2>"$T/plan.err"
     cp "$MOVER_LOG" "$T/plan.log" 2>/dev/null || : >"$T/plan.log"
     check "the share loop and planner wrote nothing on stderr" "" "$(cat "$T/plan.err")"

@@ -2445,7 +2445,9 @@ syncRecordIndex() {
     local line
     RECORD_INDEXED=1
     while IFS= read -r line; do
-        [[ "$line" =~ $SYNC_RECORD_KEY(.+)$ ]] && RECORD_LINES[${BASH_REMATCH[2]}]=$line
+        # the run's view, as the planner's (VIEW_DROPPED)
+        [[ "$line" =~ $SYNC_RECORD_KEY(.+)$ ]] && [ -z "${VIEW_DROPPED[${BASH_REMATCH[2]}]-}" ] &&
+            RECORD_LINES[${BASH_REMATCH[2]}]=$line
     done 2>/dev/null <"$SYNC_RECORD"
 }
 
@@ -3392,9 +3394,9 @@ keptFits() {
 # drops from DIFFERS each name whose place holds its synchronized copy (syncRecordHolds), which its move replaces, and each
 # name in a share that does not synchronize: the move tool deals with what is there, as before
 unrecordedDiffers() {
-    local rel kept=()
-    for rel in "${DIFFERS[@]}"; do nameSyncs "$rel" && ! syncRecordHolds "$rel" && kept+=("$rel"); done
-    DIFFERS=("${kept[@]}")
+    local rel unrecorded=()
+    for rel in "${DIFFERS[@]}"; do nameSyncs "$rel" && ! syncRecordHolds "$rel" && unrecorded+=("$rel"); done
+    DIFFERS=("${unrecorded[@]}")
 }
 
 # logs line $1 for a name left for something else in its place, up to DIFFER_LIST_MAX names a run
