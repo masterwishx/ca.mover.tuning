@@ -365,11 +365,11 @@ log_has "Cannot watch this copy: its progress is not shown, and a Pause waits fo
 # the copy watcher writes the status from a background subshell while the run writes it too: a folder at the run's own
 # temporary name shows which name the subshell takes
 begin "a status written from a background subshell goes through a temporary file of its own"
-rm -f "$MOVER_STATUS"
-mkdir "$MOVER_STATUS.$$"
+rm -f "$T/mover.ini"
+mkdir "$T/mover.ini.$$"
 (moverStatusWrite) 2>"$T/err"
-check "the subshell wrote the status" "MoverPid=$$" "$(grep '^MoverPid=' "$MOVER_STATUS" 2>&1)"
+check "the subshell wrote the status" "MoverPid=$$" "$(grep '^MoverPid=' "$T/mover.ini" 2>&1)"
 check "it printed nothing" "" "$(cat "$T/err")"
-rmdir "$MOVER_STATUS.$$"
+rmdir "$T/mover.ini.$$"
 
 finish
