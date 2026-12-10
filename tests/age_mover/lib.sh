@@ -49,6 +49,8 @@ while IFS= read -r p; do
         if [ -n "${linked[$i]}" ]; then ln -- "${linked[$i]}" "$to/$rel"; else cp -a -- "$p" "$to/$rel"; fi && rm -- "$p" && linked[$i]=$to/$rel
     fi && echo "move: $p Success"
 done
+# a folder that still holds a file left above stays too, and the exit code stays 0, as after File exists
+exit 0
 EOF
     chmod 755 /usr/libexec/unraid/move
     mkdir -p /usr/local/emhttp/webGui/scripts

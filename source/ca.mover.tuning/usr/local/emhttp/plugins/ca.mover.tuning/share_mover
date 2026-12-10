@@ -273,7 +273,7 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         fi
         FINDSTR="find"
         for p in "${paths[@]}"; do FINDSTR+=" $(qp "$p")"; done
-        FINDSTR+=" -type f -depth"
+        FINDSTR+=" -depth"
 
         # find given no folder would list the one it runs in
         if [ ${#paths[@]} -eq 0 ]; then
@@ -282,14 +282,14 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         elif [ "$TESTMODE" = "yes" ]; then
             force_turbo
             mvlogger "Running in Test Mode: $FINDSTR"
-            find "${paths[@]}" -type f -depth
+            find "${paths[@]}" -depth
             restore_turbo
         else
             MOVE=/usr/libexec/unraid/move
             [ -f "$MOVE" ] || MOVE=$(which move)
             force_turbo
             mvlogger "Complete Mover Command: $FINDSTR | $MOVE -d $LOGLEVEL"
-            find "${paths[@]}" -type f -depth | "$MOVE" -d "$LOGLEVEL"
+            find "${paths[@]}" -depth | "$MOVE" -d "$LOGLEVEL"
             st=("${PIPESTATUS[@]}")
             restore_turbo
             # move's own failure first: find's SIGPIPE follows from it

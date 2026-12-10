@@ -73,8 +73,8 @@ share 'a yes share in test mode, its version line spaced' yes testmode yes versi
 sed -i 's/^version=.*/ version = "2026.01.02"/' "$CFG"
 mk cache sh/d/a.txt
 run 0
-log_has 'Running in Test Mode: find "/mnt/cache/sh" -type f -depth'
-log_has '/mnt/cache/sh/d/a.txt'
+log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth'
+check 'test mode lists the files and folders' "$(printf '%s\n' /mnt/cache/sh/d/a.txt /mnt/cache/sh/d /mnt/cache/sh)" "$(grep '^/mnt/' "$MOVER_LOG")"
 check 'the title line' '***************************************************** Mover Tuning Plugin version 2026.01.02 ****************************************************' \
     "$(grep -F 'Plugin version' "$MOVER_LOG")"
 check 'the last line' '****************************************************************** WE ARE DONE ! ****************************************************************' \
@@ -83,13 +83,15 @@ cache_is sh sh/d sh/d/a.txt
 array_is
 mdcmd_calls
 
+# as Unraid's mover: the folders go too, after their files, an empty one included
 share 'a yes share' yes
 mk cache sh/d/a.txt sh/b.txt
+mkdir /mnt/cache/sh/e
 run 0
-log_has 'Complete Mover Command: find "/mnt/cache/sh" -type f -depth | /usr/libexec/unraid/move -d 1'
-log_count 2 'Success'
-cache_is sh sh/d
-array_is sh sh/b.txt sh/d sh/d/a.txt
+log_has 'Complete Mover Command: find "/mnt/cache/sh" -depth | /usr/libexec/unraid/move -d 1'
+log_count 5 'Success'
+cache_is
+array_is sh sh/b.txt sh/d sh/d/a.txt sh/e
 mdcmd_calls
 
 share 'no move at /usr/libexec/unraid, so the one in PATH' yes
@@ -99,7 +101,7 @@ cp "$T/move.aside" "$T/bin/move"
 run 0
 mv "$T/move.aside" /usr/libexec/unraid/move
 rm "$T/bin/move"
-log_has "Complete Mover Command: find \"/mnt/cache/sh\" -type f -depth | $T/bin/move -d 1"
+log_has "Complete Mover Command: find \"/mnt/cache/sh\" -depth | $T/bin/move -d 1"
 array_is sh sh/a.txt
 
 # a move that fails: the run puts the write method back, then exits with move's status
@@ -155,11 +157,11 @@ mk disk10 sh/e.txt
 mk user0 sh/u.txt
 mk other sh/o.txt
 run 0
-log_has 'Complete Mover Command: find "/mnt/disk1/sh" "/mnt/disk2/sh" "/mnt/disk10/sh" -type f -depth | /usr/libexec/unraid/move -d 1'
+log_has 'Complete Mover Command: find "/mnt/disk1/sh" "/mnt/disk2/sh" "/mnt/disk10/sh" -depth | /usr/libexec/unraid/move -d 1'
 cache_is sh sh/c.txt sh/d.txt sh/e.txt
-holds disk1 sh
-holds disk2 sh
-holds disk10 sh
+holds disk1
+holds disk2
+holds disk10
 rm -rf /mnt/disk10
 array_is sh sh/u.txt
 holds other sh sh/o.txt
@@ -169,9 +171,9 @@ share 'a prefer share, from a second pool' prefer
 echo 'shareCachePool2="other"' >>/boot/config/shares/sh.cfg
 mk other sh/o.txt
 run 0
-log_has 'Complete Mover Command: find "/mnt/other/sh" -type f -depth | /usr/libexec/unraid/move -d 1'
+log_has 'Complete Mover Command: find "/mnt/other/sh" -depth | /usr/libexec/unraid/move -d 1'
 cache_is sh sh/o.txt
-holds other sh
+holds other
 
 # find given no folder lists the one it runs in: the run must not reach it
 share 'a prefer share, no array disk or other pool holds its folder' prefer enableTurbo yes
@@ -321,7 +323,7 @@ n='a $(touch ran)'
 mv /boot/config/shares/sh.cfg "/boot/config/shares/$n.cfg"
 mk cache "$n/b.txt"
 NAME=$n run 0
-log_has "Complete Mover Command: find \"/mnt/cache/$n\" -type f -depth | /usr/libexec/unraid/move -d 1"
+log_has "Complete Mover Command: find \"/mnt/cache/$n\" -depth | /usr/libexec/unraid/move -d 1"
 check 'the name ran nothing' no "$([ -e "$T/cwd/ran" ] && echo yes || echo no)"
 array_is "$n" "$n/b.txt"
 
