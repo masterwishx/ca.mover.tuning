@@ -64,14 +64,14 @@ printf '%s|%s\n' "$imp" "$desc" >>"${NOTIFY_LOG:?}"
 EOF
     chmod 755 /usr/local/emhttp/webGui/scripts/notify
 fi
-# a path in $T/zfs is a ZFS mountpoint (a tab, then its dataset, else the path less /mnt/), one in $T/mounts another file
+# a path in $T/zfs is a ZFS mountpoint (a tab, then its dataset, else the path less /mnt/), one in $T/fstypes another file
 # system's (a tab, then its type); zfs logs calls to $T/zfs.calls
 # and fails unanswered calls and each subcommand in $T/zfs.fail, with $T/zfs.reason (else zfs.fail) then a child's name
 cat >"$T/bin/findmnt" <<'EOF'
 #!/bin/bash
 # zfs.private's lines are mount's, at a private folder
 l=$(cat "${0%/bin/findmnt}/zfs" "${0%/bin/findmnt}/zfs.private" 2>/dev/null | awk -F'\t' -v p="${*: -1}" '$1 == p {print; exit}')
-[ -n "$l" ] || { [ "$2" != fstype ] || awk -F'\t' -v p="${*: -1}" '$1 == p {print $2; exit}' "${0%/bin/findmnt}/mounts" 2>/dev/null; exit 0; }
+[ -n "$l" ] || { [ "$2" != fstype ] || awk -F'\t' -v p="${*: -1}" '$1 == p {print $2; exit}' "${0%/bin/findmnt}/fstypes" 2>/dev/null; exit 0; }
 case "$2" in
 source) n=${l#*$'\t'}; [ "$n" != "$l" ] || n=${l#/mnt/}; echo "$n" ;;
 *) echo zfs ;;
@@ -263,7 +263,7 @@ begin() {
     shift
     rm -rf "${ROOTS[@]}" "$SOFTSTOPFILE" "$PAUSEFILE" "$T/row_error" "$T/zfs" "$T/zfs".* "$T/after_rsync" "$T/bin/rsync" \
         "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot" \
-        "$SYNC_RECORD_UNTRUSTED" "$T/mounts"
+        "$SYNC_RECORD_UNTRUSTED" "$T/fstypes"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
     mkdir -p /mnt/cache /mnt/user0 "$T/boot"
     fresh "$@"

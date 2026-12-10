@@ -2032,7 +2032,7 @@ begin "a file moved into a ZFS dataset not mounted on another pool whose root is
 kept sh/keep.txt sh/child/a.txt
 stale sh/gone.txt
 # the other pools read as mounted, not ZFS
-printf '/mnt/cache\tbtrfs\n/mnt/other2\tbtrfs\n' >"$T/mounts"
+printf '/mnt/cache\tbtrfs\n/mnt/other2\tbtrfs\n' >"$T/fstypes"
 printf '%s\n' /mnt/other /mnt/other/sh/child >"$T/zfs"
 mkdir -p /mnt/other/sh/child && mv /mnt/cache/sh/child/a.txt /mnt/other/sh/child/a.txt
 zfs unmount other/sh/child
