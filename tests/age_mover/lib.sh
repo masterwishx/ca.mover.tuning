@@ -64,13 +64,14 @@ printf '%s|%s\n' "$imp" "$desc" >>"${NOTIFY_LOG:?}"
 EOF
     chmod 755 /usr/local/emhttp/webGui/scripts/notify
 fi
-# a path in $T/zfs is a ZFS mountpoint (a tab, then its dataset, else the path less /mnt/); zfs logs calls to $T/zfs.calls
+# a path in $T/zfs is a ZFS mountpoint (a tab, then its dataset, else the path less /mnt/), one in $T/fstypes another file
+# system's (a tab, then its type); zfs logs calls to $T/zfs.calls
 # and fails unanswered calls and each subcommand in $T/zfs.fail, with $T/zfs.reason (else zfs.fail) then a child's name
 cat >"$T/bin/findmnt" <<'EOF'
 #!/bin/bash
 # zfs.private's lines are mount's, at a private folder
 l=$(cat "${0%/bin/findmnt}/zfs" "${0%/bin/findmnt}/zfs.private" 2>/dev/null | awk -F'\t' -v p="${*: -1}" '$1 == p {print; exit}')
-[ -n "$l" ] || exit 0
+[ -n "$l" ] || { [ "$2" != fstype ] || awk -F'\t' -v p="${*: -1}" '$1 == p {print $2; exit}' "${0%/bin/findmnt}/fstypes" 2>/dev/null; exit 0; }
 case "$2" in
 source) n=${l#*$'\t'}; [ "$n" != "$l" ] || n=${l#/mnt/}; echo "$n" ;;
 *) echo zfs ;;
@@ -112,6 +113,15 @@ case "$*" in
     mkdir -p "$d/zfs.hidden" && { [ ! -d "$f" ] || mv -- "$f" "$(mktemp -u "$d/zfs.hidden/XXXXXX")"; } && mkdir -- "$f"
     find "$d/zfs.store/$n" -mindepth 1 -maxdepth 1 -exec mv -t "$f" {} +
     echo "$l" >>"$d/zfs"
+    ;;
+# mounted: $T/zfs's paths; not mounted: zfs.off's that zfs lacks, and $T/zfs.container's (canmount=off)
+"list -H -o mounted,mountpoint -t filesystem")
+    declare -A on=()
+    while IFS=$'\t' read -r p _; do [ -z "$p" ] || { on[$p]=1; printf 'yes\t%s\n' "$p"; }; done < <(cat "$d/zfs" 2>/dev/null)
+    while IFS=$'\t' read -r p _; do
+        [ -z "$p" ] || [ -n "${on[$p]:-}" ] || { on[$p]=1; printf 'no\t%s\n' "$p"; }
+    done < <(cat "$d/zfs.off" 2>/dev/null)
+    while IFS= read -r p; do printf 'no\t%s\n' "$p"; done < <(cat "$d/zfs.container" 2>/dev/null)
     ;;
 # the dataset's files go with it; OpenZFS removes its folder only when nothing is in it
 "destroy "*) rmdir -- "$(entry "$d/zfs.off" | tail -n 1 | cut -f1)" 2>/dev/null; rm -rf -- "$d/zfs.store/$n" ;;
@@ -211,7 +221,8 @@ LOGFOLDER=$T MOVER_LOG=$T/log MOVER_DEBUG_LOG=$T/dlog
 MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTSTOPFILE=$T/softstop SOFTSTOP_ACK=false
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
-SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz
+SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz PRUNE_POOLS=$T/pools
+SYNC_RECORD_UNTRUSTED=$T/untrusted
 eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
 export MT_CFG_LOCK=$T/cfg.lock # cfg.sh's config lock, in the test folder
@@ -232,9 +243,16 @@ setting() {
     MOVER_PROGRESS=yes
 }
 
+# age_mover's top-level associative arrays, which globals.sh leaves out: global and empty, as at a run's start
+arrays() {
+    local a
+    while IFS= read -r a; do unset "$a" && declare -gA "$a"; done < <(sed -n 's/^declare -A \([A-Z_][A-Z0-9_]*\)=()$/\1/p' "$AM")
+}
+
 # fresh [key value]...: age_mover's start values and the case's settings, on the folders as they are
 fresh() {
     . "$T/globals.sh"
+    arrays
     IS_CRON=1 # after the start values: as under cron, nothing goes to syslog
     setting debuglogging "$DEBUGLOGGING" "$@"
 }
@@ -244,7 +262,8 @@ begin() {
     CASE=$1
     shift
     rm -rf "${ROOTS[@]}" "$SOFTSTOPFILE" "$PAUSEFILE" "$T/row_error" "$T/zfs" "$T/zfs".* "$T/after_rsync" "$T/bin/rsync" \
-        "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot"
+        "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot" \
+        "$SYNC_RECORD_UNTRUSTED" "$T/fstypes"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
     mkdir -p /mnt/cache /mnt/user0 "$T/boot"
     fresh "$@"

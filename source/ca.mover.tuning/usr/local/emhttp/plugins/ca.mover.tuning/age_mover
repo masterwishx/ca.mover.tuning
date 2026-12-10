@@ -59,10 +59,22 @@ SYNC_RECORD="/tmp/ca.mover.tuning-sync/sync.record"
 # the record's copy, restored after a restart; outside config/, whose every version Unraid Connect's flash backup keeps;
 # the plg's remove step mirrors both paths
 SYNC_RECORD_FLASH="/boot/ca.mover.tuning/sync.record.gz"
+# set when the record's folder is found untrusted: the run that trusts it again first removes what it holds. In RAM
+# only root writes to, which a restart empties as it does the record's
+SYNC_RECORD_UNTRUSTED="/var/run/ca.mover.tuning-sync.untrusted"
 # a record line less its first three fields is its key, storage/share/path
 SYNC_RECORD_KEY="^([^|]*[|]){3}"
 SYNC_RECORD_OK=""
-# a run's log names at most this many files left for a different file in their place
+# "pool|secondary|share" of each share that synchronizes this run, whose stale copies syncRecordPrune removes
+PRUNE_SHARES=""
+# a share with more stale copies than PRUNE_MAX, or than PRUNE_FLOOR and a tenth of its recorded ones, removes none
+PRUNE_MAX=100
+PRUNE_FLOOR=10
+# the pools Unraid configures, one <name>.cfg each: a stale copy whose file is still on another pool of its share stays
+PRUNE_POOLS="/boot/config/pools"
+# set once syncRecordPruneUnsave cannot remove the record's copy on the flash drive: the prune changes nothing more
+PRUNE_STUCK=""
+# a run's log names at most this many files left for a different file in their place, and as many stale copies kept
 DIFFER_LIST_MAX=100
 # cfg_read and cfg_set, beside the script: the CLI starts it through a link in /usr/local/sbin
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
@@ -117,6 +129,9 @@ VANISHEDFOLDERS=0
 INUSEFILES=0
 SYNCCONFLICTFILES=0
 PRIMARYCONFLICTFILES=0
+STALEREMOVED=0
+STALENOTREMOVED=0
+STALEKEPT=0
 DIFFERNAMES=0
 LINKEDFILES=0
 SYNCFAILED=0
@@ -124,7 +139,8 @@ SYNCFAILED=0
 # as a path can hold a newline
 TOTALS_DUE=""
 NOTICES_HELD=""
-# "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once: the end of the run resets only these
+# "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
+# of the run resets only these
 RUN_ONCE_READ=""
 # a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
 SYNC_MARK_READ=""
@@ -137,6 +153,13 @@ LAST_DIR=""
 LAST_COUNT=-1
 LAST_FOLDER_COUNT=-1
 declare -A POOL_FSTYPE_CACHE=()
+# the record as a real run would have it, for the planner (decideMoveActions) and prune: the keys it drops at its start but
+# cannot write while the flash drive's copy stays (syncRecordPrune); in Test Mode also those a real run would drop
+# (syncRecordMoving, syncRecordPrune at its start) or note (syncRecordNote), and the shares' lines it would write. An
+# empty value: one undone since
+declare -A VIEW_DROPPED=()
+declare -A TEST_SYNCED=()
+declare -A TEST_ORIGIN=()
 # per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|age filter days|move size
 # minimum in bytes|move all (0/1)" lines for decideMoveActions
 SHARE_PLAN_RULES=""
@@ -926,6 +949,25 @@ getMoverSettings() {
         [ "$RESYNCHRONIZECACHE" = "run-once" ] && RESYNCHRONIZECACHE="yes" && RUN_ONCE_READ+="$config_file|resynchronizeCache"$'\n'
     fi
 
+    # global only; a value no page writes removes nothing. Its Run once is queued for reset where it is used
+    # (syncRecordPrune), not here
+    if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
+        REMOVESTALECOPIES=$(cfg removeStaleCopies)
+        case $REMOVESTALECOPIES in
+        yes) ;;
+        "")
+            mvlogger "No Remove stale copies argument provided, defaulting to yes"
+            cfg_default removeStaleCopies yes
+            REMOVESTALECOPIES=yes
+            ;;
+        no | run-once) mvlogger "Remove stale copies on Secondary: $REMOVESTALECOPIES" ;;
+        *)
+            mvlogger "Remove stale copies on Secondary \"$REMOVESTALECOPIES\" is not yes, no or run-once: no copy is removed"
+            REMOVESTALECOPIES=no
+            ;;
+        esac
+    fi
+
     if [ -z "$(cfg sizefSync)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Sync Size argument provided, defaulting to no"
@@ -1063,19 +1105,21 @@ getMoverSettings() {
     fi
 }
 
-# resetRunOnceMoverSettings: each RUN_ONCE_READ setting still on Run once back to No, so one set during the run waits for
-# the next; the log names each reset, or one that could not be written (and why) and so runs again next time
+# resetRunOnceMoverSettings: each RUN_ONCE_READ setting still on Run once back to its default.cfg value (else No), so one set
+# during the run waits for the next; the log names each reset, or one that could not be written (and why) and so runs again
 resetRunOnceMoverSettings() {
-    local entry config_file key err
+    local entry config_file key to err
     while IFS= read -r entry; do
         config_file=${entry%|*} key=${entry##*|}
+        to=$(cfg_read "$MOVERTUNING_DEFAULT_CFGFILE" "$key")
+        to=${to:-no}
         # 2: no longer Run once, changed since the run read it
-        err=$(cfg_set "$config_file" "$key" no run-once 2>&1)
+        err=$(cfg_set "$config_file" "$key" "$to" run-once 2>&1)
         case $? in
-        0) mvlogger "Reset $key from 'run-once' to 'no' in $config_file" ;;
+        0) mvlogger "Reset $key from 'run-once' to '$to' in $config_file" ;;
         1)
             [ "$(cfg_read "$config_file" "$key")" != run-once ] ||
-                mvlogger "Could not reset $key from 'run-once' to 'no' in $config_file${err:+ (${err##*: })}, so it runs again next time"
+                mvlogger "Could not reset $key from 'run-once' to '$to' in $config_file${err:+ (${err##*: })}, so it runs again next time"
             ;;
         esac
     done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
@@ -1392,6 +1436,7 @@ createFilteredFilelist() {
     # create a file containing the list off all shareUseCache yes or prefer whith this format:
     echo "PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|SPARSENESS|NBLINKS|INODE|FILETYPE|FILEPATH" >"$FILTERED_FILELIST"
     SHARE_SYNC_SETTINGS=""
+    PRUNE_SHARES=""
 
     for SHARECFG in "$CFGPATH"/*.cfg; do
         if [ -e $SOFTSTOPFILE ]; then
@@ -1518,6 +1563,8 @@ createFilteredFilelist() {
             fi
             continue # Move to the next iteration of the loop
         fi
+        [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] &&
+            PRUNE_SHARES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME"$'\n'
 
         # Alterate SHAREPATH when RebalanceShare=true
         UNATTENDED_ROOTS=()
@@ -2085,15 +2132,23 @@ holdPartialHardlinks() {
     fi
 }
 
+# /tmp is open to all: a folder or link someone else made there, or one others can write to, is never written through
+syncRecordDirOk() { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ -z "$(find "$1" -maxdepth 0 -perm /022)" ]; }
+
+# marks the record's folder, when it is there, as found untrusted; false when it cannot
+syncRecordDistrust() {
+    [ -e "${SYNC_RECORD%/*}" ] || [ -L "${SYNC_RECORD%/*}" ] || return 0
+    : 2>/dev/null >"$SYNC_RECORD_UNTRUSTED"
+}
+
 # the record the planner reads, with the changes a stopped run left applied; SYNC_RECORD_OK=no when it cannot be read or
 # updated: the planner then picks files without it, and the run records nothing
 syncRecordLoad() {
-    SYNC_RECORD_OK=yes SYNC_RECORD_FORGOT=""
-    if { [ -d "${SYNC_RECORD%/*}" ] || mkdir -m 700 "${SYNC_RECORD%/*}" 2>/dev/null; } && syncRecordOwnDir; then
-        # the temporary records (mktemp's six characters) of a merge a stop cut short
-        rm -f -- "$SYNC_RECORD".??????
-        # a record that is there but not a file is never read as an empty one
-        { [ ! -e "$SYNC_RECORD" ] || [ -f "$SYNC_RECORD" ]; } && syncRecordRestore && syncRecordMerge && return
+    SYNC_RECORD_OK=yes
+    if syncRecordRead; then
+        # the keys of copies synchronized from another folder go before the planner reads them (syncRecordPrune); in
+        # Test Mode, from its view alone (VIEW_DROPPED)
+        PRUNE_ORIGINS=yes syncRecordPrune && { [ "$TESTMODE" = yes ] || syncRecordMerge; } && return
     fi
     SYNC_RECORD_OK=no
     # a notice too, as the help asks for a Resynchronize after it, with logging off as well
@@ -2101,25 +2156,26 @@ syncRecordLoad() {
         "warning" "$(qp "$SYNC_RECORD")"
 }
 
-# whether the record's folder is the run's own: /tmp is open to all, so a folder or link someone else made there, or one
-# others can write to, is never written through
-syncRecordOwnDir() {
+# the record in RAM, with its copy on the flash drive after a restart and its changes applied; false when it cannot be read
+syncRecordRead() {
     local dir=${SYNC_RECORD%/*}
-    [ -d "$dir" ] && [ ! -L "$dir" ] && [ -O "$dir" ] && [ -z "$(find "$dir" -maxdepth 0 -perm /022)" ]
-}
-
-# a move this run cannot note: the record, and changes a failed merge left for it, still name the copy it took, which a later
-# run would read as synced, so both go and that run starts with none (syncRecordUnsave took the copy on the flash drive)
-syncRecordForget() {
-    local f
-    [ "$SYNC_RECORD_FORGOT" != yes ] || return 0
-    SYNC_RECORD_FORGOT=yes
-    syncRecordOwnDir || return 0
-    for f in "$SYNC_RECORD" "$SYNC_RECORD.changes"; do
-        [ ! -f "$f" ] || rm -f -- "$f" 2>/dev/null ||
-            mvlogger_t "Warning: cannot remove the sync record %s, which still lists files this run moved: set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them" \
-                "warning" "$(qp "$f")"
-    done
+    [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null
+    if ! syncRecordDirOk "$dir"; then
+        syncRecordDistrust
+        return 1
+    fi
+    if [ -e "$SYNC_RECORD_UNTRUSTED" ]; then
+        # anyone could have written them, and a run that could not read them may have moved files they name
+        if [ -e "$SYNC_RECORD" ] || [ -e "$SYNC_RECORD.changes" ]; then
+            rm -f -- "$SYNC_RECORD" "$SYNC_RECORD.changes" 2>/dev/null || return 1
+            mvlogger "Warning: removed the sync record $(qp "$SYNC_RECORD"), found in a folder the mover did not trust before: the record starts again as after a restart"
+        fi
+        rm -f -- "$SYNC_RECORD_UNTRUSTED" 2>/dev/null || return 1
+    fi
+    # the temporary records (mktemp's six characters) of a merge a stop cut short
+    rm -f -- "$SYNC_RECORD".??????
+    # a record that is there but not a file is never read as an empty one
+    { [ ! -e "$SYNC_RECORD" ] || [ -f "$SYNC_RECORD" ]; } && syncRecordRestore && syncRecordMerge
 }
 
 # no record in RAM (after a restart): the one its copy on the flash drive holds, dated as the copy; a copy that does not
@@ -2151,7 +2207,12 @@ syncRecordRestore() {
 syncRecordSave() {
     local tmp=$SYNC_RECORD_FLASH.tmp mtime
     [ "$TESTMODE" != yes ] && [ -f "$SYNC_RECORD" ] || return 0
-    [ -s "$SYNC_RECORD" ] || { syncRecordDrop; return 0; }
+    if [ ! -s "$SYNC_RECORD" ]; then
+        syncRecordDrop ||
+            mvlogger_t "Warning: cannot remove the sync record's copy %s: until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once" \
+                "warning" "$(qp "$SYNC_RECORD_FLASH")"
+        return 0
+    fi
     if [ -f "$SYNC_RECORD_FLASH" ] && mtime=$(stat -c %Y -- "$SYNC_RECORD_FLASH" 2>/dev/null); then
         # dated by its run's start, so a daily run can renew it daily; one dated in the future (the clock went back) at once
         ((mtime > START_TIME)) || { [ "$SYNC_RECORD" -nt "$SYNC_RECORD_FLASH" ] && ((START_TIME - mtime >= 82800)); } ||
@@ -2168,10 +2229,14 @@ syncRecordSave() {
     mvlogger "Warning: cannot copy the sync record to $(qp "$SYNC_RECORD_FLASH"): a later run tries again"
 }
 
-# before a run moves a recorded file, whose record lines it drops: its copy on the flash drive still holds them
+# before a run moves a recorded file, whose record lines it drops: its copy on the flash drive still holds them; false
+# when that copy stays, or a folder the mover does not trust cannot be marked, and then the run moves no file
 syncRecordUnsave() {
+    local record=$SYNC_RECORD
     [ "$TESTMODE" != yes ] || return 0
-    # the keys syncRecordNote drops for a move; with a record this run could not read, or an error, any file's move counts
+    # not opened when this run could not read it: in a folder not the mover's it may be a pipe, which awk would wait on
+    [ "$SYNC_RECORD_OK" = yes ] || record=/dev/null
+    # the keys syncRecordMoving may drop; with a record this run could not read, or an error, any file's move counts
     awk -F'|' -v KEY="$SYNC_RECORD_KEY" -v ANY="$([ "$SYNC_RECORD_OK" = yes ] || echo 1)" '
         FILENAME == ARGV[1] { sub(KEY, ""); recorded[$0]; next }
         FNR > 1 && $11 ~ /^move / && $14 == "f" {
@@ -2179,16 +2244,22 @@ syncRecordUnsave() {
             from = substr($12, 6); if (from ~ /^(disk[0-9]+|user)$/) from = "user0"
             if (ANY || (from "/" p) in recorded || (substr($13, 6) "/" p) in recorded) { found = 1; exit }
         }
-        END { exit !found }' "$SYNC_RECORD" "$MOVER_ACTIONLIST" 2>/dev/null
-    [ $? = 1 ] || syncRecordDrop
+        END { exit !found }' "$record" "$MOVER_ACTIONLIST" 2>/dev/null
+    [ $? != 1 ] || return 0
+    # unmarked, such a folder's record is read again once it is put right, with the keys of the files this run moved
+    if [ "$SYNC_RECORD_OK" != yes ] && ! syncRecordDirOk "${SYNC_RECORD%/*}" && ! syncRecordDistrust; then
+        mvlogger "Warning: cannot mark the sync record's folder $(qp "${SYNC_RECORD%/*}") as one the mover does not trust ($(qp "$SYNC_RECORD_UNTRUSTED")): this run moves no file, as a record there would be read again once the folder is put right"
+        return 1
+    fi
+    syncRecordDrop && return
+    # after a restart, a moved file's record line would make its only copy read as stale (syncRecordPrune)
+    mvlogger "Warning: cannot remove the sync record's copy $(qp "$SYNC_RECORD_FLASH"): this run moves no file, as a restart would bring back their records; it still synchronizes"
+    return 1
 }
 
 # removes the record's copy on the flash drive, which holds lines the record dropped
 syncRecordDrop() {
-    [ -f "$SYNC_RECORD_FLASH" ] || return 0
-    rm -f -- "$SYNC_RECORD_FLASH" 2>/dev/null && return
-    mvlogger_t "Warning: cannot remove the sync record's copy %s: until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once" \
-        "warning" "$(qp "$SYNC_RECORD_FLASH")"
+    [ ! -f "$SYNC_RECORD_FLASH" ] || rm -f -- "$SYNC_RECORD_FLASH" 2>/dev/null
 }
 
 # applies the changes file ("+" and a record line, or "-" and a key; a key's last line wins) to the record, through a temporary file
@@ -2217,33 +2288,422 @@ syncRecordMerge() {
     rm -f "$changes"
 }
 
-# notes name $1 (share/path) of a verified file row in the record's changes: a sync to the secondary storage adds its copy,
-# a move takes out the keys of the copy it took and of the one it replaced; keys mirror record_key() in decideMoveActions
+# notes name $1 (share/path) of a verified sync row in the record's changes, its copy on the secondary storage; keys
+# mirror record_key() in decideMoveActions
 syncRecordNote() {
-    local key=${DESTINATION#/mnt/}/$1 line from=${SOURCE#/mnt/}
-    [ "$FILETYPE" = f ] || return 0
+    local key=${DESTINATION#/mnt/}/$1 line
+    [ "$SYNC_RECORD_OK" = yes ] && [ "$FILETYPE" = f ] || return 0
     case "$ACTION" in
     "sync from primary" | "sync unrecorded from primary" | "sync unattended to secondary")
-        [ "$SYNC_RECORD_OK" = yes ] || return 0
         # a copy gone again, or one rsync reported an error for ($2), is left out, so a later run syncs it again
         [ "$2" = 0 ] || return 0
+        if [ "$TESTMODE" = yes ]; then TEST_SYNCED[$key]=1 VIEW_DROPPED[$key]=""; return 0; fi
         line=$(stat -c '%s|%.9Y|%.9Z' "$DESTINATION/$1" 2>/dev/null) || return 0
         # a copy another writer changed since the arrival check is not the sync's: left out, so a later run checks it
         [ "${line%%.*}" = "$(stat -c '%s|%Y' "$SOURCE/$1" 2>/dev/null)" ] || return 0
-        line="+$line|$key"
+        syncRecordChange "+$line|$key"
         ;;
-    "move "*)
-        [ "$SYNC_RECORD_OK" = yes ] || { syncRecordForget; return 0; }
-        # the record names a copy on an array disk, or on /mnt/user, by user0
-        [[ ! "$from" =~ ^(disk[0-9]+|user)$ ]] || from=user0
-        line="-$from/$1"$'\n'"-$key"
-        ;;
-    *) return 0 ;;
     esac
-    printf '%s\n' "$line" 2>/dev/null >>"$SYNC_RECORD.changes" && return
+}
+
+# appends $1 to the record's changes; a failed write ends this run's recording
+syncRecordChange() {
+    printf '%s\n' "$1" 2>/dev/null >>"$SYNC_RECORD.changes" && return
     SYNC_RECORD_OK=no
     mvlogger "Warning: cannot write to $(qp "$SYNC_RECORD.changes"): this run records nothing more in the sync record"
-    [[ "$ACTION" != "move "* ]] || syncRecordForget
+    return 1
+}
+
+# before the transfer of move row names $@ (share/path): a stop after it must not leave the moved file's only copy
+# recorded as a synchronized one, so its keys go first, or the record when it cannot note them; Test Mode notes them in
+# VIEW_DROPPED. A name Unraid's move leaves on the source keeps its keys, unless MOVED=yes: it arrived all the same
+syncRecordMoving() {
+    local rel key lines="" from=${SOURCE#/mnt/}
+    [ "$FILETYPE" = f ] && [ $# -gt 0 ] || return 0
+    # the record names a copy on an array disk, or on /mnt/user, by user0
+    [[ ! "$from" =~ ^(disk[0-9]+|user)$ ]] || from=user0
+    for rel; do
+        [ -n "${MOVED-}" ] || ! unraidMoveLeaves "$rel" || continue
+        for key in "$from/$rel" "${DESTINATION#/mnt/}/$rel"; do
+            if [ "$TESTMODE" = yes ]; then VIEW_DROPPED[$key]=1 TEST_SYNCED[$key]=""; else lines+=$'\n'"-$key"; fi
+        done
+    done
+    [ -n "$lines" ] || return 0
+    [ "$SYNC_RECORD_OK" = yes ] && syncRecordChange "${lines#$'\n'}" || syncRecordForget
+}
+
+# removes the record and its changes: 0 when it did, 1 when they stay, 2 when there are none a run reads
+syncRecordRemove() {
+    [ -e "$SYNC_RECORD" ] || [ -e "$SYNC_RECORD.changes" ] || return 2
+    # a folder syncRecordLoad does not trust: once marked, no run reads what it holds (syncRecordRead)
+    if ! syncRecordDirOk "${SYNC_RECORD%/*}"; then
+        syncRecordDistrust && return 2
+        return 1
+    fi
+    rm -f -- "$SYNC_RECORD" "$SYNC_RECORD.changes" 2>/dev/null || return 1
+}
+
+# syncRecordMoving's way out: the moved file's key would stay in a record that cannot note it
+syncRecordForget() {
+    syncRecordRemove
+    case $? in
+    0) mvlogger "Warning: the sync record $(qp "$SYNC_RECORD") cannot note this run's moves: it is removed, and the next run starts as after a restart" ;;
+    1) mvlogger_t "Warning: cannot remove the sync record %s or its changes %s, which cannot note this run's moves: delete them before the next run" \
+        "warning" "$(qp "$SYNC_RECORD")" "$(qp "$SYNC_RECORD.changes")" ;;
+    esac
+}
+
+# the changes that drop each recorded file whose copy is missing from a storage that is there: Unraid's move skips a
+# target that is there, so it can put back only those
+syncRecordLost() {
+    local key said
+    while IFS= read -r key; do
+        if [ ! -d "/mnt/${key%%/*}" ] || [ -e "/mnt/$key" ]; then continue; fi
+        # [ -e ] is false also for a link leading nowhere or a copy stat cannot read: only stat's error tells a missing copy
+        syncRecordGone "${key#*/}" "/mnt/${key%%/*}"
+        case $? in
+        0) printf -- '-%s\n' "$key" ;;
+        2) logger -t move -- "Mover Tuning: the sync record keeps $(qp "/mnt/$key"), as it cannot be checked: $said" ;;
+        esac
+    done < <(awk -v KEY="$SYNC_RECORD_KEY" '{ sub(KEY, ""); print }' "$SYNC_RECORD" 2>/dev/null)
+}
+
+# before Unraid's move, which leaves the record as it is: a file it puts back where a recorded copy was lost would read as
+# that copy, and the prune would remove it. Exits 1, so no move runs, while another move runs, such a key stays or a soft
+# stop was asked for
+forgetRecord() {
+    local pid MOVER_LOG=/dev/null
+    pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
+    # shellcheck disable=SC2009 # share_mover's check: pgrep -f would match any mover, not only this pid
+    if [ -n "$pid" ] && ps h "$pid" | grep -q mover; then
+        logger -t move -- "Mover Tuning: the move did not start: another move is running"
+        exit 1
+    fi
+    # held as start() holds it: no Mover Tuning run, nor another such move, starts while the record changes. softstop
+    # takes this pid for a run's, so its stop file goes with the pid file, as in startRefused
+    echo $$ >"$PIDFILE"
+    trap '[ "$(cat "$PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$PIDFILE" "$SOFTSTOPFILE"' EXIT
+    START_TIME=$(date +%s)
+    syncRecordForgetLost || exit 1
+    [ -e "$SOFTSTOPFILE" ] || exit 0
+    logger -t move -- "Mover Tuning: the move did not start: a soft stop was asked for"
+    exit 1
+}
+
+# forgetRecord's change of the record: 1, logged and notified, while a key of a lost copy stays
+syncRecordForgetLost() {
+    local stuck=$SYNC_RECORD_FLASH lost
+    local template="The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again."
+    if syncRecordRead; then
+        lost=$(syncRecordLost)
+        [ -n "$lost" ] || return 0
+        # the flash drive's copy first, as in syncRecordPruneUnsave; syncRecordSave writes it again
+        syncRecordDrop && printf '%s\n' "$lost" 2>/dev/null >>"$SYNC_RECORD.changes" && syncRecordMerge && { syncRecordSave; return 0; }
+    fi
+    if syncRecordDrop; then
+        syncRecordRemove
+        case $? in
+        0)
+            logger -t move -- "Mover Tuning: removed the sync record $(qp "$SYNC_RECORD"), as it cannot drop only the files whose copy on the secondary storage is missing: the next run checks each synchronized file again"
+            return 0
+            ;;
+        # none a run reads, as in a folder the mover does not trust
+        2) return 0 ;;
+        esac
+        stuck=$SYNC_RECORD
+        # with no record, a run still reads the changes (syncRecordMerge)
+        [ -e "$stuck" ] || stuck=$SYNC_RECORD.changes
+    fi
+    # whatever the log setting: the move asked for does not run
+    logger -t move -- "Mover Tuning: $(fill_template "$template" "$(qp "$stuck")")"
+    NOTIFY=$(cfg_read "$MOVERTUNINGCFGFILE" notify)
+    unraid_notify "$(translate_text "$template" "$stuck")" failure
+    return 1
+}
+
+# 0 while $1's size and date are still those of $2, the copy a sync recorded, its birth time, when known, is not after
+# that sync, and no link below storage $3 leads to it; 2, with stat's error in the caller's said, when stat cannot read it
+syncRecordCopyIs() {
+    local dir=${1%/*}
+    while [[ "$dir" == "$3"/* ]]; do
+        [ ! -L "$dir" ] || return 1
+        dir=${dir%/*}
+    done
+    # not its ctime: removing another name of a hardlinked copy, chmod or a hash tool's xattr changes it
+    said=$(LC_ALL=C stat -c '%s|%.9Y' -- "$1" 2>&1) || return 2
+    [ "$said" = "${2%|*}" ] || return 1
+    # a file Unraid's move put back where the copy was lost has the copy's size and date
+    ! syncRecordBornAfter "$1" "${2##*|}" "$3"
+}
+
+# 0 when $1, below storage $3, was made after time $2 (seconds with 9 decimals); false when not, or when no birth time is
+# known. /mnt/user0 knows none, so a copy there is also read on each array disk
+syncRecordBornAfter() {
+    local at born rel=${1#/mnt/user0/} num='^[1-9][0-9]*\.[0-9]{9}$'
+    local -a places=("$1")
+    [ "$3" != /mnt/user0 ] || places+=(/mnt/disk[0-9]/"$rel" /mnt/disk[1-9][0-9]/"$rel")
+    # checked first: (( )) would run what a line holds
+    [[ "$2" =~ $num ]] || return 1
+    for at in "${places[@]}"; do
+        born=$(stat -c %.9W -- "$at" 2>/dev/null) || continue
+        [[ "$born" =~ $num ]] && ((${born/./} > ${2/./})) && return 0
+    done
+    return 1
+}
+
+# 0 when name $1 is in none of the folders $2...; 2, with stat's error in the caller's said, when one cannot check it.
+# stat's error, not a test, tells a deleted file from one a failing pool cannot read
+syncRecordGone() {
+    local rel=$1 dir
+    shift
+    for dir; do
+        said=$(LC_ALL=C stat -c %i -- "$dir/$rel" 2>&1)
+        case $said in
+        *": No such file or directory" | *": Not a directory") ;;
+        *[!0-9]*) return 2 ;;
+        *) return 1 ;;
+        esac
+    done
+}
+
+# before the prune's first change: the record's copy on the flash drive goes, as a restart would bring back a key dropped
+# here; false while it cannot, which one warning a run says
+syncRecordPruneUnsave() {
+    [ -z "$PRUNE_STUCK" ] || return 1
+    syncRecordDrop && return
+    PRUNE_STUCK=yes
+    mvlogger "Warning: cannot remove the sync record's copy $(qp "$SYNC_RECORD_FLASH"): this run removes no stale copy, as a restart would bring back their records"
+    return 1
+}
+
+# true once a soft stop is asked for, which it logs once a run
+softStopAsked() {
+    [ -e "$SOFTSTOPFILE" ] || return 1
+    [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
+}
+
+# 0 when path $1, from a pool's root, is in a ZFS dataset not mounted on pool $2 (with no $2, on any) of syncRecordPrune's
+# hidden that no deeper one mounted there, in its shown, holds: the deepest dataset over a file holds it
+zfsHidden() {
+    local hide show
+    for hide in "${hidden[@]}"; do
+        [ -z "${2-}" ] || [ "${hide%%$'\t'*}" = "$2" ] || continue
+        [[ "$1" == "${hide#*$'\t'}"* ]] || continue
+        for show in "${shown[@]}"; do
+            [ "${show%%$'\t'*}" != "${hide%%$'\t'*}" ] || [ "${#show}" -le "${#hide}" ] ||
+                [[ "$1" != "${show#*$'\t'}"* ]] || continue 2
+        done
+        return 0
+    done
+    return 1
+}
+
+# removes the copy on the secondary storage of each recorded file gone from the primary storage of a share in PRUNE_SHARES,
+# and from its other pools, while the copy is the one its sync made; drops the keys of copies removed, gone or changed,
+# and of those synchronized from another folder of the share, whose copies it keeps. PRUNE_ORIGINS=yes: only the latter
+syncRecordPrune() {
+    local pool secondary share from root entries left kept born was other entry path target n said store
+    local mounted at x zfs_pools unread
+    local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
+    local -a stale gone stores pools=("$PRUNE_POOLS"/*.cfg)
+    local -a hidden shown moved
+    local -A origin=() roots=()
+    [ -s "$SYNC_RECORD" ] || shares=""
+    # a share's own line, keyed secondary/share: the pool and birth time of the folder its copies were synchronized from
+    [ -z "$shares" ] || while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(awk -v KEY="$SYNC_RECORD_KEY" '
+        { k = $0; sub(KEY, "", k) }
+        k ~ /^[^\/]+\/[^\/]+$/ { split($0, f, "|"); print k "\t" f[1] "|" f[2] }' "$SYNC_RECORD")
+    while IFS='|' read -r pool secondary share; do
+        [ -n "$share" ] || continue
+        from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 kept=0 other=""
+        stale=() gone=() stores=() hidden=() shown=() moved=() roots=() zfs_pools="" unread=""
+        # a secondary not mounted: the keys of its stale copies wait for it
+        [ -d "$root" ] || continue
+        # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
+        # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
+        roots[$pool]=1
+        for store in "${pools[@]}" user0; do
+            store=${store##*/} store=${store%.cfg}
+            [ "$store" != "$pool" ] && [ "$store" != "$secondary" ] || continue
+            stores+=("/mnt/$store/$share")
+            if [ "$store" != user0 ]; then roots[$store]=1; else for x in /mnt/disk[0-9]*; do [ ! -d "$x" ] || roots[${x#/mnt/}]=1; done; fi
+        done
+        for x in "${!roots[@]}"; do
+            if ! pool_fstype "$x"; then unread=yes; elif [ "$POOLFSTYPE" = zfs ]; then zfs_pools+=" $x"; fi
+        done
+        # the ZFS datasets not mounted on those pools and the primary, a pool's root and the share's own too, hide their files:
+        # listed once a run, also when a pool's file system cannot be read, as with its root dataset not mounted
+        if [ -z "$listed" ] && [ -n "$zfs_pools$unread" ]; then
+            listed=yes
+            datasets=$(zfs list -H -o mounted,mountpoint -t filesystem 2>&1) || zfs_failed=yes
+        fi
+        if [ -n "$zfs_failed" ] && is_zfs_pool "$pool"; then
+            [ -n "${PRUNE_ORIGINS-}" ] ||
+                mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list its datasets to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
+            continue
+        fi
+        # the share's datasets and its pools' roots, each as its pool's name, a tab, then its path from the pool's root
+        [ -n "$zfs_failed" ] || while IFS=$'\t' read -r mounted at; do
+            x=${at#/mnt/} x=${x%%/*}
+            [ -n "$x" ] && [ -n "${roots[$x]-}" ] || continue
+            [ "$at" = "/mnt/$x" ] || [[ "$at/" == "/mnt/$x/$share/"* ]] || continue
+            if [ "$mounted" = no ]; then hidden+=("$x"$'\t'"${at#"/mnt/$x"}/"); else shown+=("$x"$'\t'"${at#"/mnt/$x"}/"); fi
+        done <<<"$datasets"
+        # the share's folder on the primary in a dataset not mounted: its keys wait for it
+        ! zfsHidden "/$share/" "$pool" || continue
+        # another folder than its copies' (another pool, one replaced) or none recorded: the copy may be its file's only
+        # one. One stat cannot read: the line waits
+        born=$(stat -c %.9W -- "$from" 2>/dev/null) || born=""
+        was=${TEST_ORIGIN[$secondary/$share]-${origin[$secondary/$share]-}}
+        # with no birth time (stat says 0, as on ReiserFS), nothing tells this folder from one made anew on its pool: the
+        # share's copies and keys stay. A line naming another pool still has the keys of its copies go, below
+        if [ -n "$born" ] && [[ ! "$born" =~ ^[1-9][0-9]*\.[0-9]{9}$ ]] && { [ -z "$was" ] || [ "${was%%|*}" = "$pool" ]; }; then
+            [ -n "${PRUNE_ORIGINS-}" ] ||
+                mvlogger "Warning: [$share] its copies on $secondary are kept, as the file system of $(qp "$from") gives no birth time to tell it from a folder made anew"
+            continue
+        fi
+        [ -z "$born" ] || [ "$was" = "$pool|$born" ] || other=yes
+        [ -n "$other" ] || [ -z "${PRUNE_ORIGINS-}" ] || continue
+        if [ -n "$zfs_failed" ] && [ -z "$other" ] && [ -n "$zfs_pools" ]; then
+            mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list the datasets of${zfs_pools} to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
+            continue
+        fi
+        # shell tests alone, no command per file gone: on a pool not mounted, every recorded file of the share is gone
+        while IFS= read -r entry; do
+            ! softStopAsked || return 0
+            path=${entry#*$'\t'} entry=${entry%%$'\t'*}
+            # in Test Mode, a key a real run would have dropped by now; a real run's stays, so the folder's line waits
+            [ "$TESTMODE" != yes ] || [ -z "${VIEW_DROPPED[$secondary/$share/$path]-}" ] || continue
+            entries=$((entries + 1))
+            if [ -n "$other" ]; then
+                # its key stays only while the file in its place has the size and date its copy was synchronized with
+                if [ -e "$from/$path" ] && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then continue; fi
+                moved+=("$path")
+                if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then kept=$((kept + 1)); fi
+                continue
+            fi
+            if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
+            ! zfsHidden "/$share/$path" || continue
+            for store in "${stores[@]}"; do
+                if [ -e "$store/$path" ] || [ -L "$store/$path" ]; then continue 2; fi
+            done
+            if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
+        done < <(for at in "${!TEST_SYNCED[@]}"; do [ -z "${TEST_SYNCED[$at]}" ] || printf '%s\n' "$at"; done |
+            awk -v P="$secondary/$share/" -v KEY="$SYNC_RECORD_KEY" '
+            FILENAME == "-" { if (index($0, P) == 1) added[$0]; next }
+            { k = $0; sub(KEY, "", k) }
+            index(k, P) == 1 { delete added[k]; print substr($0, 1, length($0) - length(k) - 1) "\t" substr(k, length(P) + 1) }
+            END { for (k in added) print "\t" substr(k, length(P) + 1) }' - "$SYNC_RECORD")
+        [ "$kept" = 0 ] ||
+            mvlogger "[$share] kept $kept copies on $secondary as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and $(qp "$from") holds no file of their size and date in their place"
+        # the keys first: one merge writes them and the folder's line, so no record holds the line over those keys. The
+        # flash drive's copy goes before: a key a restart brought back could have the prune remove a file moved since
+        if [ -n "$other" ] && [ "$TESTMODE" = yes ]; then
+            for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1 TEST_SYNCED[$secondary/$share/$path]=""; done
+            TEST_ORIGIN[$secondary/$share]="$pool|$born"
+        elif [ -n "$other" ] && { [ "${#moved[@]}" = 0 ] || syncRecordPruneUnsave; }; then
+            # a stop leaves the line as it was: the next run finds the keys left from it
+            for path in "${moved[@]}"; do
+                ! softStopAsked || return 0
+                syncRecordChange "-$secondary/$share/$path" || return
+            done
+            syncRecordChange "+$pool|$born||$secondary/$share" || return
+        elif [ -n "$other" ]; then
+            # the keys and line stay recorded, but the planner must not read a key of another folder's copy as this one's
+            for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1; done
+        fi
+        n=${#stale[@]}
+        [ "$TESTMODE" != yes ] || gone=()
+        # a pool not mounted, or one another pool replaced as the share's primary, holds none: never read as all deleted
+        if [ "$n" -gt 0 ] && [ "$left" -eq 0 ]; then
+            mvlogger "Warning: [$share] none of the files recorded as synchronized is left in $(qp "$from"), as on a pool not mounted or replaced: the $n copies on $secondary of its files are kept. If the files were deleted, delete them from the share too."
+            STALENOTREMOVED=$((STALENOTREMOVED + n))
+            stale=()
+        elif [[ ! "$REMOVESTALECOPIES" =~ ^(no|run-once)$ ]] &&
+            { [ "$n" -gt "$PRUNE_MAX" ] || { [ "$n" -gt "$PRUNE_FLOOR" ] && [ $((n * 10)) -gt "$entries" ]; }; }; then
+            mvlogger "Warning: [$share] $n of the $entries files recorded as synchronized are gone from $(qp "$from") with a copy still on $secondary, more than $PRUNE_MAX or a tenth of them at once: those copies are kept. If the files were deleted or renamed, set Remove stale copies on Secondary (Mover Tuning settings) to Run once, or delete the copies from the share."
+            STALENOTREMOVED=$((STALENOTREMOVED + n))
+            stale=()
+        fi
+        for path in "${gone[@]}"; do
+            ! softStopAsked || return 0
+            # [ -e ] is false also for a copy stat cannot read: only stat's error tells a copy that is gone
+            syncRecordGone "$path" "$root"
+            case $? in
+            1) continue ;;
+            2)
+                mvlogger "Warning: kept $(qp "$root/$path"), as it cannot be checked: $said"
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                continue
+                ;;
+            esac
+            syncRecordPruneUnsave || break
+            syncRecordChange "-$secondary/$share/$path" || return
+        done
+        for entry in "${stale[@]}"; do
+            path=${entry#*$'\t'} entry=${entry%%$'\t'*}
+            target=$root/$path
+            ! softStopAsked || return 0
+            # all checked right before the removal: the file may be back on a pool, its copy changed
+            syncRecordGone "$path" "$from" "${stores[@]}"
+            case $? in
+            1) continue ;;
+            2)
+                mvlogger "Warning: kept $(qp "$target"), as its file cannot be checked: $said"
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                continue
+                ;;
+            esac
+            syncRecordCopyIs "$target" "$entry" "/mnt/$secondary"
+            case $? in
+            1)
+                mvlogger "Kept $(qp "$target"), though its file is gone from $(qp "$from"): it changed since its sync or was put there after it, or a link leads to it"
+                [ "$TESTMODE" = yes ] || ! syncRecordPruneUnsave || syncRecordChange "-$secondary/$share/$path" || return
+                continue
+                ;;
+            2)
+                mvlogger "Warning: kept $(qp "$target"), as it cannot be checked: $said"
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                continue
+                ;;
+            esac
+            if [ "$REMOVESTALECOPIES" = no ]; then
+                STALEKEPT=$((STALEKEPT + 1))
+                [ "$STALEKEPT" -gt "$DIFFER_LIST_MAX" ] ||
+                    mvlogger "Kept $(qp "$target"), the copy of a file gone from $(qp "$from"): Remove stale copies on Secondary is No"
+            elif [ "$TESTMODE" = yes ]; then
+                STALEREMOVED=$((STALEREMOVED + 1))
+                mvlogger "TEST MODE: Would remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
+            elif ! syncRecordPruneUnsave; then
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+            elif logged rm -f -- "$target"; then
+                STALEREMOVED=$((STALEREMOVED + 1))
+                mvlogger "Removed $(qp "$target"), the copy of a file gone from $(qp "$from")"
+                syncRecordChange "-$secondary/$share/$path" || return
+                # the folders this leaves empty, up to the share's own; rmdir leaves one that holds anything
+                path=${target%/*}
+                while [ "$path" != "$root" ] && rmdir -- "$path" 2>/dev/null; do path=${path%/*}; done
+            else
+                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                mvlogger "Warning: cannot remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
+            fi
+        done
+    done <<<"$shares"
+    # a prune that ran to its end uses up Run once; one stopped, or kept from removing by the flash copy, leaves it set
+    [ -n "${PRUNE_ORIGINS-}" ] || [ "$REMOVESTALECOPIES" != run-once ] || [ -n "$PRUNE_STUCK" ] || RUN_ONCE_READ+="$MOVERTUNINGCFGFILE|removeStaleCopies"$'\n'
+}
+
+# the record's end of a run: its changes, then the stale copies' removal and its changes, then the copy on the flash drive
+syncRecordFinish() {
+    [ "$SYNC_RECORD_OK" = yes ] || return 0
+    if syncRecordMerge && { syncRecordPrune; syncRecordMerge; }; then
+        syncRecordSave
+    else
+        mvlogger "Warning: cannot update the sync record $(qp "$SYNC_RECORD"): the next run tries again"
+    fi
+    # Remove stale copies on Secondary set to No: the log alone, no notice each run
+    [ "$STALEKEPT" -le "$DIFFER_LIST_MAX" ] ||
+        mvlogger "Also kept: $((STALEKEPT - DIFFER_LIST_MAX)) more copies of files gone from the primary storage, not listed"
 }
 
 decideMoveActions() {
@@ -2277,7 +2737,9 @@ decideMoveActions() {
     # Fields: $1:PRIMARYSTORAGENAME $2:SECONDARYSTORAGENAME $3:SHARENAME $4:SHAREUSECACHE $5:MODIFYTIME
     # $6:PRIMARYSIZETHRESH $7:POOLUSED $8:FILESIZE $9:SPARSENESS $10:NBLINKS $11:INODE $12:FILETYPE $13:FILEPATH
 
-    RECORD=$([ "$SYNC_RECORD_OK" != yes ] || echo "$SYNC_RECORD") SHARE_PLAN_RULES="$SHARE_PLAN_RULES" SHARE_SYNC_SETTINGS="$SHARE_SYNC_SETTINGS" awk -F"|" -v RECORD_KEY="$SYNC_RECORD_KEY" -v LIST_MTIME="$(listsMtime)" -v AGE="$AGE" -v STATS_FILE="$STATS_FILE" -v LASTCACHESYNC="$LASTCACHESYNC" -v SOFTSTOPFILE="$SOFTSTOPFILE" -v SYNCHRONIZECACHE="$SYNCHRONIZECACHE" -v REBALANCESHARES="$REBALANCESHARES" -v RESYNCHRONIZECACHE="$RESYNCHRONIZECACHE" -v HELD_FILELIST="$HELD_FILELIST" '
+    # on its stdin, the keys the planner leaves out: this run drops them at its start, or would (VIEW_DROPPED)
+    for key in "${!VIEW_DROPPED[@]}"; do [ -z "${VIEW_DROPPED[$key]}" ] || printf '%s\n' "$key"; done |
+        RECORD=$([ "$SYNC_RECORD_OK" != yes ] || echo "$SYNC_RECORD") SHARE_PLAN_RULES="$SHARE_PLAN_RULES" SHARE_SYNC_SETTINGS="$SHARE_SYNC_SETTINGS" awk -F"|" -v RECORD_KEY="$SYNC_RECORD_KEY" -v LIST_MTIME="$(listsMtime)" -v AGE="$AGE" -v STATS_FILE="$STATS_FILE" -v LASTCACHESYNC="$LASTCACHESYNC" -v SOFTSTOPFILE="$SOFTSTOPFILE" -v SYNCHRONIZECACHE="$SYNCHRONIZECACHE" -v REBALANCESHARES="$REBALANCESHARES" -v RESYNCHRONIZECACHE="$RESYNCHRONIZECACHE" -v HELD_FILELIST="$HELD_FILELIST" '
         # the path is the last field and may itself contain the separator
         function full_path(   p, i) { p = $13; for (i = 14; i <= NF; i++) p = p "|" $i; return p }
         # the Synchronize, lastCacheSync and list time kind of a share, as getMoverSettings resolved them for it (else the global ones)
@@ -2332,7 +2794,8 @@ decideMoveActions() {
             for (share in resolved_sync) if (resolved_sync[share] == "yes") any_sync = 1
             use_record = ENVIRON["RECORD"] != "" && (any_sync || global_sync == "yes")
             if (use_record) {
-                while ((getline line < ENVIRON["RECORD"]) > 0) { split(line, f, "|"); sub(RECORD_KEY, "", line); recorded[line] = f[1] "|" int(f[2]) }
+                while ((getline line < "/dev/stdin") > 0) dropped[line]
+                while ((getline line < ENVIRON["RECORD"]) > 0) { split(line, f, "|"); sub(RECORD_KEY, "", line); if (!(line in dropped)) recorded[line] = f[1] "|" int(f[2]) }
                 close(ENVIRON["RECORD"])
             }
 
@@ -2826,6 +3289,13 @@ ontoPrimary() { towardPrimary && [ "$FILETYPE" = f ]; }
 
 # a row Unraid's move takes: a sync always goes to rsync
 byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]]; }
+
+# Unraid's move never replaces what is at the target: file row name $1 (share/path) stays on the source, as in Test Mode
+# when an earlier row would have put a file there
+unraidMoveLeaves() {
+    byUnraidMove && [ "$FILETYPE" = f ] &&
+        { [ -e "$DESTINATION/$1" ] || [ -L "$DESTINATION/$1" ] || [ -n "${TEST_THERE[$DESTINATION/$1]-}" ]; }
+}
 
 # logs the names in DIFFERS (listDiffer caps them) and leaves the row, with GONE of its names gone from the source; a
 # staged move leaves the count to its sync row
@@ -3505,9 +3975,9 @@ processTheMoves() {
         [ $SOFTSTOP_ACK = true ] || mvlogger "Soft Stopping requested" && SOFTSTOP_ACK=true
         return
     fi
-    # folders alone are still work; a run with none still renews the sync record's copy when it is due
+    # folders alone are still work; a run with none still removes stale copies and renews the record's copy when due
     if [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ]; then
-        [ "$SYNC_RECORD_OK" != yes ] || syncRecordSave
+        syncRecordFinish
         return
     fi
 
@@ -3559,7 +4029,6 @@ processTheMoves() {
     if [ "$TESTMODE" = "yes" ]; then
         mvlogger "Warning: Test Mode: yes, the mover only logs its moves and syncs; the before and after scripts still run"
     fi
-    syncRecordUnsave
 
     # Loop through each line in the action list (except those where action is keep), starting by cache and then array
     # the action is field 11: matching the whole row would let a filename holding this text join the pass
@@ -3574,6 +4043,8 @@ processTheMoves() {
         "sync unattended to secondary"
     )
     # "keep on primary", "keep on secondary" and "keep misplaced" are not actions, so they are absent
+    local moves_held=0
+    syncRecordUnsave || moves_held=1
 
     for ACTION_PASS in "${MOVE_ACTIONS[@]}"; do
         while IFS= read -r ROW; do
@@ -3676,6 +4147,13 @@ processTheMoves() {
 
             # Check if list is complete (array length is exact, unlike parsing the string)
             NBFILES=${#SYNCED_FILES_ARR[@]}
+            # held by syncRecordUnsave
+            if [ "$moves_held" = 1 ] && [[ "$ACTION" == move* ]]; then
+                [ "$STAGE_ROW" = 0 ] && not_moved "$NBFILES"
+                # as for one in use: a move from primary left in place was not synced either
+                [ "$ACTION" != "move from primary" ] || SYNCFAILED=1
+                continue
+            fi
             if [ -f "${SOURCE}/${FILEPATH}" ] && [ $NBFILES != "$NBLINKS" ]; then
                 mvlogger "Expected $NBLINKS files, got $NBFILES. Not moving $SYNCED_FILES to prevent breaking hardlinks"
                 [ "$STAGE_ROW" = 0 ] && not_moved "$(( NBFILES > 0 ? NBFILES : 1 ))"
@@ -3795,6 +4273,7 @@ processTheMoves() {
             rc=0
             MOVE_OUT=""
             DIFFERS=() INSTALLED=()
+            [[ "$ACTION" != "move "* ]] || syncRecordMoving "${present[@]#"$SOURCE/./"}"
             # Check if action and move files tool is unraid move
             if byUnraidMove; then
                 if [ "$TESTMODE" = "yes" ]; then
@@ -3868,17 +4347,15 @@ processTheMoves() {
             elif [ "$TESTMODE" = "yes" ]; then
                 for f in "${present[@]}"; do
                     rel=${f#"$SOURCE/./"}
-                    # Unraid's move never replaces what is at the target: the file stays, as a real run reports
-                    if byUnraidMove && [ "$FILETYPE" = "f" ] && { [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ] ||
-                        [ -n "${TEST_THERE[$DESTINATION/$rel]}" ]; }; then
+                    if unraidMoveLeaves "$rel"; then
                         arrived=$((arrived - 1)) stayed=$((stayed + 1))
                         [ "$STAGE_ROW" = 0 ] || STAGED_STAYED[$chain_key|$rel]=1
                         mvlogger "TEST MODE: Would stay on the source, as Unraid's move does not replace $(qp "$DESTINATION/$rel"): $(qp "$SOURCE/$rel")"
                         continue
                     fi
                     TEST_THERE[$DESTINATION/$rel]=$([ "$FILETYPE" = f ] && stat -c '%s %Y' -- "$SOURCE/$rel" 2>/dev/null || echo "$FILETYPE")
-                    # synced, but its staged move would leave it on the unattended storage: not moved
-                    [ -z "${STAGED_STAYED[$chain_key|$rel]}" ] || arrived=$((arrived - 1))
+                    # synced, but its staged move would leave it on the unattended storage: not moved, nor recorded
+                    if [ -z "${STAGED_STAYED[$chain_key|$rel]}" ]; then syncRecordNote "$rel" 0; else arrived=$((arrived - 1)); fi
                     [[ "$ACTION" =~ "move" ]] || continue
                     f=${f//\/.\//\/}
                     [ "$FILETYPE" = "f" ] || { byUnraidMove && would_rmdir "$f"; } && TEST_GONE[$f]=1
@@ -3952,6 +4429,8 @@ processTheMoves() {
                 # rsync --backup with a suffix leaves folder times out, and a put-back changes them: they take the source's, as in a sync
                 [ -z "$KEPT_SUFFIX" ] || copyFolders "${present[@]}" || tool_error=1
                 for rel in "${noted[@]}"; do syncRecordNote "$rel" "$tool_error"; done
+                # with Unraid's move, a name whose target was there arrived only if the target went meanwhile: its keys go now
+                ! byUnraidMove || MOVED=yes syncRecordMoving "${noted[@]}"
             fi
             # the group's bytes count as moved once no name is left on the source and one arrived: until then
             # its space was not freed, and a group that was entirely gone moved nothing
@@ -4184,11 +4663,7 @@ processTheMoves() {
     if [ "$DIFFERNAMES" -gt "$DIFFER_LIST_MAX" ]; then
         mvlogger "Also left for something else in their place or on their way: $((DIFFERNAMES - DIFFER_LIST_MAX)) more names, not listed"
     fi
-    if [ "$SYNC_RECORD_OK" = yes ] && ! syncRecordMerge; then
-        mvlogger "Warning: cannot update the sync record $(qp "$SYNC_RECORD"): the next run tries again"
-    elif [ "$SYNC_RECORD_OK" = yes ]; then
-        syncRecordSave
-    fi
+    syncRecordFinish
 
     if [ "$TESTMODE" != "yes" ] && [ ! -e $SOFTSTOPFILE ] && [ "$SYNCFAILED" = 0 ] &&
         awk -F'|' '$11 ~ /^sync / { found = 1; exit } END { exit !found }' "$MOVER_ACTIONLIST"; then
@@ -4529,6 +5004,14 @@ reportTotals() {
             mvlogger "$TOOLERRORFILES files and $TOOLERRORFOLDERS folders were moved/synced, but rsync reported errors for them (see the rsync lines above)."
             unraid_notify "$(translate_text "%s files and %s folders were moved/synced, but rsync reported errors for them. If Mover Tuning logs its actions, its log has the errors." "$TOOLERRORFILES" "$TOOLERRORFOLDERS")" "failure"
         fi
+    fi
+    if [ "$STALEREMOVED" -gt 0 ] && [ "$TESTMODE" = yes ]; then
+        mvlogger_t "TEST MODE: %s copies on the secondary storage of files gone from the primary storage would be removed." "warning" "$STALEREMOVED"
+    elif [ "$STALEREMOVED" -gt 0 ]; then
+        mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were removed." "success" "$STALEREMOVED"
+    fi
+    if [ "$STALENOTREMOVED" -gt 0 ]; then
+        mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why." "failure" "$STALENOTREMOVED"
     fi
 }
 
@@ -4952,6 +5435,9 @@ resume)
     ;;
 holdmoves)
     holdMoves "$2"
+    ;;
+forgetrecord)
+    forgetRecord
     ;;
 status)
     status

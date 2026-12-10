@@ -5,6 +5,8 @@
 ; PART 1: single line entries, PART 2: multi-line sections. Inside a section, a line that contains an
 ; equal sign must start with the > character.
 
+%s copies on the secondary storage of files gone from the primary storage were removed=已删除次存储上 %s 个副本，其文件已不在主存储上。
+%s copies on the secondary storage of files gone from the primary storage were not removed If Mover Tuning logs its actions, its log says why=次存储上 %s 个副本未删除，其文件已不在主存储上。如果 Mover Tuning 记录其操作，日志会说明原因。
 %s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=Mover Tuning 插件未能移动/同步 %s 个文件和 %s 个文件夹，共 %s。
 %s files and %s folders were movedsynced, but rsync reported errors for them If Mover Tuning logs its actions, its log has the errors=%s 个文件和 %s 个文件夹已移动/同步，但 rsync 报告了错误。如果 Mover Tuning 记录其操作，日志中有这些错误。
 %s files were not synchronized something else is already in their place or on their way on the secondary storage If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run=%s 个文件未同步：次存储上它们的位置或路径上已有其他内容。如果 Mover Tuning 记录其操作，日志会显示是什么挡住了它们，每次运行最多 100 个名称。
@@ -155,6 +157,7 @@ Plugin thread @ Unraid community=插件讨论 @ Unraid 社区
 Priority for disk IO=磁盘 I/O 优先级
 Priority for mover process=Mover 进程优先级
 Rebalance shares=重新平衡共享
+Remove stale copies on Secondary=删除次存储上的过期副本
 Reset Mover Tuning to defaults=将 Mover Tuning 重置为默认值？
 Resume=继续
 Resynchronize all Primary files to Secondary=重新同步所有主存储文件到次存储
@@ -179,6 +182,7 @@ Sync files based on maximum size=按最大大小同步文件
 Sync files that are smaller than this size In MiB=同步小于此大小的文件（MiB）
 Synchronize Primary files to Secondary=主存储文件同步到次存储
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=测试模式 - Mover Tuning 不会移动/同步任何文件（原始 Mover 仍可能运行，请参阅帮助）。
+TEST MODE %s copies on the secondary storage of files gone from the primary storage would be removed=测试模式：将删除次存储上 %s 个副本，其文件已不在主存储上。
 TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=测试模式：Mover Tuning 插件将移动/同步 %s 个文件和 %s 个文件夹，共 %s。耗时：%s
 Test Mode dry run=测试模式（演练）
 TEST MODE No files would be movedsynced by Mover Tuning plugin Elapsed time %s=测试模式：Mover Tuning 插件不会移动/同步任何文件。耗时：%s
@@ -186,6 +190,7 @@ Thank you for using this plugin=感谢使用本插件。
 The saved freeing threshold is %1, above the moving threshold of %2 The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them This page now shows %3, and saving will store that=已保存的释放阈值为 %1，高于移动阈值 %2。Mover 在 %2 时开始、在 %1 时停止，因此存储池使用率介于两者之间时不会移动任何文件。此页面现在显示 %3，保存后将使用该值。
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=已保存的全部移动阈值为 %1，不高于移动阈值 %2。一旦池使用率超过 %1，cache:yes 共享上的所有文件都会被移动，并忽略跳过列表和过滤器。此页面现在显示 %3，保存后将使用该值。
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=全局全部移动阈值 %1 不高于此共享的移动阈值 %2，因此此共享上的所有文件从 %1 起都会被移动。
+The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=移动未启动：无法删除 %s，有此文件时，之后的 Mover Tuning 运行可能会删除此次移动放到次存储上的文件。请删除它，然后重新开始移动。
 Top Folder=顶层文件夹
 Transfer complete=传输完成
 Unknown=未知
@@ -200,8 +205,8 @@ Very Low=很低
 View=查看
 Want to support the developer and say Thank You=想支持开发者并说声**谢谢**吗？
 Warning cannot read or update the sync record %s this run does not use it to pick files, and records nothing=警告：无法读取或更新同步记录 %s：本次运行不会用它来选择文件，也不会记录任何内容。
-Warning cannot remove the sync record %s, which still lists files this run moved set Resynchronize all Primary files to Secondary to Run once, or a later run may not synchronize them=警告：无法删除同步记录 %s，其中仍列有本次运行移动的文件：请将“重新同步所有主存储文件到次存储”设为“运行一次”，否则之后的运行可能不会同步这些文件。
-Warning cannot remove the sync records copy %s until a later run removes or renews it, a restart brings back the records of files moved since, so after a restart set Resynchronize all Primary files to Secondary to Run once=警告：无法删除同步记录的副本 %s：在之后的运行将其删除或更新之前，重启会恢复此后移动的文件的记录，因此重启后请将“重新同步所有主存储文件到次存储”设为“运行一次”。
+Warning cannot remove the sync record %s or its changes %s, which cannot note this runs moves delete them before the next run=警告：无法删除同步记录 %s 或其更改 %s，它们无法记录本次运行的移动：请在下次运行前删除它们。
+Warning cannot remove the sync records copy %s until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once=警告：无法删除同步记录的副本 %s：在之后的运行将其删除或更新之前，重启会恢复此后从记录中删除的行，因此重启后请将“重新同步所有主存储文件到次存储”设为“运行一次”。
 Watchdog trigger level=看门狗触发阈值
 Watchdog trigger level raised to %1 to stay above the moving threshold=看门狗触发阈值已升至 %1，以保持高于移动阈值。
 We=我们
@@ -476,10 +481,10 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 <p><u>注意：</u></p>
 <ul>
   <li><strong>仅</strong>运行后仍留在缓存池中的<strong>文件</strong>会被<strong>同步</strong>。</li>
-  <li>文件在上次同步后被修改时会同步；无论其日期如何，Mover 尚未记录它的副本（例如被重命名的文件，或以旧日期复制进来的新文件），或它与已记录的副本不再一致（例如被旧日期文件替换的文件；开启“使用状态更改时间（CTIME）”或“使用访问时间（ATIME）”时，只能发现大小的变化）时，也会同步。没有记录时（例如首次运行），它会把每个文件检查一次；这次运行可能与重新同步一样耗时。记录保存在内存中，并在闪存盘上留有一份副本：当记录有变化且副本已存在约一天时，或运行移动了记录中的文件时，运行会更新该副本；重启后，记录会恢复为该副本，因此自该副本以来同步的文件可能会被再次同步。如果运行开始时无法读取记录，这次运行只按日期选择文件（重新同步时选择全部文件），且不记录任何内容；如果运行期间无法更新记录，这次运行仍会同步已选择的文件，但不再记录。</li>
+  <li>文件在上次同步后被修改时会同步；无论其日期如何，Mover 尚未记录它的副本（例如被重命名的文件，或以旧日期复制进来的新文件），或它与已记录的副本不再一致（例如被旧日期文件替换的文件；开启“使用状态更改时间（CTIME）”或“使用访问时间（ATIME）”时，只能发现大小的变化）时，也会同步。没有记录时（例如首次运行），它会把每个文件检查一次；这次运行可能与重新同步一样耗时。记录保存在内存中，并在闪存盘上留有一份副本：当记录有变化且副本已存在约一天时，或运行移动了已同步的文件或不再跟踪某个已同步文件时，运行会更新该副本；重启后，记录会恢复为该副本，因此自该副本以来同步的文件可能会被再次同步。如果运行开始时无法读取记录，这次运行只按日期选择文件（重新同步时选择全部文件），且不记录任何内容；如果运行期间无法更新记录，这次运行仍会同步已选择的文件，但不再记录。无论哪种情况，一旦之后有运行移动了文件，该记录都会在任何运行再次读取它之前被删除，那次运行将如同重启后一样开始。闪存盘上的副本无法删除时，运行不会删除次存储上的任何副本；如果运行将要移动已同步的文件（无法读取记录时为任何文件），则这次运行不移动任何文件，但仍会同步。</li>
   <li>仅因没有已记录副本而同步的文件，绝不会替换次存储上已在其位置、或在其路径上某个文件夹位置的其他内容：它保持原样；如果 Mover Tuning 记录其操作，日志会列出它（每次运行最多列出 100 个名称，其余只给出数量）。将次存储上挡路的内容移走即可同步该文件。</li>
   <li>设置年龄过滤后，新文件要等到超过过滤天数后才首次同步。“全部移动”运行会忽略该过滤：它留在主存储上的文件（例如正在使用的文件）可能不论年龄都会被同步。</li>
-  <li>在主存储上删除或重命名已同步的文件，会在次存储上留下旧副本，它会再次出现在共享中。</li>
+  <li>在主存储上删除或重命名已同步的文件后，之后的某次运行会删除它在次存储上已记录的副本，前提是该副本自同步后未被更改，且在次存储记录文件创建时间时，不是在同步后才创建的（例如被移到另一块磁盘上）；其他副本会保留，且不再跟踪。如果文件仍在另一个已挂载的池上，或在次存储为池时仍在阵列上，其副本会保留；如果文件无法检查（例如池正在故障），其副本会保留到之后的运行。当共享的已同步文件在主存储上一个都不剩（例如池未挂载或已被替换），或一次有超过 100 个、或超过 10 个且超过十分之一的已同步文件不见了而其副本（无论是否已更改）仍在次存储上时，该共享不删除任何副本；日志和通知会说明这一点，从共享中删除这些副本即可移除它们；一次不见这么多时，将 Mover Tuning 设置页面上的<strong>删除次存储上的过期副本</strong>设为<strong>运行一次</strong>也会移除它们。该设置为<strong>否</strong>时，不会删除任何副本。强制移动、“立即移动按钮遵循过滤器”设为<strong>否</strong>时的立即移动按钮，以及共享的立即移动按钮，会在开始前从同步记录中移除次存储上副本缺失的每个已同步文件，因此下一次运行会重新检查这些文件。用其他方式（例如 rsync，或从 Unraid 7.2.1 起 Unraid 自带的 Mover 计划和移动按钮）将文件从主存储移到次存储时，如果其在次存储上的副本保持原样，或者该副本之前已丢失且次存储不记录文件创建时间，该文件会被视为已删除：该文件（此时已是唯一的一份）会被删除，因此请让 Mover Tuning 移动此类文件。次存储上的副本跟随主存储：它不是在主存储上被删除文件的备份。</li>
 </ul>
 :end
 
@@ -499,6 +504,13 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 <p>作用于进行同步的共享：通过此处或共享自身 Mover Tuning 设置中的<strong>主存储文件同步到次存储</strong>启用。没有任何共享同步时显示为灰色。</p>
 <p>减少年龄过滤天数，或将其设为否或自动后，下次运行会同步被该过滤条件暂缓、现在已能通过该过滤条件、且在副本记录中没有副本或自副本后已更改的文件。使用 <strong>CTIME</strong> 或 <strong>ATIME</strong> 时，记录只比较大小：如果某个暂缓的文件可能在大小不变的情况下被编辑过，请在此选择<strong>运行一次</strong>。如果那次运行警告无法读取同步记录，也请选择它。</p>
 <p>这可能需要很长时间。“运行一次”设置会在下次运行后重置为<strong>否</strong>。测试模式下的运行不会重置它。</p>
+:end
+
+:mover_tune_removestalecopies_plug:
+<p>当已同步的文件在主存储上被删除或重命名时，之后的运行会删除其在次存储上的副本，使次存储跟随主存储。<strong>主存储文件同步到次存储</strong>说明哪些副本会保留。</p>
+<p><strong>是</strong>：当共享一次有超过 100 个、或超过 10 个且超过十分之一的已同步文件不见时，保留该共享的所有副本。<strong>运行一次</strong>：在有意删除或重命名文件之后也删除这些副本；一旦某次运行检查完这些副本，即使保留了其中一些（例如池未挂载），它也会恢复为<strong>是</strong>，此时请再次选择它。测试模式下的运行、在结束前被停止的运行，或无法删除闪存盘上同步记录副本的运行，不会重置它。</p>
+<p><strong>否</strong>：不删除任何副本。如果 Mover Tuning 记录其操作，日志会列出保留的副本（每次运行最多列出 100 个名称，其余只给出数量）；不会为它们发送通知。文件无法检查的副本，或在主存储上已没有任何文件的共享（例如池未挂载），仍会像<strong>是</strong>时一样发出警告和通知。</p>
+<p>作用于进行同步的共享；没有任何共享同步时显示为灰色。</p>
 :end
 
 :mover_tune_moveroverride_plug:

@@ -102,11 +102,11 @@ apply rebalanceShares no '#loaded[rebalanceShares]' no
 result 'a #loaded setting the file does not have: the posted value is saved' "$(cat "$T/c.cfg")" \
     "$(printf 'a="1"\nrebalanceShares="no"')"
 # the settings age_mover resets after a run (RUN_ONCE_READ) against the page's #loaded inputs, each with its select's value
-RESET=$(grep -oE 'RUN_ONCE_READ\+="\$config_file\|[A-Za-z]+"' "$PLUGIN/age_mover" | sed 's/.*|//; s/"$//' | sort | tr '\n' ' ')
+RESET=$(grep -oE 'RUN_ONCE_READ\+="\$[A-Za-z_]+\|[A-Za-z]+"' "$PLUGIN/age_mover" | sed 's/.*|//; s/"$//' | sort | tr '\n' ' ')
 LOADED=$(grep -oE "name='#loaded\[[A-Za-z]+\]' value='<\?=htmlspecialchars\(\\\$cfg\['[A-Za-z]+'\]" "$PLUGIN/Mover.tuning.page" |
     sed -E "s/^name='#loaded\[([A-Za-z]+)\].*\['([A-Za-z]+)'\]$/\1 \2/" | awk '$1 == $2 { print $1 }' | sort | tr '\n' ' ')
 result 'each setting a run resets has a #loaded input on the page, with its value' "$LOADED" "$RESET"
-result 'the settings a run resets were found' "$RESET" 'rebalanceShares resynchronizeCache '
+result 'the settings a run resets were found' "$RESET" 'rebalanceShares removeStaleCopies resynchronizeCache '
 
 # the settings page shows default.cfg's settings when the saved file holds none, so Apply saves them, the marker that the
 # plg's override migration ran included

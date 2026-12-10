@@ -17,7 +17,14 @@ run_script() {
 }
 
 run_script Before "${MT_BEFORE_SCRIPT:-}"
-"$@"
-rc=$?
+# COMMAND runs Unraid's move, which leaves the sync record as it is: the files it could put back go first, after the
+# Before script, which may move copies (see forgetRecord); while they cannot, or another move runs, COMMAND does not run.
+# share_mover checks them itself, with the Test Mode it reads
+if [ "${1##*/}" = share_mover ] || "${0%/*}/age_mover" forgetrecord; then
+    "$@"
+    rc=$?
+else
+    rc=1
+fi
 run_script After "${MT_AFTER_SCRIPT:-}"
 exit "$rc"

@@ -97,12 +97,17 @@ else
     SHARECFG="/boot/config/shares/${SHARENAME}.cfg"
 fi
 
-pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
-# shellcheck disable=SC2009 # pgrep -f would match any mover, not only this pid
-if [ -n "$pid" ] && ps h "$pid" | grep -q mover; then
+# true, and logged, while the pid file names a running mover
+running() {
+    local pid
+    pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
+    # shellcheck disable=SC2009 # pgrep -f would match any mover, not only this pid
+    [ -n "$pid" ] && ps h "$pid" | grep -q mover || return 1
+    # whatever the log write does: a full /var/log must not let a second move start
     mvlogger "already running"
-    exit 1
-fi
+    return 0
+}
+! running || exit 1
 
 # Only start if config OK
 if [ -f $UNRAIDCFGFILE ]; then
@@ -198,6 +203,12 @@ restore_turbo() {
 
 trap pid_cleanup EXIT
 trap 'exit 143' HUP INT TERM
+# Unraid's move leaves the sync record as it is: the files it could put back where a recorded copy was lost go first (see
+# forgetRecord in age_mover), with this run's Test Mode; a move may start while forgetrecord holds the pid file
+if [ "$TESTMODE" != yes ]; then
+    "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/age_mover" forgetrecord || exit 1
+    ! running || exit 1
+fi
 echo $$ >"$PIDFILE"
 
 mvlogger "$(titleLine "Processing $SHARENAME share" '-')"
