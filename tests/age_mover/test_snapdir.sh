@@ -58,6 +58,15 @@ planned "$yes" "keep on primary|/mnt/cache|none|sh/c/*"$'\n'"keep on primary|/mn
 check "the ignored files' size is sh/c's without its .zfs" "$one" "$(awk -F'|' '$15 == "sh/ ignored files" { print $5 }' "$MOVER_ACTIONLIST")"
 rm -f "$T/skip.txt"
 
+begin "a skip-list line inside a dataset's .zfs adds none of its snapshots to the ignored files' size" \
+    filelistf yes filelistv "$T/skip.txt" "${MOVE[@]}"
+mk cache sh/.zfs/snapshot/s1/b.txt
+printf '%s\n' /mnt/cache/sh >"$T/zfs"
+echo /mnt/user/sh/.zfs/snapshot >"$T/skip.txt"
+planned "$yes" "keep on primary|/mnt/cache|none|sh/.zfs/snapshot/*"$'\n'"keep on primary|/mnt/cache|none|sh/ ignored files"
+check "the ignored files' size" 0 "$(awk -F'|' '$15 == "sh/ ignored files" { print $5 }' "$MOVER_ACTIONLIST")"
+rm -f "$T/skip.txt"
+
 # the count shows only in the debug log
 for second in array pool; do
     begin "a cache:prefer share's count of files to bring back from its dataset on the $second leaves the snapshots out"

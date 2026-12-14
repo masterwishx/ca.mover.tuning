@@ -161,12 +161,15 @@ zfsSnapdirPrunes() {
     done <<<"$mounts"
 }
 
-# duExcludes ARRAY PRUNES: ARRAY gets du's --exclude for each .zfs the zfsSnapdirPrunes words in array PRUNES skip
+# duExcludes ARRAY PRUNES: ARRAY gets du's --exclude for each .zfs the zfsSnapdirPrunes words in array PRUNES skip, and for
+# what is under it: du starts below a .zfs when a skip-list line names a path inside one
 duExcludes() {
     local -n out=$1 from=$2
     local i
     out=()
-    for ((i = 0; i + 1 < ${#from[@]}; i++)); do [ "${from[i]}" != -path ] || out+=("--exclude=${from[i + 1]}"); done
+    for ((i = 0; i + 1 < ${#from[@]}; i++)); do
+        [ "${from[i]}" != -path ] || out+=("--exclude=${from[i + 1]}" "--exclude=${from[i + 1]}/*")
+    done
 }
 
 # walkDeepFirst ARRAY [-d|-f] ROOT...: find -depth under the ROOTs (-d: folders alone; -f: files and folders alone).
