@@ -1,5 +1,5 @@
 #!/bin/bash
-# Used by age_mover, debug_mover, share_mover, with_scripts and the plg's install step: config reads and writes, the pools,
+# Used by age_mover, debug_mover, share_mover, with_scripts and the plg: config reads and writes, the pools,
 # the walks past a ZFS .zfs, the running-mover check and the stops. A key matches as the settings pages read it, spaces and a BOM aside.
 
 # trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
@@ -193,8 +193,7 @@ walkDeepFirst() {
     return "$rc"
 }
 
-# true while pid $1 is a mover: one of its arguments names one, as in the plg's remove_stale_mover_pid ("mover" alone is
-# also inside every ca.mover.tuning path)
+# true while pid $1 is a mover: one of its arguments names one ("mover" alone is also inside every ca.mover.tuning path)
 isMoverPid() { grep -qszE '^(.*/)?(age_|share_)?mover(\.old)?$' "/proc/$1/cmdline"; }
 
 # a run's pid, also Unraid's own mover's
