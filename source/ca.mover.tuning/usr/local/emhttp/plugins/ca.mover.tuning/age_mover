@@ -1412,7 +1412,8 @@ copyWatch() {
         # no sleep child: a stop reaching one before it runs sleep makes it run these traps, and bash prints "wait_for:
         # No record of process"; copyWatchStop's line ends this read at once, where a signal just before it would not
         read -rt 1 -u "$COPY_WATCH_FD"
-        [ $? -gt 128 ] || return 0
+        # bash can take the line and still time out: the text it took, left in REPLY, is the stop too
+        [ $? -gt 128 ] && [ -z "$REPLY" ] || return 0
         kill -0 "$4" 2>/dev/null || return 0
         [ "$1" = rsync ] && copyHold "$best"
         n=$((n + 1))
@@ -1449,7 +1450,8 @@ copyWatchStart() {
 
 copyWatchStop() {
     [ -n "$COPY_WATCH" ] || return 0
-    printf '\n' >&"$COPY_WATCH_FD"
+    # text, not a bare newline: a read that takes the line and times out keeps only the text (copyWatch)
+    printf 'stop\n' >&"$COPY_WATCH_FD"
     wait "$COPY_WATCH" 2>/dev/null
     exec {COPY_WATCH_FD}>&-
     COPY_WATCH=""

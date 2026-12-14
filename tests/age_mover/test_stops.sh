@@ -355,6 +355,27 @@ copyWatchStop 2>>"$T/err"
 check "the stop ended the watcher" no "$(kill -0 "$w" 2>/dev/null && echo yes || echo no)"
 check "the watcher and its stop printed nothing" "" "$(cat "$T/err")"
 
+# bash's read -t can take a whole line and still report its timeout, as the wrapper below makes the watcher's read do
+# each time: a watcher that waited on for the next line would hold the run in copyWatchStop's wait for good
+begin "a stop line the watcher's read takes as it times out still ends the watcher"
+(
+    # shellcheck disable=SC2329,SC2162 # copyWatch calls it, -r among its arguments
+    read() {
+        builtin read "$@"
+        local rc=$?
+        [ "$rc" -eq 0 ] && [ "${*: -1}" = "$COPY_WATCH_FD" ] && return 142
+        return "$rc"
+    }
+    copyWatchStart rsync && echo "$COPY_WATCH" >"$T/watcher" && copyWatchStop
+) &
+stopper=$!
+within_5s ended "$stopper"
+check "the stop ended the watcher within 5 s" yes "$(ended "$stopper" && echo yes || echo no)"
+# only a stop still waiting has its watcher left to end
+ended "$stopper" || kill -TERM "$(cat "$T/watcher")" 2>/dev/null
+wait "$stopper"
+rm -f "$T/watcher"
+
 # fd 10 and up are past the limit, so the run cannot open the watcher's pipe
 begin "a copy whose watcher's pipe cannot be opened goes on without a watcher, and the log says why"
 # with logging on, as here, mvlogger echoes its line too, so only the echo below reaches the check
