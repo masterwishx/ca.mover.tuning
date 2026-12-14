@@ -71,6 +71,21 @@ fi
 # and fails unanswered calls and each subcommand in $T/zfs.fail, with $T/zfs.reason (else zfs.fail) then a child's name
 cat >"$T/bin/findmnt" <<'EOF'
 #!/bin/bash
+d=${0%/bin/findmnt}
+# -rn -o FSTYPE,TARGET: zfs's and zfs.private's paths as ZFS, the other paths in mounts as XFS, a space and a \ escaped as
+# -r writes them; it fails while zfs.findmnt.fail is there
+if [ "$*" = '-rn -o FSTYPE,TARGET' ]; then
+    [ ! -e "$d/zfs.findmnt.fail" ] || exit 1
+    declare -A z
+    {
+        while IFS=$'\t' read -r p _; do
+            [ -n "${z[$p]+x}" ] || printf 'zfs\t%s\n' "$p"
+            z[$p]=1
+        done < <(cat "$d/zfs" "$d/zfs.private" 2>/dev/null)
+        while IFS= read -r p; do [ -n "${z[$p]+x}" ] || printf 'xfs\t%s\n' "$p"; done <"$d/mounts"
+    } | sed 's/\\/\\x5c/g; s/ /\\x20/g; s/\t/ /'
+    exit
+fi
 # zfs.private's lines are mount's, at a private folder
 l=$(cat "${0%/bin/findmnt}/zfs" "${0%/bin/findmnt}/zfs.private" 2>/dev/null | awk -F'\t' -v p="${*: -1}" '$1 == p {print; exit}')
 [ -n "$l" ] || { [ "$2" != fstype ] || awk -F'\t' -v p="${*: -1}" '$1 == p {print $2; exit}' "${0%/bin/findmnt}/fstypes" 2>/dev/null; exit 0; }
@@ -393,6 +408,7 @@ planned() {
     mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
     touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/other.cfg"
     : >"$T/held"
+    : >"$MOVER_DEBUG_LOG"
     (
         # shellcheck disable=SC2034 # read by createFilteredFilelist and decideMoveActions
         CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered HELD_FILELIST=$T/held overrideFlag=0
@@ -408,6 +424,7 @@ planned() {
         declare -p VIEW_DROPPED TEST_SYNCED TEST_ORIGIN | sed 's/^declare -A /declare -gA /' >>"$T/planned.vars"
     ) >/dev/null 2>"$T/plan.err"
     cp "$MOVER_LOG" "$T/plan.log" 2>/dev/null || : >"$T/plan.log"
+    cp "$MOVER_DEBUG_LOG" "$T/plan.dlog"
     check "the share loop and planner wrote nothing on stderr" "" "$(cat "$T/plan.err")"
     check "the planner's actions" "$2" "$(awk -F'|' 'NR > 1 { print $11 "|" $12 "|" $13 "|" $15 }' "$MOVER_ACTIONLIST" 2>/dev/null)"
     # shellcheck disable=SC1091 # written by the subshell above
@@ -515,6 +532,9 @@ log_lacks() { check "log lacks: $1" 0 "$(log | grep -cF -- "$1")"; }
 # plan_log_has / plan_log_lacks <text>: the log of planned's share loop and planner, which run_moves starts over
 plan_log_has() { check "the planning log has: $1" 1 "$(grep -cF -- "$1" "$T/plan.log" | sed 's/^[1-9][0-9]*$/1/')"; }
 plan_log_lacks() { check "the planning log lacks: $1" 0 "$(grep -cF -- "$1" "$T/plan.log")"; }
+# plan_dlog_has / plan_dlog_lacks <text>: the debug log of planned's share loop and planner
+plan_dlog_has() { check "the planning debug log has: $1" 1 "$(grep -cF -- "$1" "$T/plan.dlog" | sed 's/^[1-9][0-9]*$/1/')"; }
+plan_dlog_lacks() { check "the planning debug log lacks: $1" 0 "$(grep -cF -- "$1" "$T/plan.dlog")"; }
 log_count() { check "log has $1 lines with: $2" "$1" "$(log | grep -cF -- "$2")"; }
 dlog_has() { check "debug log has: $1" 1 "$(grep -cF -- "$1" "$MOVER_DEBUG_LOG" | sed 's/^[1-9][0-9]*$/1/')"; }
 dlog_lacks() { check "debug log lacks: $1" 0 "$(grep -cF -- "$1" "$MOVER_DEBUG_LOG")"; }

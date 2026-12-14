@@ -80,6 +80,50 @@ mkfifo /mnt/cache/sh/d/p
 run 0
 check 'test mode lists the files and folders alone' "$(printf '%s\n' /mnt/cache/sh/d/a.txt /mnt/cache/sh/d /mnt/cache/sh)" "$(grep '^/mnt/' "$MOVER_LOG")"
 
+# with no .zfs to leave out, the walk is find -depth's, in its order
+share 'a share on no ZFS dataset, in test mode' yes testmode yes
+mk cache sh/d/a.txt sh/e.txt sh/f/b.txt
+run 0
+check "test mode lists what find -depth does, in its order" "$(find /mnt/cache/sh -depth)" "$(grep '^/mnt/' "$MOVER_LOG")"
+
+# snapdir=visible shows a dataset's snapshots in its .zfs, a child dataset's in its own: move gets none of them. A plain
+# folder's .zfs is a folder like any other. The named pipe q stays, as with no dataset
+for mode in test real; do
+    share "a yes share on a ZFS dataset, with a child dataset and a plain folder's .zfs, $mode" yes \
+        testmode "$([ $mode = test ] && echo yes || echo no)"
+    mk cache sh/a.txt sh/.zfs/snapshot/s1/a.txt sh/c/b.txt sh/c/.zfs/snapshot/s1/b.txt sh/p/.zfs/k.txt
+    mkfifo /mnt/cache/sh/q
+    printf '%s\n' /mnt/cache/sh /mnt/cache/sh/c >"$T/zfs"
+    run 0
+    snaps=(sh/.zfs sh/.zfs/snapshot sh/.zfs/snapshot/s1 sh/.zfs/snapshot/s1/a.txt sh/c/.zfs sh/c/.zfs/snapshot sh/c/.zfs/snapshot/s1
+        sh/c/.zfs/snapshot/s1/b.txt)
+    if [ $mode = test ]; then
+        log_has "Running in Test Mode: find \"/mnt/cache/sh\" (folders last, deepest first; a ZFS dataset's .zfs left out)"
+        check 'test mode lists the files, then the folders deepest first, and no snapshot' \
+            "$(printf '%s\n' /mnt/cache/sh/a.txt /mnt/cache/sh/c/b.txt /mnt/cache/sh/p/.zfs/k.txt /mnt/cache/sh/p/.zfs /mnt/cache/sh/p \
+                /mnt/cache/sh/c /mnt/cache/sh)" \
+            "$(grep '^/mnt/' "$MOVER_LOG" >"$T/listed"; head -n 3 "$T/listed" | LC_ALL=C sort; tail -n +4 "$T/listed")"
+        cache_is sh sh/a.txt sh/c sh/c/b.txt sh/p sh/p/.zfs sh/p/.zfs/k.txt sh/q "${snaps[@]}"
+        array_is
+    else
+        log_has "Complete Mover Command: find \"/mnt/cache/sh\" (folders last, deepest first; a ZFS dataset's .zfs left out) | /usr/libexec/unraid/move -d 1"
+        # a dataset's folder stays: rmdir refuses a mountpoint
+        cache_is sh sh/c sh/q "${snaps[@]}"
+        array_is sh sh/a.txt sh/c sh/c/b.txt sh/p sh/p/.zfs sh/p/.zfs/k.txt
+    fi
+done
+
+share 'findmnt fails: one warning, and the walk goes into the snapshots as before' yes testmode yes
+mk cache sh/.zfs/snapshot/s1/a.txt
+echo /mnt/cache/sh >"$T/zfs"
+touch "$T/zfs.findmnt.fail"
+run 0
+log_count 1 "Warning: findmnt cannot list the mounts, so a walk may go into a ZFS dataset's .zfs and mount each snapshot snapdir=visible shows there"
+log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth \( -type f -o -type d \)'
+log_lacks 'left out'
+log_count 1 /mnt/cache/sh/.zfs/snapshot/s1/a.txt
+rm -f "$T/zfs" "$T/zfs.findmnt.fail"
+
 share 'no move at /usr/libexec/unraid, so the one in PATH' yes
 mk cache sh/a.txt
 mv /usr/libexec/unraid/move "$T/move.aside"

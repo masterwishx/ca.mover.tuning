@@ -226,9 +226,12 @@ moverProgressSetting() {
 DEBUGGING=""
 CFGPATH="/boot/config/shares"
 move() {
-    find "$1" -depth 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+    local -a snap
+    # outside the pipes: a warning written inside one would reach move as a name
+    zfsSnapdirPrunes snap "$1"
+    walkDeepFirst snap "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
     # second pass to clean up leftover empty directories
-    find "$1" -depth -type d 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+    walkDeepFirst snap -d "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
 }
 
 # Detect execution method: MOVER_RUN_METHOD when the launcher names it, else the
@@ -1164,6 +1167,7 @@ resyncKeptOnce() {
 }
 
 unraid_empty_disks() {
+    local -a snap
 
     # maybe empty an array disk
     EMPTYING=$(grep '^shareUserEmptying=' /boot/config/share.cfg | cut -d'"' -f2)
@@ -1195,9 +1199,11 @@ unraid_empty_disks() {
 
             # output list of files which could not be moved
             # use 'find' in case huge number of files left in /mnt/$DISK
-            count=$(find "/mnt/$DISK" -mindepth 1 | wc -l)
+            zfsSnapdirPrunes snap "/mnt/$DISK"
+            count=$(find "/mnt/$DISK" -mindepth 1 "${snap[@]}" -print | wc -l)
             if [ "$count" -gt 0 ]; then
-                find "/mnt/$DISK" -mindepth 1 -depth -printf 'move: %p Not moved\n' | head -n 100
+                # no -depth: it would ignore the prunes
+                find "/mnt/$DISK" -mindepth 1 "${snap[@]}" -printf 'move: %p Not moved\n' | head -n 100
                 if [ "$count" -gt 100 ]; then
                     echo "[output truncated to first 100 entries]"
                 fi
@@ -1701,6 +1707,10 @@ createFilteredFilelist() {
         [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] && [ -d "$SHAREPATH" ] && ! syncedPass &&
             PRUNE_SHARES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME"$'\n'
 
+        # find's and du's words that leave out the .zfs of each of the share's ZFS datasets, on any storage
+        zfsSnapdirPrunes SNAPDIR_PRUNES /mnt/*/"$SHARENAME"
+        duExcludes SNAPDIR_EXCLUDES SNAPDIR_PRUNES
+
         # Alterate SHAREPATH when RebalanceShare=true
         UNATTENDED_ROOTS=()
         if [[ "$REBALANCESHARES" == "yes" && -n "$UNATTENDEDSTORAGE" ]]; then
@@ -1736,7 +1746,7 @@ createFilteredFilelist() {
                         PREFER_SHAREPATH+=" \"$SECONDARY_SHAREPATH\""
                         SKIPLIST_ROOTS+=("$SECONDARY_SHAREPATH")
                         # Count the number of files in the secondary storage directory
-                        tmp=$(find "$SECONDARY_SHAREPATH" -type f | wc -l)
+                        tmp=$(find "$SECONDARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -print | wc -l)
                         COUNT_SECONDARY_FILES=$((COUNT_SECONDARY_FILES + tmp))
                     elif [ -z "$UNATTENDEDSTORAGE" ]; then
                         # Do not process this pool if path does not exist
@@ -1753,7 +1763,7 @@ createFilteredFilelist() {
                             PREFER_SHAREPATH+=" \"$SECONDARY_SHAREPATH\""
                             SKIPLIST_ROOTS+=("$SECONDARY_SHAREPATH")
                             # Count the number of files in the secondary storage directory
-                            tmp=$(find "$SECONDARY_SHAREPATH" -type f | wc -l)
+                            tmp=$(find "$SECONDARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -print | wc -l)
                             COUNT_SECONDARY_FILES=$((COUNT_SECONDARY_FILES + tmp))
                         fi
                     done
@@ -1831,8 +1841,9 @@ createFilteredFilelist() {
                 mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:only). Rebalance shares option is selected"
                 mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME. They will be rebalanced to $PRIMARYSTORAGENAME"
             else
-                # Check if there's only one share in the cache pool
-                ONLY_ONE_SHARE=$(find "/mnt/$PRIMARYSTORAGENAME" -maxdepth 1 -type d -not -path "/mnt/$PRIMARYSTORAGENAME" | wc -l)
+                # Check if there's only one share in the cache pool; a ZFS pool's .zfs is none
+                zfsSnapdirPrunes POOL_PRUNES "/mnt/$PRIMARYSTORAGENAME"
+                ONLY_ONE_SHARE=$(find "/mnt/$PRIMARYSTORAGENAME" -maxdepth 1 "${POOL_PRUNES[@]}" -type d -not -path "/mnt/$PRIMARYSTORAGENAME" -print | wc -l)
                 if [ "$ONLY_ONE_SHARE" -eq 1 ]; then
                     mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:only)."
                     mvlogger "Only one share found in cache pool. Skipping cache pool size calculation."
@@ -1901,11 +1912,14 @@ createFilteredFilelist() {
             FINDSTR+=" \"${SHAREPATH}\""
         fi
 
+        # after find's options; FINDSTR is eval'd, so the words go in quoted
+        SNAPDIR_WORDS=""
+        [ ${#SNAPDIR_PRUNES[@]} -eq 0 ] || printf -v SNAPDIR_WORDS ' %q' "${SNAPDIR_PRUNES[@]}"
         if [[ "$MOVE_EMPTY_FOLDERS" == "yes" ]]; then
             # Only search inside the share (skip the share root): files + empty dirs
-            FINDSTR+=" -mindepth 1 \( -type f -o -type d -empty \)"
+            FINDSTR+=" -mindepth 1$SNAPDIR_WORDS \( -type f -o -type d -empty \)"
         else
-            FINDSTR+=" -type f"
+            FINDSTR+="$SNAPDIR_WORDS -type f"
         fi
         # a temporary copy an earlier run left goes to removeStaleTemps, never to the list
         FINDSTR+=" \( -not \( -type f -name '$(installTmpName '??????')' \) -o -fprint0 \"\$STALE_TEMPS\" -false \)"
@@ -1956,7 +1970,7 @@ createFilteredFilelist() {
             # pipefail: a part-way find still hands du a valid list
             HIDDENFILES_RESERVED_SPACE=0
             # none yet in test mode, or for a cache:yes or cache:no share whose files Rebalance finds only on other storage
-            if [ -d "$PRIMARY_SHAREPATH" ] && ! HIDDENFILES_RESERVED_SPACE=$(set -o pipefail; find "$PRIMARY_SHAREPATH" -type f -name '.*' -print0 | du_total_bytes --files0-from=-); then
+            if [ -d "$PRIMARY_SHAREPATH" ] && ! HIDDENFILES_RESERVED_SPACE=$(set -o pipefail; find "$PRIMARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -name '.*' -print0 | du_total_bytes --files0-from=-); then
                 mvlogger "Error calculating size for hidden files in ${PRIMARY_SHAREPATH}"
                 HIDDENFILES_RESERVED_SPACE=0
             fi
@@ -2037,7 +2051,7 @@ createFilteredFilelist() {
 
             if [ ${#SKIPPED_MEASURE_PATHS[@]} -gt 0 ]; then
                 # du exits nonzero on a partial read while still printing a total
-                if SKIPPED_PATHS_DU="$(printf '%s\0' "${SKIPPED_MEASURE_PATHS[@]}" | du -sc --block-size=1 --files0-from=- 2>/dev/null)"; then
+                if SKIPPED_PATHS_DU="$(printf '%s\0' "${SKIPPED_MEASURE_PATHS[@]}" | du -sc --block-size=1 "${SNAPDIR_EXCLUDES[@]}" --files0-from=- 2>/dev/null)"; then
                     TOTAL_SKIPPED_PATH_RESERVED_SPACE=$(tail -n1 <<<"$SKIPPED_PATHS_DU" | cut -f1)
                 else
                     mvlogger "Error calculating size for ${SKIPFILESLIST}"
@@ -2057,7 +2071,7 @@ createFilteredFilelist() {
             for ext in "${SKIP_EXTS[@]}"; do
                 FINDSTR="$FINDSTR -not -name '*.${ext//\'/\'\\\'\'}'"
                 [ -d "$PRIMARY_SHAREPATH" ] || continue
-                if SKIPPED_FILETYPES_DU="$(set -o pipefail; find "$PRIMARY_SHAREPATH" -type f -name "*.$ext" -print0 | du -c --block-size=1 --files0-from=- 2>/dev/null)" &&
+                if SKIPPED_FILETYPES_DU="$(set -o pipefail; find "$PRIMARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -name "*.$ext" -print0 | du -c --block-size=1 --files0-from=- 2>/dev/null)" &&
                     SKIPPED_FILETYPES_RESERVED_SPACE=$(tail -n1 <<<"$SKIPPED_FILETYPES_DU" | cut -f1) && [ -n "$SKIPPED_FILETYPES_RESERVED_SPACE" ]; then
                     echo "$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME|skipped|9999999999|$PRIMARYSIZETHRESH|$POOLBYTEUSED|$SKIPPED_FILETYPES_RESERVED_SPACE|0|0|0|f|$PRIMARY_SHAREPATH/**/*.$ext" >>"$FILTERED_FILELIST"
                     TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE=$((TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE + SKIPPED_FILETYPES_RESERVED_SPACE))
@@ -2919,7 +2933,7 @@ oldCopiesList() { printf '%s\n' "${SYNC_RECORD_FLASH%/*}/old-copies.txt"; }
 # before with no name of its own on the share's other storage and no line in the sync record, but a pool file's size and mtime
 listOldCopies() {
     local list dir text pool secondary share root store tmp copy twin a b rc said shares="" n=0
-    local -a pools stores
+    local -a pools stores snap
     list=$(oldCopiesList)
     dir=${list%/*}
     # a record with changes not merged, or on the flash drive only, waits for decideMoveActions to load it: the next run looks
@@ -2957,7 +2971,8 @@ listOldCopies() {
         # NUL-ended "type|size|mtime|folder|name" from the pools, then "size|mtime|name" from the secondary storage, matched by
         # size and whole seconds as same_copy does; find's line for a name gone during the walk is no failure (syncRecordGone).
         # A dataset's .zfs, which snapdir=visible shows, holds snapshots: no twin or copy there, and a walk mounts each one
-        LC_ALL=C find "$root" -name .zfs -prune -o -type f -printf '%s|%T@|%P\0' 2>>"$tmp/err" |
+        zfsSnapdirPrunes snap "$root" "${stores[@]}"
+        LC_ALL=C find "$root" "${snap[@]}" -type f -printf '%s|%T@|%P\0' 2>>"$tmp/err" |
             awk -v ORS='\0' -v ROOT="$root" -v ARRAY="/mnt/user0/$share" -v TEMP="$(installTmpName '')" '
             phase == 1 { sub(/^[^\t]*\t/, ""); recorded[$0]; next }
             phase == 2 {
@@ -2976,7 +2991,7 @@ listOldCopies() {
             }
             END { n = asorti(pair, copies); for (i = 1; i <= n; i++) print copies[i] ORS pair[copies[i]] }' \
                 phase=1 RS='\n' <(syncRecordPaths "$secondary" "$share" 2>>"$tmp/err") phase=2 RS='\0' \
-                <(LC_ALL=C find "${stores[@]}" -mindepth 1 -name .zfs -prune -o -printf '%y|%s|%T@|%H|%P\0' 2>>"$tmp/err") phase=3 - \
+                <(LC_ALL=C find "${stores[@]}" -mindepth 1 "${snap[@]}" -printf '%y|%s|%T@|%H|%P\0' 2>>"$tmp/err") phase=3 - \
                 >>"$tmp/pairs" 2>>"$tmp/err"
         rc=$?
         said=$(grep -v -e ': No such file or directory$' -e ': Not a directory$' "$tmp/err" | head -n 1)
@@ -4094,21 +4109,15 @@ note_emptied_share() { note_top_folder; note_share_dataset; }
 
 # Deletes share top folder $1 if it is empty, unless it is a ZFS dataset mountpoint or test mode is on
 cleanTopFolder() {
-    local top_folder=$1 file_count dir_count dataset=no pat skip=()
+    local top_folder=$1 file_count dir_count dataset=no
+    local -a skip
     [ -d "$top_folder" ] || return 0
     if [ -e "${top_folder}/.placeholder" ]; then
         mvlogger "Not deleting top-level folder: contains .placeholder: ${top_folder}"
         return 0
     fi
-    # a dataset's .zfs holds the snapshots snapdir=visible shows, and a walk would mount each one. -path is a glob, so
-    # the folder's own \ * ? [ are escaped
-    if is_zfs_dataset_mountpoint "$top_folder"; then
-        dataset=yes
-        pat=${top_folder//\\/\\\\}
-        pat=${pat//\*/\\*}
-        pat=${pat//\?/\\?}
-        skip=(-path "${pat//\[/\\[}/.zfs" -prune -o)
-    fi
+    is_zfs_dataset_mountpoint "$top_folder" && dataset=yes
+    zfsSnapdirPrunes skip "$top_folder"
     # -xdev: a mount inside, such as a child dataset, is counted but not walked
     file_count=$(count_left "$top_folder" -xdev "${skip[@]}" -type f -print)
     dir_count=$(count_left "$top_folder" -xdev -mindepth 1 "${skip[@]}" -type d -print)
