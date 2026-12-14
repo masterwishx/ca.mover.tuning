@@ -322,8 +322,9 @@ run_remove() {
 rm -rf /boot/config "${RECORD%/*}" "${FLASH%/*}"
 mkdir -p "${CFG%/*}" "${RECORD%/*}" "${FLASH%/*}"
 printf 'logging="yes"\n' >"$CFG"
-for f in "$RECORD" "$RECORD.changes" "$FLASH" "$FLASH.tmp" "$FLASH.bad" "$UNTRUSTED"; do : >"$f"; done
-run_remove "the remove step deletes the sync record, its copies on the flash drive and both their folders, and keeps the settings"
+for f in "$RECORD" "$RECORD.changes" "$FLASH" "$FLASH.tmp" "$FLASH.bad" "${FLASH%/*}/old-copies.txt" "${FLASH%/*}/old-copies.txt.tmp" \
+    "$UNTRUSTED"; do : >"$f"; done
+run_remove "the remove step deletes the sync record, its copies and the list of old copies on the flash drive and both folders, and keeps the settings"
 check "the settings are all that stays in the config folder" "${CFG##*/}" "$(ls -A "${CFG%/*}")"
 check "the record's folder is gone" no "$([ -e "${RECORD%/*}" ] && echo yes || echo no)"
 check "the folder's mark is gone" no "$([ -e "$UNTRUSTED" ] && echo yes || echo no)"

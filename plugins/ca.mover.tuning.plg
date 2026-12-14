@@ -1111,9 +1111,10 @@ if [[ -e /boot/config/plugins/&name;/mover.watchdog.cron ]]; then
   rm -f /boot/config/plugins/&name;/mover.watchdog.cron
 fi
 
-# The sync record (SYNC_RECORD_FLASH and SYNC_RECORD in age_mover): its copy on the flash drive and that folder if empty,
-# then its folder in RAM, unless someone else made that folder, and that folder's mark (SYNC_RECORD_UNTRUSTED)
+# The sync record (SYNC_RECORD_FLASH and SYNC_RECORD in age_mover): its copy on the flash drive, listOldCopies' list, that folder
+# if empty, then its folder in RAM, unless someone else made that folder, and that folder's mark (SYNC_RECORD_UNTRUSTED)
 rm -f /boot/&name;/sync.record.gz /boot/&name;/sync.record.gz.tmp /boot/&name;/sync.record.gz.bad
+rm -f /boot/&name;/old-copies.txt /boot/&name;/old-copies.txt.tmp
 if [[ -d /boot/&name; ]] &amp;&amp; [[ -z $(ls -A /boot/&name;) ]]; then
   rmdir /boot/&name;
 fi
