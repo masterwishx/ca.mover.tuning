@@ -28,7 +28,7 @@ if [ "$(id -u)" = 0 ]; then
     mkdir -p /usr/libexec/unraid
     cat >/usr/libexec/unraid/move <<'EOF'
 #!/bin/bash
-# stand-in for Unraid's move: a name on the cache goes to the array (/mnt/user0), a name anywhere else to the cache.
+# stand-in for Unraid's move: a name on the cache goes to the array (/mnt/user0), one on /mnt/other stays, any other to the cache.
 # A file is copied, as across disks, so names of one inode stay linked only when they come in the same run.
 declare -A linked
 while IFS= read -r p; do
@@ -36,6 +36,11 @@ while IFS= read -r p; do
     root=${p#/mnt/} root=${root%%/*}
     rel=${p#/mnt/"$root"/} to=/mnt/cache
     [ "$root" = cache ] && to=/mnt/user0
+    # as Unraid 7.4.1's move (probed 2026-12-16): a name on a pool its share does not use, as /mnt/other for every test share, stays
+    if [ "$root" = other ]; then
+        echo "move: $p No such file or directory"
+        continue
+    fi
     # as Unraid 7.4.1's move: a file whose target exists stays, whatever the target, and the exit code is still 0
     if [ ! -d "$p" ] && { [ -e "$to/$rel" ] || [ -L "$to/$rel" ]; }; then
         echo "move: $p File exists"

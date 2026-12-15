@@ -25,7 +25,8 @@
 # newest first, and never back; "cache yes" files move only from the pool to the secondary storage.
 # Files at the top level of the cache or an array disk (i.e not in a share) are never moved.
 
-# Files are then moved with rsync or Unraid's move, as the Move files tool setting says, and synchronized with rsync.
+# Files are then moved with rsync or Unraid's move, as the Move files tool setting says; misplaced files move and every
+# file synchronizes with rsync.
 # For each file, if the file is not "in use" by any process (as detected by an exclusive file lease,
 # with fuser as a compatibility fallback, and when Perl is missing, as before Unraid 6.11.0), or the
 # setting to move files in use is on, then the file is moved, and upon success, deleted from the source disk.
@@ -3656,9 +3657,9 @@ towardPrimary() {
 # its file rows; installNoReplace moves them with rsync
 ontoPrimary() { towardPrimary && [ "$FILETYPE" = f ]; }
 
-# a row Unraid's move takes: a sync always goes to rsync, and an ALREADY_THERE row to rsync (onto the primary through
-# installNoReplace)
-byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]] && [ "$ALREADY_THERE" != 1 ]; }
+# a row Unraid's move takes: a sync, an ALREADY_THERE row (onto the primary through installNoReplace) and a misplaced row go
+# to rsync, as move goes only between a share's own pool and the array, and a file elsewhere stays
+byUnraidMove() { [[ "$ACTION" =~ "move" && "$ACTION" != "move unattended to "* && "$MOVE_FILES_TOOL" = "move" ]] && [ "$ALREADY_THERE" != 1 ]; }
 
 # whether a name of the row still on the source has its same copy on the destination, in test mode also one an earlier
 # row put there; none may be the source itself, through a link on the way

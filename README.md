@@ -138,13 +138,11 @@ A file moved from Primary to Secondary any other way, as with rsync or, from Unr
 
 A share's file is misplaced when it is on a disk or pool that is neither the share's Primary nor its Secondary storage (Shares → click a share → Primary storage and Secondary storage). This happens when you change a share's Primary or Secondary storage after it holds files, or when an app or script writes to a disk or pool path, such as `/mnt/disk3/<share>`, instead of `/mnt/user/<share>`. The share still shows the file, but it takes space there, and from Unraid 7.0, Unraid's own mover does not move it.
 
-With **Move misplaced files** set to **Yes** or **Run once** (Settings → Scheduler → Mover Tuning), a run with the Rsync tool, the default, moves them:
+With **Move misplaced files** set to **Yes** or **Run once** (Settings → Scheduler → Mover Tuning), a run moves them with Rsync, whatever the **Move files tool**:
 
 - cache:yes shares: to Secondary.
 - cache:prefer shares: to Primary up to its fill-up level (**Fill up/prime up to this level of used Primary space**), then to Secondary.
 - cache:only and cache:no shares: to Primary.
-
-With **Move files tool** set to **Move**, Unraid's tool picks the place from the share's settings.
 
 Some of the share's filters keep a misplaced file where it is:
 

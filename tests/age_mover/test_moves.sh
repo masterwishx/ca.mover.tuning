@@ -105,6 +105,19 @@ for tool in rsync move; do
     counter NOTMOVEDFILES 0
     log_lacks 'Gone from the source before its turn'
 
+    # Unraid's move leaves a file on a pool its share does not use: a misplaced row goes to rsync whatever the tool
+    for to in primary secondary; do
+        begin "an unattended file moved to the $to ($tool)" movefilesTool "$tool"
+        mk other sh/x/f.txt
+        row "move unattended to $to" f sh/x/f.txt | list
+        run_moves
+        holds other sh sh/x
+        if [ "$to" = primary ]; then cache_is sh sh/x sh/x/f.txt; array_is; else cache_is; array_is sh sh/x sh/x/f.txt; fi
+        counter MOVEDFILES 1
+        counter NOTMOVEDFILES 0
+        log_lacks 'Did not arrive'
+    done
+
     begin "an unattended folder moved to the primary ($tool)" movefilesTool "$tool"
     mkdir -p /mnt/other/sh/e
     row 'move unattended to primary' d sh/e | list
