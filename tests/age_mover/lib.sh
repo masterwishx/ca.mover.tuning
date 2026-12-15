@@ -408,9 +408,8 @@ run_moves() {
     [ ! -f "$T/counters" ] || . "$T/counters"
 }
 
-# planned <share cfg lines> <actions>: the real share loop, holds and planner on share sh (and the others in $T/shares), with
-# pools cache and other (other2 is a mount that is not a pool), then the moves; the run's SYNCFAILED in $T/syncfailed. The
-# moves get the record, Synchronize settings and SYNCFAILED the planning left, as in start()
+# planned <share cfg lines> <actions>: the real share loop, holds and planner on share sh (others in $T/shares; pools cache and
+# other), then the moves with the record, sync settings, shares to prune and SYNCFAILED they left; SYNCFAILED in $T/syncfailed
 planned() {
     rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST" "$T/planned.vars"
     mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
