@@ -3539,6 +3539,9 @@ same_copy() { [ -f "$2" ] && [ ! -L "$2" ] && [ "$(sizeTime "$1")" = "$(sizeTime
 # file $1's size and time, as same_copy compares them and test mode records them (TEST_THERE)
 sizeTime() { stat -c '%s %Y' -- "$1" 2>/dev/null; }
 
+# sizeTime to the nanosecond, as rsync checks a source before --remove-source-files removes it
+sizeTimeNs() { stat -c '%s %.9Y' -- "$1" 2>/dev/null; }
+
 # the names of the row (SYNCED_FILES_ARR) whose place on the destination holds something else (a file, folder or link), or whose way
 # meets placeHeld but ontoPrimary (installNoReplace checks that), in DIFFERS; GONE counts the names gone from the source
 differentTargets() {
@@ -3718,6 +3721,38 @@ logged() {
     return "$rc"
 }
 
+# rsync of a move file row's present names, then each source unchanged since and whose copy matches goes, as with
+# --remove-source-files, unless rsync stopped short or the file gained or changed a name meanwhile. Returns rsync's code
+rsyncMove() {
+    local f rel to now copy rc=0 moved=()
+    local -A was=() made=()
+    for f in "${present[@]}"; do
+        rel=${f#"$SOURCE/./"}
+        was[$rel]=$(sizeTimeNs "$SOURCE/$rel")
+        [ -e "$DESTINATION/$rel" ] || [ -L "$DESTINATION/$rel" ] || made[$rel]=1
+    done
+    logged "${RSYNC_CMD[@]}" "${present[@]}" "$DESTINATION/" || rc=$?
+    # rsync stopped short (an exit other than 23, a file's own error, or 24, vanished names): every source stays
+    [ "$rc" = 0 ] || [ "$rc" = 23 ] || [ "$rc" = 24 ] || return "$rc"
+    namesChanged NAMES_NOW "$INODE" "${present[@]//\/.\//\/}" || names_changed=$?
+    for f in "${present[@]}"; do
+        rel=${f#"$SOURCE/./"}
+        to=$DESTINATION/$rel
+        now=$(sizeTimeNs "$SOURCE/$rel")
+        if [ "$names_changed" = 0 ]; then
+            same_copy "$SOURCE/$rel" "$to" && [ "$now" = "${was[$rel]}" ] && moved+=("$SOURCE/$rel")
+            continue
+        fi
+        # every source stays: a copy this row made where nothing was, of the file as planned or as it is now, goes, also
+        # for a name gone from the source meanwhile
+        [ -n "${made[$rel]}" ] && [ -f "$to" ] && [ ! -L "$to" ] && copy=$(sizeTime "$to") &&
+            { [ "$copy" = "${was[$rel]%.*}" ] || [ "$copy" = "${now%.*}" ]; } && logged rm -f -- "$to" && continue
+        [ ! -e "$SOURCE/$rel" ] || syncRecordKept "$rel" "${SENT[$rel]}"
+    done
+    [ ${#moved[@]} -eq 0 ] || logged rm -f -- "${moved[@]}"
+    return "$rc"
+}
+
 # gives the folders of names $@ ($SOURCE/./ paths) on the destination their source's mode, owner, date and xattrs, as rsync
 # --relative leaves them; never where a file is, nor for a folder gone from the source
 copyFolders() {
@@ -3733,9 +3768,9 @@ copyFolders() {
     [ ${#dirs[@]} -eq 0 ] || logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/"
 }
 
-# Copies an ontoPrimary row's present names, never over a file: per filesystem, a temporary copy linked (or renamed) to each
-# missing name (DIFFERS: those a different file took meanwhile); a move then removes matching sources, none if DIFFERS has one
-# or installLink failed on one
+# Copies an ontoPrimary row's present names, never over a file: a temporary copy per filesystem, linked (or renamed)
+# to each missing name (DIFFERS: taken by another file); a move removes matching sources, none after DIFFERS, a failed
+# link or a name change
 installNoReplace() {
     local f rel fp why rc=0 lrc=0 removed=0 need=() have=()
     # joined: the filesystems whose temporary name installJoin linked to a copy already there, not a copy of this run;
@@ -3762,12 +3797,14 @@ installNoReplace() {
     fi
     # a name installLink failed on keeps every source: the names left would reach the primary later as a separate file
     if [[ "$ACTION" =~ "move" ]] && [ ${#DIFFERS[@]} -eq 0 ] && [ "$lrc" = 0 ]; then
+        # a name the file gained or changed during the copy keeps every source (processTheMoves leaves the row)
+        namesChanged NAMES_NOW "$INODE" "${present[@]//\/.\//\/}" || names_changed=$?
         # a name changed since its copy stays; a name linked to this run's own copy has its attributes, and one joined to a
         # copy already there (joined holds its fingerprint's device) takes them as that does
         for f in "${present[@]}"; do
             rel=${f#"$SOURCE/./"}
             fp=${linked[$rel]}
-            ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" ||
+            [ "$names_changed" != 0 ] || ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" ||
                 { { [ -n "$fp" ] && [ -z "${joined[${fp%%:*}]}" ] || installMode "$rel"; } && moded[$rel]=1; } || rc=1
         done
     fi
@@ -3779,10 +3816,10 @@ installNoReplace() {
         [ -n "${moded[$rel]}" ] || continue
         ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" || { logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
     done
-    # a copy linked before its source changed goes again, unless written since, in use or not checkable, a name of its group
-    # left the source, or its removal fails
+    # a copy linked before its source changed, or before the file gained or changed a name (one gone meanwhile too), goes
+    # again, unless written since, in use or not checkable, a name of its group left the source, or its removal fails
     for rel in "${!linked[@]}"; do
-        [ -e "$SOURCE/$rel" ] && ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel" &&
+        { [ "$names_changed" != 0 ] || { [ -e "$SOURCE/$rel" ] && ! same_copy "$SOURCE/$rel" "$DESTINATION/$rel"; }; } &&
             [ "$(stat -c '%d:%i %s %.9Y' -- "$DESTINATION/$rel" 2>/dev/null)" = "${linked[$rel]}" ] || continue
         if [ "$removed" -gt 0 ]; then
             why="stays, as another name of its group left the source"
@@ -3791,10 +3828,14 @@ installNoReplace() {
             why="is in use"
             [ "$FILE_IN_USE_UNCHECKED" != yes ] || why="could not be checked for use"
         elif logged rm -f -- "$DESTINATION/$rel"; then
-            mvlogger "Changed while being copied, left for a later run: $(qp "$SOURCE/$rel")"
+            [ "$names_changed" != 0 ] || mvlogger "Changed while being copied, left for a later run: $(qp "$SOURCE/$rel")"
             continue
         else
             why="could not be removed"
+        fi
+        if [ "$names_changed" != 0 ]; then
+            mvlogger "Its copy $(qp "$DESTINATION/$rel") $why, so it stays on the primary as a file apart from the one on $(qp "$SOURCE/")"
+            continue
         fi
         mvlogger "Changed while being copied, and its outdated copy on the primary $why: the share shows $(qp "$DESTINATION/$rel") until you remove it; the newer file stays at $(qp "$SOURCE/$rel")"
     done
@@ -4057,6 +4098,19 @@ namesChanged() {
     [ "$now" -gt "$planned" ] || return 0
     printf -v "$var" '%s names, %s planned' "$now" "$planned"
     return 3
+}
+
+# logs and counts a move row left whole for a later run, as namesChanged found a name of it changed (names_changed,
+# NAMES_NOW); $1 opens the line for a file with more links than names
+leftForNames() {
+    if [ "$names_changed" = 2 ]; then
+        mvlogger "$(qp "$NAMES_NOW") holds another file since this run's plan, left for a later run: $SYNCED_FILES"
+        REPLACEDFILES=$((REPLACEDFILES + NBFILES))
+    else
+        mvlogger "$1 ($NAMES_NOW), left for a later run: $SYNCED_FILES"
+        LINKEDFILES=$((LINKEDFILES + NBFILES))
+    fi
+    moveLeftHoldsMark
 }
 
 # Succeeds when a path is in use or when FILES_IN_USE_CMD gives no answer (FILE_IN_USE_UNCHECKED=yes), which it logs
@@ -4555,15 +4609,8 @@ processTheMoves() {
             # later run to plan it again; a sync keeps its source
             names_changed=0
             [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]] && { namesChanged NAMES_NOW "$INODE" "${SYNCED_FILES_ARR[@]//\/.\//\/}" || names_changed=$?; }
-            if [ "$names_changed" = 2 ]; then
-                mvlogger "$(qp "$NAMES_NOW") holds another file since this run's plan, left for a later run: $SYNCED_FILES"
-                REPLACEDFILES=$((REPLACEDFILES + NBFILES))
-            elif [ "$names_changed" = 3 ]; then
-                mvlogger "Has names outside this run's plan ($NAMES_NOW), left for a later run: $SYNCED_FILES"
-                LINKEDFILES=$((LINKEDFILES + NBFILES))
-            fi
             if [ "$names_changed" != 0 ]; then
-                moveLeftHoldsMark
+                leftForNames "Has names outside this run's plan"
                 continue
             fi
             # Unraid's move skips a name already at its target, leaving the file on the source or its hardlink group
@@ -4617,8 +4664,6 @@ processTheMoves() {
                 GUI_ACTION="Moving to $DESTINATION/ $([ "$link_group" = 1 ] && echo '(preserving hardlinks)')"
                 mvlogger "Moving $SYNCED_FILES to  $(qp "$DESTINATION/") $([ "$link_group" = 1 ] && echo '(preserving hardlinks)')"
                 rsync_action="Move"
-                # Finalize RSYNC_CMD
-                RSYNC_CMD+=(--remove-source-files)
             elif [[ "$ACTION" =~ "sync" ]]; then
                 # Some verbosity
                 GUI_ACTION="Synchronizing to $DESTINATION/ $([ "$link_group" = 1 ] && echo '(preserving hardlinks)')"
@@ -4682,7 +4727,11 @@ processTheMoves() {
                                     qpAll RSYNC_CMD_LOG "${RSYNC_CMD[@]}"
                                     mvDebuglogger "Rsync cmd: $RSYNC_CMD_LOG, $rsync_action $filetype: $SYNCED_FILES, Dest: $(qp "$DESTINATION/")" "$rsync_action Action"
                                 fi
-                                logged "${RSYNC_CMD[@]}" "${present[@]}" "$DESTINATION/" || rc=$?
+                                if [[ "$ACTION" =~ "move" && "$FILETYPE" = "f" ]]; then
+                                    rsyncMove || rc=$?
+                                else
+                                    logged "${RSYNC_CMD[@]}" "${present[@]}" "$DESTINATION/" || rc=$?
+                                fi
                             fi
                         fi
                     else
@@ -4692,6 +4741,11 @@ processTheMoves() {
                 fi
             fi
             copyWatchStop
+            # a name of the file changed during the transfer: rsyncMove or installNoReplace kept every source
+            if [ "$names_changed" != 0 ]; then
+                leftForNames "Gained a name outside this run's plan during its move"
+                continue
+            fi
             # a different file took a name's place on the primary during the transfer: the row stays, as for one there before
             if [ ${#DIFFERS[@]} -gt 0 ]; then
                 keptForDiffer

@@ -121,7 +121,9 @@ stopped
 ran "before $RUN" "after $RUN"
 check "the stop waited for the run" "$(printf '%s\n' 'mover: waiting for the run to end' 'mover: stopped')" "$(cat "$T/stop.out" 2>&1)"
 log_has "Launching after script: $AFTER"
-one_left
+# the stop lands as rsync ends, before the run removes the first file's source: both stay on the pool
+cache_is sh sh/a.txt sh/b.txt
+check "one file reached the array" 1 "$(find /mnt/user0/sh -type f 2>/dev/null | wc -l)"
 gone "$PIDF"
 
 scripts_case "the plugin's stop during the before script: the after script runs, and nothing moves"
