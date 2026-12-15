@@ -25,7 +25,8 @@
 # newest first, and never back; "cache yes" files move only from the pool to the secondary storage.
 # Files at the top level of the cache or an array disk (i.e not in a share) are never moved.
 
-# Files are then moved with rsync or Unraid's move, as the Move files tool setting says, and synchronized with rsync.
+# Files are then moved with rsync or Unraid's move, as the Move files tool setting says; misplaced files move and every
+# file synchronizes with rsync.
 # For each file, if the file is not "in use" by any process (as detected by an exclusive file lease,
 # with fuser as a compatibility fallback, and when Perl is missing, as before Unraid 6.11.0), or the
 # setting to move files in use is on, then the file is moved, and upon success, deleted from the source disk.
@@ -140,6 +141,7 @@ UNCHECKEDFILES=0
 SYNCCONFLICTFILES=0
 MOVECONFLICTFILES=0
 PRIMARYCONFLICTFILES=0
+SECONDARYCONFLICTFILES=0
 STALEREMOVED=0
 STALENOTREMOVED=0
 STALEKEPT=0
@@ -3583,14 +3585,14 @@ copiedUnchanged() { [ "$(sizeTimeNs "$SOURCE/$1")" = "$2" ] && same_copy "$SOURC
 copyOf() { [ -f "$1" ] && [ ! -L "$1" ] && [ "$(sizeTime "$1")" = "${2%.*}" ]; }
 
 # the names of the row (SYNCED_FILES_ARR) whose place on the destination holds something else (a file, folder or link), or whose way
-# meets placeHeld but ontoPrimary (installNoReplace checks that), in DIFFERS; GONE counts the names gone from the source
+# meets placeHeld but ontoShownPool (installNoReplace checks that), in DIFFERS; GONE counts the names gone from the source
 differentTargets() {
     local f rel
     DIFFERS=() GONE=0
     for f in "${SYNCED_FILES_ARR[@]}"; do
         rel=${f#"$SOURCE/./"}
         if [ ! -e "$SOURCE/$rel" ]; then GONE=$((GONE + 1)); continue; fi
-        if ! ontoPrimary && placeHeld "$rel"; then DIFFERS+=("$rel"); continue; fi
+        if ! ontoShownPool && placeHeld "$rel"; then DIFFERS+=("$rel"); continue; fi
         # test mode: a place an earlier row's simulated transfer filled holds that file (its size and time), not what is there
         if [ -n "${TEST_THERE[$DESTINATION/$rel]}" ]; then
             [ "${TEST_THERE[$DESTINATION/$rel]}" = "$(sizeTime "$SOURCE/$rel")" ] || DIFFERS+=("$rel")
@@ -3646,19 +3648,21 @@ leftForDiffer() {
     remaining_done "$NBFILES" "$FILESIZE"
 }
 
-# a row onto a pool primary, which must not replace a different file there: the share shows that one. Onto the array
-# (a cache:no rebalance) it is a plain move, as from a cache:yes pool: there the share shows the pool copy
-towardPrimary() {
-    [[ "$ACTION" = "move from secondary" || "$ACTION" = "move unattended to primary" ]] &&
-        [ "$DESTINATION" != /mnt/user0 ]
+# a row onto a pool, which must not replace a different file there, as the share may show that one: onto the primary, or a
+# misplaced file onto a pool Secondary. Onto the array it is a plain move: the file comes from a pool, which the share shows
+towardShownPool() {
+    [[ "$ACTION" = "move from secondary" || "$ACTION" = "move unattended to "* ]] && [ "$DESTINATION" != /mnt/user0 ]
 }
 
 # its file rows; installNoReplace moves them with rsync
-ontoPrimary() { towardPrimary && [ "$FILETYPE" = f ]; }
+ontoShownPool() { towardShownPool && [ "$FILETYPE" = f ]; }
 
-# a row Unraid's move takes: a sync always goes to rsync, and an ALREADY_THERE row to rsync (onto the primary through
-# installNoReplace)
-byUnraidMove() { [[ "$ACTION" =~ "move" && "$MOVE_FILES_TOOL" = "move" ]] && [ "$ALREADY_THERE" != 1 ]; }
+# the share's storage a towardShownPool row goes to, as its log lines and notice name it
+rowTarget() { if [ "$ACTION" = "move unattended to secondary" ]; then echo secondary; else echo primary; fi; }
+
+# a row Unraid's move takes: a sync, an ALREADY_THERE row (onto the primary through installNoReplace) and a misplaced row go
+# to rsync, as move goes only between a share's own pool and the array, and a file elsewhere stays
+byUnraidMove() { [[ "$ACTION" =~ "move" && "$ACTION" != "move unattended to "* && "$MOVE_FILES_TOOL" = "move" ]] && [ "$ALREADY_THERE" != 1 ]; }
 
 # whether a name of the row still on the source has its same copy on the destination, in test mode also one an earlier
 # row put there; none may be the source itself, through a link on the way
@@ -3737,7 +3741,7 @@ keptForDiffer() {
     for rel in "${DIFFERS[@]}"; do
         listDiffer "Left where it is: $(qp "$SOURCE/$rel") differs from what is already at $(qp "$DESTINATION/$rel"), which the share shows; remove the copy you do not want"
     done
-    leftForDiffer PRIMARYCONFLICTFILES "$GONE"
+    if [ "$(rowTarget)" = secondary ]; then leftForDiffer SECONDARYCONFLICTFILES "$GONE"; else leftForDiffer PRIMARYCONFLICTFILES "$GONE"; fi
 }
 
 # logs each name in DIFFERS with format $2 (what is in the way: at its place, or on its way there; then its source) and leaves
@@ -3812,7 +3816,7 @@ copyFolders() {
     [ ${#dirs[@]} -eq 0 ] || logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/"
 }
 
-# Copies an ontoPrimary row's present names, never over a file: a temporary copy per filesystem, linked (or renamed)
+# Copies an ontoShownPool row's present names, never over a file: a temporary copy per filesystem, linked (or renamed)
 # to each missing name (DIFFERS: taken by another file); a move removes matching sources, none after DIFFERS, a failed
 # link or a name change
 installNoReplace() {
@@ -3897,10 +3901,10 @@ installNoReplace() {
             continue
         fi
         if [ "$names_changed" != 0 ]; then
-            mvlogger "Its copy $(qp "$DESTINATION/$rel") $why, so it stays on the primary as a file apart from the one on $(qp "$SOURCE/")"
+            mvlogger "Its copy $(qp "$DESTINATION/$rel") $why, so it stays on the $(rowTarget) as a file apart from the one on $(qp "$SOURCE/")"
             continue
         fi
-        mvlogger "Changed while being copied, and its outdated copy on the primary $why: the share shows $(qp "$DESTINATION/$rel") until you remove it; the newer file stays at $(qp "$SOURCE/$rel")"
+        mvlogger "Changed while being copied, and its outdated copy on the $(rowTarget) $why: the share shows $(qp "$DESTINATION/$rel") until you remove it; the newer file stays at $(qp "$SOURCE/$rel")"
     done
     # for keptForDiffer: names can go during the copy
     GONE=0
@@ -3949,9 +3953,9 @@ presentHeld() {
     return 1
 }
 
-# whether the row's names already on the primary as copies are separate files on one filesystem: rsync --hard-links
+# whether the row's names already on the pool it goes to as copies are separate files on one filesystem: rsync --hard-links
 # would replace one to link them, and installNoReplace replaces nothing
-primarySplit() {
+splitOnPool() {
     local f rel id
     local -A ino_of=()
     for f in "${SYNCED_FILES_ARR[@]}"; do
@@ -3965,7 +3969,7 @@ primarySplit() {
 }
 
 # what a run logs for a name of the row that placeHeld, just called on it, leaves where it is
-heldReason() { echo "Left where it is, as the primary holds a file or a link at $(qp "$HELD_AT"), where the mover needs a folder"; }
+heldReason() { echo "Left where it is, as the $(rowTarget) holds a file or a link at $(qp "$HELD_AT"), where the mover needs a folder"; }
 
 # installNoReplace's link of name $1 to its filesystem's copy (tmp_of), made first, or the rename of a lone name's copy;
 # neither takes a name something holds
@@ -4675,8 +4679,8 @@ processTheMoves() {
                 continue
             fi
             # a move would remove the only copy of a name whose folder there leads back to its own, and a sync would copy
-            # nothing; onto the primary, placeHeld keeps it
-            if ! towardPrimary && selfTarget; then
+            # nothing; onto a pool the share shows, placeHeld keeps it
+            if ! towardShownPool && selfTarget; then
                 mvlogger "Left in place, as its place under $(qp "$DESTINATION/") leads back to the source: $SYNCED_FILES"
                 not_moved "$NBFILES"
                 continue
@@ -4694,9 +4698,9 @@ processTheMoves() {
             # split: installNoReplace takes a row onto the primary with such a name, as for rsync, and rsync a row off a
             # synchronizing share's primary
             ALREADY_THERE=0
-            if byUnraidMove && { { ontoPrimary && anyThere; } || { syncedOff && anyTaken; }; }; then ALREADY_THERE=1; fi
-            if [ "$link_group" = 1 ] && ontoPrimary && ! byUnraidMove && primarySplit; then
-                mvlogger "Left where they are, as their copies on the primary are separate files, not hardlinks of one: $SYNCED_FILES"
+            if byUnraidMove && { { ontoShownPool && anyThere; } || { syncedOff && anyTaken; }; }; then ALREADY_THERE=1; fi
+            if [ "$link_group" = 1 ] && ontoShownPool && ! byUnraidMove && splitOnPool; then
+                mvlogger "Left where they are, as their copies on the $(rowTarget) are separate files, not hardlinks of one: $SYNCED_FILES"
                 not_moved "$NBFILES"
                 continue
             fi
@@ -4728,9 +4732,9 @@ processTheMoves() {
                 continue
             fi
 
-            # a different file already at a name's place on the primary is the one the share shows: no copy from the secondary
-            # or unattended storage replaces it, whichever tool moves it
-            if ontoPrimary && differentTargets && [ ${#DIFFERS[@]} -gt 0 ]; then
+            # a different file already at a name's place on a towardShownPool pool is the one the share shows: no copy from the
+            # secondary or unattended storage replaces it, whichever tool moves it
+            if ontoShownPool && differentTargets && [ ${#DIFFERS[@]} -gt 0 ]; then
                 keptForDiffer
                 continue
             fi
@@ -4793,9 +4797,9 @@ processTheMoves() {
                     if [ ${#SYNCED_FILES_ARR[@]} -gt 0 ]; then
                         if [ ${#present[@]} -gt 0 ]; then
                             copyWatchStart rsync "${present[@]}"
-                            if ontoPrimary; then
+                            if ontoShownPool; then
                                 installNoReplace || rc=$?
-                            elif towardPrimary && presentHeld; then
+                            elif towardShownPool && presentHeld; then
                                 rc=1
                             else
                                 # one quoted token per argv element, like SYNCED_FILES above: [*] joins the
@@ -4840,7 +4844,7 @@ processTheMoves() {
                     [ -z "${GONE_BEFORE[$f]}" ] || mvlogger "TEST MODE: Gone from the source before its turn: $(qp "${f//\/.\//\/}")"
                 done
             fi
-            if [ "$TESTMODE" = "yes" ] && ! byUnraidMove && towardPrimary && presentHeld; then
+            if [ "$TESTMODE" = "yes" ] && ! byUnraidMove && towardShownPool && presentHeld; then
                 arrived=0
                 for f in "${present[@]}"; do
                     rel=${f#"$SOURCE/./"}
@@ -4888,7 +4892,7 @@ processTheMoves() {
                     if [ -n "${GONE_BEFORE[$f]}" ]; then
                         reason="Gone from the source before its turn"
                     # Unraid's move takes its own way there
-                    elif ! byUnraidMove && towardPrimary && placeHeld "$rel"; then
+                    elif ! byUnraidMove && towardShownPool && placeHeld "$rel"; then
                         reason=$(heldReason)
                     elif [ ! -e "$DESTINATION/$rel" ]; then
                         reason="Did not arrive"
@@ -5561,6 +5565,9 @@ reportTotals() {
         # a failure: Notify errors only must still say a file stays where it is, hidden by another on the primary
         if [ "$PRIMARYCONFLICTFILES" -gt 0 ]; then
             mvlogger_t "%s files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "failure" "$PRIMARYCONFLICTFILES"
+        fi
+        if [ "$SECONDARYCONFLICTFILES" -gt 0 ]; then
+            mvlogger_t "%s files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "failure" "$SECONDARYCONFLICTFILES"
         fi
         if [ $((NOTMOVEDFILES + NOTMOVEDFOLDERS)) -gt 0 ]; then
             mvlogger "$NOTMOVEDFILES files and $NOTMOVEDFOLDERS folders representing $(bytes_to_human "$NOTMOVEDSIZE") could not be moved/synced."
