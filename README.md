@@ -41,7 +41,7 @@ This fork merges all [pull requests](https://github.com/R3yn4ld/ca.mover.tuning/
 
 - Per-share overrides of the global settings (Shares → click a share → Mover Tuning). Every override has a "Use global" choice.
 - Cache:prefer shares: array → cache moves up to a configurable fill-up level.
-- Rebalance, Resynchronize and Synchronize Primary files to Secondary (with an optional maximum file size), and Remove stale copies on Secondary. "Run once" options reset themselves after the run.
+- [Move misplaced files](#move-misplaced-files) (a share's files on a disk or pool it does not use), Resynchronize and Synchronize Primary files to Secondary (with an optional maximum file size), and Remove stale copies on Secondary. "Run once" options reset themselves after the run.
 - Moving between pools (Unraid 7+).
 - Ignore list and ignored file types (with wildcard support) also work for cache:prefer shares and `/mnt/user` paths.
 - Hardlinked files are moved and synced together.
@@ -110,7 +110,7 @@ If an error occurs while copying a file, the partial file, if present, is delete
 - If the record cannot be read when a run starts, that run picks files by date only (or all of them, with Resynchronize) and records nothing. If it cannot be updated during a run, the run still copies what it picked but records no more. Either way, once a run then moves a file, the record is removed before any run reads it again, and that run starts as after a restart. Set Resynchronize to **Run once** if a run warns that it cannot read the record.
 - While the record's copy on the flash drive cannot be removed, a run removes no copy on Secondary, and a run that would move a synchronized file (any file, when the record cannot be read) moves no file, and still copies.
 - The forced move, the Move Now button when **Move Now button follows plug-in filters** is **No**, and a share's own Move Now button first drop from the record each synchronized file whose copy on Secondary is missing, so the next run checks those files again.
-- They run Unraid's mover, which leaves on Primary a file whose copy is already on Secondary. So, after the before script, Mover Tuning first moves the files of the cache:yes shares that synchronize (for a share's button, that share alone), as a run moves them but whatever the filters and thresholds; in Test Mode, it only logs them. It synchronizes and rebalances nothing, removes no stale copy and resets no Run once setting. When it is stopped or cannot start, or another move is running, Unraid's mover does not start, and the syslog says so.
+- They run Unraid's mover, which leaves on Primary a file whose copy is already on Secondary. So, after the before script, Mover Tuning first moves the files of the cache:yes shares that synchronize (for a share's button, that share alone), as a run moves them but whatever the filters and thresholds; in Test Mode, it only logs them. It synchronizes nothing, moves no misplaced file, removes no stale copy and resets no Run once setting. When it is stopped or cannot start, or another move is running, Unraid's mover does not start, and the syslog says so.
 
 ### Stale copies
 
@@ -133,6 +133,25 @@ Copies made before Mover Tuning kept a sync record are in no record, so no run r
 ### Moving files another way
 
 A file moved from Primary to Secondary any other way, as with rsync or, from Unraid 7.2.1, Unraid's own Mover schedule and Move buttons, counts as deleted when its copy on Secondary is left as it was, or when that copy was lost before and Secondary keeps no file creation dates: the file, by then its only copy, is removed. Let Mover Tuning move the files of shares that synchronize.
+
+## Move misplaced files
+
+A share's file is misplaced when it is on a disk or pool that is neither the share's Primary nor its Secondary storage (Shares → click a share → Primary storage and Secondary storage). This happens when you change a share's Primary or Secondary storage after it holds files, or when an app or script writes to a disk or pool path, such as `/mnt/disk3/<share>`, instead of `/mnt/user/<share>`. The share still shows the file, but it takes space there, and from Unraid 7.0, Unraid's own mover does not move it.
+
+With **Move misplaced files** set to **Yes** or **Run once** (Settings → Scheduler → Mover Tuning), a run with the Rsync tool, the default, moves them:
+
+- cache:yes shares: to Secondary.
+- cache:prefer shares: to Primary up to its fill-up level (**Fill up/prime up to this level of used Primary space**), then to Secondary.
+- cache:only and cache:no shares: to Primary.
+
+With **Move files tool** set to **Move**, Unraid's tool picks the place from the share's settings.
+
+Some of the share's filters keep a misplaced file where it is:
+
+- Age, for every share. Minimum size too, except for a cache:yes share below its moving threshold.
+- The ignore list, ignored file types and hidden files, for cache:yes and cache:prefer shares only.
+
+A cache:yes share above its **Move All** percentage moves them whatever the filters. Moving misplaced files does not spread files across disks: for a file that goes to the array, the share's allocation method picks the disk. The log calls the disks and pools it moves from "unattended storage".
 
 ## Changelog
 
@@ -166,7 +185,7 @@ You'll find the settings on the Mover Tuning page within Settings - [Scheduler](
 | --- | --- |
 | **Plugin Settings** | Disable the plugin's schedule, cache watchdog and its trigger level, Mover Tuning schedule, Test Mode (dry run), logging, debug logging and notifications, log folder, log files (view or download) and log retention, parity check behavior, mover and disk I/O priority, force move of all files on a schedule, before/after scripts. |
 | **Filters** | Whether "Move now" follows the plugin filters, thresholds (move above, free down, fill up), age, move order, CTIME/ATIME, minimum size, sync maximum size, sparseness, ignore list file, ignored file types, hidden files, and "Move All" for cache:yes shares above a pool percentage. |
-| **Options** | Force turbo write, move files tool, move files that are in use, move/clean empty folders, clean empty ZFS datasets, share size calculation, Synchronize, Rebalance, Resynchronize and Remove stale copies on Secondary. Buttons: Apply, Done, Defaults and Move Now, and Pause or Resume while a run moves files. |
+| **Options** | Force turbo write, move files tool, move files that are in use, move/clean empty folders, clean empty ZFS datasets, share size calculation, Synchronize, Move misplaced files, Resynchronize and Remove stale copies on Secondary. Buttons: Apply, Done, Defaults and Move Now, and Pause or Resume while a run moves files. |
 | **Help** | Debug package (.zip), a link to the support thread, GitHub link and a collapsible "CLI help commands" panel. |
 
 Per-share overrides are on each share's own page (Shares → click a share → Mover Tuning).

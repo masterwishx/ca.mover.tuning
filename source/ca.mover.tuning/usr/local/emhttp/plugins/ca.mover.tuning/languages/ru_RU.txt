@@ -162,7 +162,7 @@ Plugin mover=Плагин Mover
 Plugin thread @ Unraid community=Тема плагина в сообществе Unraid
 Priority for disk IO=Приоритет дискового I/O
 Priority for mover process=Приоритет процесса Mover
-Rebalance shares=Перебалансировать шары
+Move misplaced files=Переместить ошибочно размещённые файлы
 Remove stale copies on Secondary=Удалять устаревшие копии во вторичном хранилище
 Reset Mover Tuning to defaults=Сбросить Mover Tuning к значениям по умолчанию?
 Resume=Продолжить
@@ -491,9 +491,9 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 :end
 
 :mover_tune_rebalanceshares_plug:
-<p>Перемещает файлы шар на их основное и/или вторичное хранилище, если они распределены по <strong><em>неучтённому хранилищу</em></strong> (диски/пулы, не назначенные как основное или вторичное хранилище шары).</p>
-<p>Может перемещать более старые файлы из <strong><em>Основного->Вторичное</em></strong> или <strong><em>Вторичного->Основное</em></strong>, если разрешено (cache:prefer, cache:yes, cache:only), для освобождения места.</p>
-<p><strong>Запустить один раз</strong> возвращается к <strong>Нет</strong> после запуска. Тестовый режим, остановка или фатальная ошибка оставляют настройку без изменений.</p>
+> Перемещает файлы шары, которые лежат на диске или пуле, не используемом этой шарой (например, после смены её основного или вторичного хранилища), на её основное или вторичное хранилище. Не распределяет файлы по дискам. Подробнее в <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
+>
+> <strong>Запустить один раз</strong> возвращается к <strong>Нет</strong> после запуска. Тестовый режим, остановка или фатальная ошибка оставляют настройку без изменений.
 :end
 
 :mover_tune_resynchronizecache_plug:

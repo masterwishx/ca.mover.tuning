@@ -161,7 +161,7 @@ Plugin mover=插件 Mover
 Plugin thread @ Unraid community=插件讨论 @ Unraid 社区
 Priority for disk IO=磁盘 I/O 优先级
 Priority for mover process=Mover 进程优先级
-Rebalance shares=重新平衡共享
+Move misplaced files=移动放错位置的文件
 Remove stale copies on Secondary=删除次存储上的过期副本
 Reset Mover Tuning to defaults=将 Mover Tuning 重置为默认值？
 Resume=继续
@@ -491,9 +491,9 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_rebalanceshares_plug:
-<p>如果共享的文件分散在<strong><em>非指定存储</em></strong>（未分配为该共享主存储或次存储的磁盘/存储池）上，则将其移到共享的主存储和/或次存储。</p>
-<p>在允许的情况下（cache:prefer、cache:yes、cache:only），可能会把较旧的文件从<strong><em>主存储->次存储</em></strong>或<strong><em>次存储->主存储</em></strong>移动以释放空间。</p>
-<p><strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、停止或致命错误不会重置它。</p>
+> 将共享中位于该共享未使用的磁盘或存储池上的文件（例如在更改其主存储或次存储之后）移到其主存储或次存储。它不会在磁盘之间分散文件。详见 <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>。
+>
+> <strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、停止或致命错误不会重置它。
 :end
 
 :mover_tune_resynchronizecache_plug:
