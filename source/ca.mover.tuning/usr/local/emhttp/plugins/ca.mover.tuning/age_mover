@@ -2673,17 +2673,20 @@ syncRecordCopyIs() {
     ! syncRecordBornAfter "$1" "${2##*|}" "$3"
 }
 
+# 0 when $1 is a time as stat's %.9Y gives it after 1970: checked before (( )), which would run what it holds
+nanoStamp() { [[ "$1" =~ ^[1-9][0-9]*\.[0-9]{9}$ ]]; }
+
 # 0 when $1, below storage $3, was made after time $2 (seconds with 9 decimals); false when not, or when no birth time is
 # known. /mnt/user0 knows none, so a copy there is also read on each array disk
 syncRecordBornAfter() {
-    local at born rel=${1#/mnt/user0/} num='^[1-9][0-9]*\.[0-9]{9}$'
+    local at born rel=${1#/mnt/user0/}
     local -a places=("$1")
     [ "$3" != /mnt/user0 ] || places+=(/mnt/disk[0-9]/"$rel" /mnt/disk[1-9][0-9]/"$rel")
     # checked first: (( )) would run what a line holds
-    [[ "$2" =~ $num ]] || return 1
+    nanoStamp "$2" || return 1
     for at in "${places[@]}"; do
         born=$(stat -c %.9W -- "$at" 2>/dev/null) || continue
-        [[ "$born" =~ $num ]] && ((${born/./} > ${2/./})) && return 0
+        nanoStamp "$born" && ((${born/./} > ${2/./})) && return 0
     done
     return 1
 }
@@ -2800,7 +2803,7 @@ syncRecordPrune() {
         was=${TEST_ORIGIN[$secondary/$share]-${origin[$secondary/$share]-}}
         # with no birth time (stat says 0, as on ReiserFS), nothing tells this folder from one made anew on its pool: the
         # share's copies and keys stay. A line naming another pool still has the keys of its copies go, below
-        if [ -n "$born" ] && [[ ! "$born" =~ ^[1-9][0-9]*\.[0-9]{9}$ ]] && { [ -z "$was" ] || [ "${was%%|*}" = "$pool" ]; }; then
+        if [ -n "$born" ] && ! nanoStamp "$born" && { [ -z "$was" ] || [ "${was%%|*}" = "$pool" ]; }; then
             [ -n "${PRUNE_ORIGINS-}" ] ||
                 mvlogger "Warning: [$share] its copies on $secondary are kept, as the file system of $(qp "$from") gives no birth time to tell it from a folder made anew"
             continue
@@ -3816,6 +3819,68 @@ copyFolders() {
     [ ${#dirs[@]} -eq 0 ] || logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/"
 }
 
+# reads the date of each folder of a row's names $@ ($SOURCE/./ paths), up to the share's, once per storage and before
+# the row's transfer: a move from a folder re-dates it. A folder read on several storages keeps its newest date
+folderDatesRead() {
+    local f d p at
+    local -a paths=()
+    for f; do
+        d=${f#"$SOURCE/./"}
+        [ "$FILETYPE" = d ] || d=${d%/*}
+        while [ -z "${FOLDER_READ[$SOURCE/$d]}" ]; do
+            FOLDER_READ[$SOURCE/$d]=1
+            paths+=("$SOURCE/$d")
+            [[ "$d" == */* ]] || break
+            d=${d%/*}
+        done
+    done
+    [ ${#paths[@]} -gt 0 ] || return 0
+    # a folder stat cannot read adds no date: with none from another storage, folderDatesRestore leaves its copies
+    while IFS= read -r -d '' p && IFS= read -r -d '' at; do
+        d=${p#"$SOURCE/"}
+        nanoStamp "$at" || continue
+        [ -z "${FOLDER_DATE[$d]}" ] || ((${at/./} > ${FOLDER_DATE[$d]/./})) || continue
+        FOLDER_DATE[$d]=$at
+    done < <(LC_ALL=C stat --printf '%n\0%.9Y\0' -- "${paths[@]}" 2>/dev/null)
+}
+
+# notes the folders of arrived names $@ (share-relative), up to the share's, on the storage each landed on (below
+# /mnt/user0, the array disk that holds it), with the time of the run's last change to each
+folderDatesNote() {
+    local rel d at disk was now=${EPOCHREALTIME/,/.}
+    for rel; do
+        at=$DESTINATION
+        if [ "$DESTINATION" = /mnt/user0 ]; then
+            for disk in /mnt/disk[0-9] /mnt/disk[1-9][0-9]; do
+                if [ -e "$disk/$rel" ] || [ -L "$disk/$rel" ]; then at=$disk; break; fi
+            done
+        fi
+        d=$rel
+        [ "$FILETYPE" = d ] || d=${d%/*}
+        # the name's folder changed; so may have the one above each folder first seen there, which the move may make
+        while :; do
+            was=${FOLDER_AT[$at/$d]}
+            FOLDER_AT[$at/$d]=$d FOLDER_LAST[$at/$d]=$now
+            [ -z "$was" ] && [[ "$d" == */* ]] || break
+            d=${d%/*}
+        done
+    done
+}
+
+# sets each folder folderDatesNote noted to the date folderDatesRead found, as one copy of the whole folder keeps; a
+# file at a time re-dates it. One something else changed after the run's last change there keeps that date
+folderDatesRestore() {
+    local p m d
+    [ ${#FOLDER_AT[@]} -gt 0 ] || return 0
+    while IFS= read -r -d '' p && IFS= read -r -d '' m; do
+        d=${FOLDER_AT[$p]}
+        nanoStamp "$m" && [ -n "${FOLDER_DATE[$d]}" ] && [ -d "$p" ] && [ ! -L "$p" ] || continue
+        m=${m:0:-3}
+        ((${m/./} <= ${FOLDER_LAST[$p]/./})) || continue
+        logged touch -m -h -d "@${FOLDER_DATE[$d]}" -- "$p"
+    done < <(printf '%s\0' "${!FOLDER_AT[@]}" | LC_ALL=C xargs -0 -r stat --printf '%n\0%.9Y\0' -- 2>/dev/null)
+}
+
 # Copies an ontoShownPool row's present names, never over a file: a temporary copy per filesystem, linked (or renamed)
 # to each missing name (DIFFERS: taken by another file); a move removes matching sources, none after DIFFERS, a failed
 # link or a name change
@@ -4547,6 +4612,8 @@ processTheMoves() {
     local -A TEST_THERE=()
     local -A CHARGED_BYTES=()
     local -A SWEPT_DIRS=()
+    # folderDatesRead's dates and the folders it read; folderDatesNote's folders and the run's last change to each
+    local -A FOLDER_DATE=() FOLDER_READ=() FOLDER_AT=() FOLDER_LAST=()
     local -a noted=()
     local -A TOP_SEEN=()
     local -a TOP_FOLDERS=()
@@ -4767,6 +4834,7 @@ processTheMoves() {
             for f in "${SYNCED_FILES_ARR[@]}"; do
                 if [ -e "${f//\/.\//\/}" ] || [ -n "${TEST_THERE[${f//\/.\//\/}]}" ]; then present+=("$f"); else GONE_BEFORE[$f]=1; fi
             done
+            [ "$TESTMODE" = "yes" ] || folderDatesRead "${present[@]}"
 
             rc=0
             MOVE_OUT=""
@@ -4928,6 +4996,7 @@ processTheMoves() {
                 # rsync --backup with a suffix leaves folder times out, and a put-back changes them: they take the source's, as in a sync
                 [ -z "$KEPT_SUFFIX" ] || copyFolders "${present[@]}" || tool_error=1
                 for rel in "${noted[@]}"; do syncRecordNote "$rel" "$tool_error"; done
+                folderDatesNote "${noted[@]}"
                 # with Unraid's move, a name whose target was there arrived only if the target went meanwhile: its keys go now
                 ! byUnraidMove || MOVED=yes syncRecordMoving "${noted[@]}"
             fi
@@ -5127,6 +5196,7 @@ processTheMoves() {
     [ "$UNCHECKEDFILES" -gt 0 ] && mvlogger "$UNCHECKEDFILES files could not be checked for use and stay on the source until a later run"
     [ "$LINKEDFILES" -gt 0 ] && mvlogger "$LINKEDFILES files have names outside this run's plan and stay on the source until a later run"
     [ "$REPLACEDFILES" -gt 0 ] && mvlogger "$REPLACEDFILES files stay on the source until a later run, as one of their names holds another file since this run's plan"
+    folderDatesRestore
     mvlogger "$(titleLine "Cleaning up" '-')"
     movesEnd
     moverStep "Cleaning up"
