@@ -425,6 +425,43 @@ check 'nothing was logged' '' "$(cat "$MOVER_LOG")"
 check 'the run removed the pid file it took' '' "$(ls /var/run/mover.pid 2>/dev/null)"
 cache_is sh sh/a.txt
 
+for folder in empty gone; do
+    share "a yes share whose pool is set up but not mounted, its folder under /mnt $folder: skipped, with no advice to remove its settings" yes
+    unmounted /mnt/cache
+    [ $folder = gone ] && rm -rf /mnt/cache
+    run 0
+    log_has '"/mnt/cache" is not mounted: the share is skipped and none of its files are moved.'
+    log_lacks 'Consider removing'
+done
+
+share 'a yes share on a pool removed from the server, no folder and no settings left: skipped, with the advice to remove its settings' yes
+sed -i 's/^shareCachePool=.*/shareCachePool="gone"/' /boot/config/shares/sh.cfg
+run 0
+log_has '"/mnt/gone" does not exist. Is the pool still used? Consider removing /boot/config/shares/sh.cfg if not.'
+log_lacks 'is not mounted'
+
+share 'a prefer share whose pool is not mounted, its share folder left in RAM: its file stays on the array' prefer
+unmounted /mnt/cache
+mkdir /mnt/cache/sh
+# /mnt/user0 shows the share's folder on disk1
+mk disk1 sh/f.txt
+mkdir /mnt/user0/sh
+run 0
+log_has '"/mnt/cache" is not mounted: the share is skipped'
+holds disk1 sh sh/f.txt
+cache_is sh
+
+for second in other user0; do
+    share "a yes share whose secondary $second is not mounted: its file stays on the pool" yes
+    unmounted "/mnt/$second"
+    [ $second = other ] && : >/boot/config/pools/other.cfg && echo 'shareCachePool2="other"' >>/boot/config/shares/sh.cfg
+    mk cache sh/a.txt
+    run 0
+    log_has "\"/mnt/$second\" is not mounted: the share is skipped"
+    cache_is sh sh/a.txt
+    array_is
+done
+
 share 'no plugin config' yes
 rm "$CFG"
 mk cache sh/a.txt
@@ -465,6 +502,7 @@ for pools in 1 0; do
     share "$pools pool config(s), and no /mnt/user0 mount" yes
     rm /boot/config/pools/fast.cfg
     [ "$pools" = 1 ] || rm -r /boot/config/pools
+    unmounted /mnt/user0
     mk cache sh/a.txt
     run 5
     log_has 'Fatal error: cache not present, or only cache present, and less than 2 pools set up.'
@@ -1017,6 +1055,7 @@ scripts_ran before after
 wrapped 'with_scripts, Synchronize on, one pool and /mnt/user0 not mounted: Mover Tuning cannot start, so no per-share Move' yes \
     synchronizeCache yes
 rm /boot/config/pools/fast.cfg
+unmounted /mnt/user0
 mk cache sh/a.txt
 WRAP=1 run 5
 log_has 'Fatal error: cache not present, or only cache present, and less than 2 pools set up.'

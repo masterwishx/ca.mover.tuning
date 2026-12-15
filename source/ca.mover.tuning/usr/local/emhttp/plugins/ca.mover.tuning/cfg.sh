@@ -127,6 +127,20 @@ poolNames() {
     done
 }
 
+# storageGone STORE: true when STORE is a pool removed from the server: no folder under /mnt and no pool settings, which a
+# pool that failed to mount keeps
+storageGone() { [ "$1" != user0 ] && [ ! -d "/mnt/$1" ] && ! poolNames | grep -qxF -- "$1"; }
+
+# notMounted STORE...: prints the first STORE, a pool or user0 for the array, that is not mounted; none is no storage.
+# Unraid leaves no folder under /mnt for it, or one in RAM: a file moved there is lost at the next reboot
+notMounted() {
+    local s
+    for s; do
+        [ "$s" = none ] || mountpoint -q "/mnt/$s" || { printf '%s\n' "$s"; return 0; }
+    done
+    return 1
+}
+
 # zfsSnapdirPrunes ARRAY ROOT...: ARRAY gets find's words that skip the .zfs of each ZFS dataset mounted at or under a ROOT,
 # where snapdir=visible shows the snapshots a walk would mount. They go after find's options; the walk needs an action
 zfsSnapdirPrunes() {

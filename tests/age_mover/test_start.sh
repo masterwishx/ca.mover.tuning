@@ -59,6 +59,7 @@ refused 'cache not enabled, no pool config' 4 'Fatal error: cache not enabled an
 printf '%s\n' 'shareCacheEnabled="yes"' >"$UNRAIDCFGFILE"
 mkdir -p /boot/config/pools
 : >/boot/config/pools/cache.cfg
+unmounted /mnt/user0
 refused 'one pool config, and no /mnt/user0 mount' 5 \
     'Fatal error: cache not present, or only cache present, and less than 2 pools set up.'
 
