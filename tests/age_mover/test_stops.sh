@@ -383,4 +383,14 @@ check "the row goes on with no watcher" "rc=0 watcher=" \
     "$( (ulimit -n 10; copyWatchStart rsync >/dev/null; echo "rc=$? watcher=$COPY_WATCH"; copyWatchStop) 2>/dev/null)"
 log_has "Cannot watch this copy: its progress is not shown, and a Pause waits for it to end"
 
+# the copy watcher writes the status from a background subshell while the run writes it too: a folder at the run's own
+# temporary name shows which name the subshell takes
+begin "a status written from a background subshell goes through a temporary file of its own"
+rm -f "$T/mover.ini"
+mkdir "$T/mover.ini.$$"
+(moverStatusWrite) 2>"$T/err"
+check "the subshell wrote the status" "MoverPid=$$" "$(grep '^MoverPid=' "$T/mover.ini" 2>&1)"
+check "it printed nothing" "" "$(cat "$T/err")"
+rmdir "$T/mover.ini.$$"
+
 finish

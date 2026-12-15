@@ -1,7 +1,7 @@
 #!/bin/bash
 # The age filter and Move Size of a cache:yes share decide moves only: its younger and smaller files stay where they are,
 # and sync when the share synchronizes, through the real share loop, holds, planner and moves; the list keeps each file's
-# modification time for the sync, and its header on its first line.
+# modification time for the sync, its device:inode, and its header on its first line.
 . "$(dirname "$0")/lib.sh"
 ident_cfg
 
@@ -15,15 +15,22 @@ other_share() {
     printf 'shareUseCache="yes"\nshareCachePool="cache"\n' >"$T/shares/sh2.cfg"
     printf '%s\n' 'moverOverride="yes"' "$@" >"$T/shareOverrideConfig/sh2.cfg"
 }
-# a hardlink group of sh and sh2 that stays whole, syncs whole, and leaves lastCacheSync free to advance
+# synced_whole [first]: a hardlink group of sh and sh2 that stays whole, syncs whole (sh2/b.txt first, else the given
+# name), and leaves lastCacheSync free to advance
 synced_whole() {
-    planned "$yes" "sync from primary|/mnt/cache|/mnt/user0|sh2/b.txt"$'\n'"sync from primary|/mnt/cache|/mnt/user0|sh/a.txt"
+    local first=${1:-sh2/b.txt} second=sh/a.txt
+    [ "$first" = sh2/b.txt ] || second=sh2/b.txt
+    planned "$yes" "sync from primary|/mnt/cache|/mnt/user0|$first"$'\n'"sync from primary|/mnt/cache|/mnt/user0|$second"
     cache_is sh sh/a.txt sh2 sh2/b.txt
     links 2 sh/a.txt
     check "the run does not mark the sync incomplete" 0 "$(cat "$T/syncfailed")"
     plan_log_lacks 'some of their hardlinks are not in the list'
     rm -rf "$T/shares/sh2.cfg" "$T/shareOverrideConfig"
 }
+# the line holdPartialHardlinks logs for a group it holds
+HELD_LINE='stay where they are: some of their hardlinks are not in the list of files to move (the ignore list, a filter, or a share this run does not list)'
+# listed_ids <before>: each file row of the list names the device:inode stat gave for its path before the run
+listed_ids() { check "each file row's INODE is its device:inode" "$1" "$(awk -F'|' 'NR > 1 && $12 == "f" { print $11, $13 }' "$T/filtered" | LC_ALL=C sort)"; }
 
 begin "a synchronizing share's file younger than the age filter stays on its pool and is synchronized; an older one moves" \
     synchronizeCache yes "${MOVE[@]}"
@@ -71,9 +78,11 @@ array_is sh sh/read.txt sh/unread.txt
 begin "a hardlink pair younger than the age filter stays whole and is synchronized whole" synchronizeCache yes "${MOVE[@]}"
 mk cache sh/a.txt
 ln /mnt/cache/sh/a.txt /mnt/cache/sh/b.txt
+ids=$(stat -c '%d:%i %n' /mnt/cache/sh/a.txt /mnt/cache/sh/b.txt | LC_ALL=C sort)
 planned "$yes" "sync from primary|/mnt/cache|/mnt/user0|sh/a.txt"$'\n'"sync from primary|/mnt/cache|/mnt/user0|sh/b.txt"
 cache_is sh sh/a.txt sh/b.txt
 links 2 sh/a.txt
+listed_ids "$ids"
 
 begin "a hardlink group younger than the age filter, across a synchronizing share and one that does not synchronize, stays whole" \
     synchronizeCache yes "${MOVE[@]}"
@@ -88,6 +97,66 @@ other_share 'synchronizeCache="no"'
 mk cache sh/a.txt
 ln /mnt/cache/sh/a.txt /mnt/cache/sh2/b.txt
 synced_whole
+
+# the list time of one is its change time, which the link made new; of the other its old modification time
+begin "a hardlink group across a share that lists change times and one that lists modification times stays whole" \
+    synchronizeCache yes "${MOVE[@]}"
+other_share 'ctime="yes"'
+mk cache sh/a.txt
+touch -m -d '10 days ago' /mnt/cache/sh/a.txt
+ln /mnt/cache/sh/a.txt /mnt/cache/sh2/b.txt
+# a cache:yes share moves oldest first: sh lists the older time
+synced_whole sh/a.txt
+
+# the same group with no sync: the change-time share's age rule keeps it, though the other share would move it
+begin "a hardlink group across a share that lists change times and one that lists modification times stays, with no sync" \
+    "${MOVE[@]}"
+other_share 'ctime="yes"'
+mk cache sh/a.txt
+touch -m -d '10 days ago' /mnt/cache/sh/a.txt
+ln /mnt/cache/sh/a.txt /mnt/cache/sh2/b.txt
+planned "$yes" "keep on primary|/mnt/cache|none|sh/a.txt"$'\n'"keep on primary|/mnt/cache|none|sh2/b.txt"
+cache_is sh sh/a.txt sh2 sh2/b.txt
+array_is
+
+# a cache:prefer share's names on its pool are never listed (it walks its secondary); only without a readable record does
+# the held group hold lastCacheSync
+begin "a hardlink group with a name in a cache:prefer share stays, and lastCacheSync advances unless the record cannot be read" \
+    synchronizeCache yes "${MOVE[@]}"
+mkdir -p "$T/shares" /mnt/cache/sh2
+printf 'shareUseCache="prefer"\nshareCachePool="cache"\n' >"$T/shares/sh2.cfg"
+mk cache sh/a.txt sh/c.txt
+touch -d '-1 minute' /mnt/cache/sh/c.txt
+ln /mnt/cache/sh/a.txt /mnt/cache/sh2/b.txt
+planned "$yes" "sync from primary|/mnt/cache|/mnt/user0|sh/c.txt"$'\n'"keep on primary|/mnt/cache|none|sh/a.txt"
+plan_log_has "1 files representing 2B $HELD_LINE"
+cache_is sh sh/a.txt sh/c.txt sh2 sh2/b.txt
+array_is sh sh/c.txt
+log_has "Set last sync date in $T/cfg"
+printf 'edited\n' >/mnt/cache/sh/c.txt
+rm -rf "$T/record" && : >"$T/record"
+planned "$yes" "keep on primary|/mnt/cache|none|sh/a.txt"$'\n'"sync from primary|/mnt/cache|/mnt/user0|sh/c.txt"
+plan_log_has 'Warning: cannot read or update the sync record'
+content_is /mnt/user0/sh/c.txt edited
+log_lacks 'Set last sync date'
+rm -f "$T/shares/sh2.cfg"
+
+# with the record, the held file is found by its missing record line once the hold lifts, though the mark is past its time
+begin "a held hardlink group's file syncs as unrecorded once the hold lifts, with lastCacheSync past its time" \
+    synchronizeCache yes "${MOVE[@]}"
+# shellcheck disable=SC2034 # read by moverStatusWrite
+cfg_set "$T/cfg" lastCacheSync "$EPOCHSECONDS" && getMoverSettings "$T/cfg" >/dev/null 2>&1 && MOVER_PROGRESS=yes
+mkdir -p "$T/shares" /mnt/cache/sh2
+printf 'shareUseCache="prefer"\nshareCachePool="cache"\n' >"$T/shares/sh2.cfg"
+mk cache sh/a.txt
+touch -d '-2 hours' /mnt/cache/sh/a.txt
+ln /mnt/cache/sh/a.txt /mnt/cache/sh2/b.txt
+planned "$yes" "keep on primary|/mnt/cache|none|sh/a.txt"
+array_is
+rm -f /mnt/cache/sh2/b.txt "$T/shares/sh2.cfg"
+planned "$yes" "sync unrecorded from primary|/mnt/cache|/mnt/user0|sh/a.txt"
+array_is sh sh/a.txt
+cache_is sh sh/a.txt sh2
 
 begin "a hardlink group younger than the age filter, across two shares of which one has no age filter, stays whole on its pool" \
     "${MOVE[@]}"
@@ -171,7 +240,10 @@ begin "a cache:prefer share's file on the array younger than the age filter stay
 mkdir -p /mnt/cache/sh
 mk disk1 sh/new.txt sh/old.txt
 touch -d '10 days ago' /mnt/disk1/sh/old.txt
+# the age filter leaves new.txt out of a cache:prefer share's list; old.txt's array row goes through the duplicate pass
+ids=$(stat -c '%d:%i %n' /mnt/disk1/sh/old.txt)
 planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/old.txt"
+listed_ids "$ids"
 holds disk1 sh sh/new.txt
 cache_is sh sh/old.txt
 

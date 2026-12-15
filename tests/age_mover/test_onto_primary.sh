@@ -159,7 +159,7 @@ counter VANISHEDFILES 1
 counter NOTMOVEDFILES 0
 
 for mode in no yes; do
-    start "a hardlink group onto the primary$([ $mode = yes ] && echo ', in test mode,') is left whole when a name is no longer a hardlink of the others" \
+    start "a hardlink group onto the primary$([ $mode = yes ] && echo ', in test mode,') waits for a later run when a name is no longer a hardlink of the others" \
         movefilesTool rsync testmode $mode
     mk disk1 sh/p/a.txt
     mkdir -p /mnt/disk1/sh/q
@@ -173,15 +173,16 @@ for mode in no yes; do
     cache_is
     holds disk1 sh sh/p sh/p/a.txt sh/q sh/q/b.txt
     check "the replaced name keeps its content" y "$(cat /mnt/disk1/sh/q/b.txt)"
-    log_has 'Left where they are, as they are no longer hardlinks of one file: "/mnt/disk1/./sh/p/a.txt" "/mnt/disk1/./sh/q/b.txt"'
+    log_has '"/mnt/disk1/sh/q/b.txt" holds another file since this run'"'"'s plan, left for a later run: "/mnt/disk1/./sh/p/a.txt" "/mnt/disk1/./sh/q/b.txt"'
     counter MOVEDFILES 0
-    counter NOTMOVEDFILES 2
+    counter NOTMOVEDFILES 0
+    counter REPLACEDFILES 2
 done
 
-# rsync --hard-links and Unraid's move read the group as they run
+# whichever tool carries it, off the primary or onto it
 for f in 'move from primary:rsync:cache:user0' 'move from secondary:move:disk1:cache'; do
     IFS=: read -r action tool from to <<<"$f"
-    start "a hardlink group that $tool carries ($action) moves when a name is no longer a hardlink of the others" \
+    start "a hardlink group that $tool carries ($action) waits for a later run when a name is no longer a hardlink of the others" \
         movefilesTool "$tool"
     mk "$from" sh/p/a.txt
     ln "/mnt/$from/sh/p/a.txt" "/mnt/$from/sh/p/b.txt"
@@ -189,9 +190,12 @@ for f in 'move from primary:rsync:cache:user0' 'move from secondary:move:disk1:c
     printf 'y\n' >"/mnt/$from/sh/p/b.new"
     mv "/mnt/$from/sh/p/b.new" "/mnt/$from/sh/p/b.txt"
     run_moves
-    log_lacks 'no longer hardlinks'
-    content_is "/mnt/$to/sh/p/a.txt" x
-    content_is "/mnt/$to/sh/p/b.txt" y
+    holds "$to"
+    holds "$from" sh sh/p sh/p/a.txt sh/p/b.txt
+    content_is "/mnt/$from/sh/p/a.txt" x
+    content_is "/mnt/$from/sh/p/b.txt" y
+    log_has "\"/mnt/$from/sh/p/b.txt\" holds another file since this run's plan, left for a later run"
+    counter REPLACEDFILES 2
 done
 
 # an ln that cannot make a hard link, as on an exFAT pool
