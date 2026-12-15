@@ -4700,7 +4700,7 @@ processTheMoves() {
             ALREADY_THERE=0
             if byUnraidMove && { { ontoShownPool && anyThere; } || { syncedOff && anyTaken; }; }; then ALREADY_THERE=1; fi
             if [ "$link_group" = 1 ] && ontoShownPool && ! byUnraidMove && splitOnPool; then
-                mvlogger "Left where they are, as their copies on the primary are separate files, not hardlinks of one: $SYNCED_FILES"
+                mvlogger "Left where they are, as their copies on the $(rowTarget) are separate files, not hardlinks of one: $SYNCED_FILES"
                 not_moved "$NBFILES"
                 continue
             fi

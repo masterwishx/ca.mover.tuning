@@ -143,6 +143,19 @@ for tool in rsync move; do
     reportTotals
     notices 'warning|1 files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
 
+    begin "a misplaced link group whose copies on a Secondary pool are separate files stays ($tool)" movefilesTool "$tool"
+    mk disk1 sh/l/a.txt
+    ln /mnt/disk1/sh/l/a.txt /mnt/disk1/sh/l/b.txt
+    mkdir -p /mnt/other2/sh/l
+    cp -p /mnt/disk1/sh/l/a.txt /mnt/other2/sh/l/a.txt
+    cp -p /mnt/disk1/sh/l/a.txt /mnt/other2/sh/l/b.txt
+    for n in a b; do ROW_FROM=/mnt/disk1 ROW_TO=/mnt/other2 row 'move unattended to secondary' f "sh/l/$n.txt"; done | list
+    run_moves
+    holds disk1 sh sh/l sh/l/a.txt sh/l/b.txt
+    check "the Secondary pool's copies stay separate" "1 1" "$(stat -c %h /mnt/other2/sh/l/a.txt /mnt/other2/sh/l/b.txt | paste -sd' ')"
+    log_has 'Left where they are, as their copies on the secondary are separate files, not hardlinks of one: "/mnt/disk1/./sh/l/a.txt" "/mnt/disk1/./sh/l/b.txt"'
+    counter NOTMOVEDFILES 2
+
     begin "a misplaced file is left when its Secondary pool holds a file where its folder goes ($tool)" movefilesTool "$tool"
     mk disk1 sh/x/f.txt
     mkdir -p /mnt/other2/sh && printf 'shown\n' >/mnt/other2/sh/x
