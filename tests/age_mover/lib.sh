@@ -28,7 +28,8 @@ if [ "$(id -u)" = 0 ]; then
     mkdir -p /usr/libexec/unraid
     cat >/usr/libexec/unraid/move <<'EOF'
 #!/bin/bash
-# stand-in for Unraid's move: a name on the cache goes to the array (/mnt/user0), one on /mnt/other stays, any other to the cache.
+# stand-in for Unraid's move: a name on the cache goes to the array (/mnt/user0), one on /mnt/other stays unless its share
+# uses that pool, any other goes to the cache.
 # A file is copied, as across disks, so names of one inode stay linked only when they come in the same run.
 declare -A linked
 while IFS= read -r p; do
@@ -36,8 +37,9 @@ while IFS= read -r p; do
     root=${p#/mnt/} root=${root%%/*}
     rel=${p#/mnt/"$root"/} to=/mnt/cache
     [ "$root" = cache ] && to=/mnt/user0
-    # as Unraid 7.4.1's move (probed 2026-12-16): a name on a pool its share does not use, as /mnt/other for every test share, stays
-    if [ "$root" = other ]; then
+    # a name on /mnt/other stays unless its share names that pool, as Unraid 7.4.1's move (probed 2026-12-16) leaves a
+    # file on a pool its share does not use
+    if [ "$root" = other ] && ! grep -qsE '^shareCachePool2?="other"' "/boot/config/shares/${rel%%/*}.cfg"; then
         echo "move: $p No such file or directory"
         continue
     fi
@@ -305,7 +307,7 @@ fresh() {
 begin() {
     CASE=$1
     shift
-    rm -rf "${ROOTS[@]}" "$SOFTSTOPFILE" "$PAUSEFILE" "$T/row_error" "$T/zfs" "$T/zfs".* "$T/after_rsync" "$T/bin/rsync" \
+    rm -rf "${ROOTS[@]}" "$SOFTSTOPFILE" "$PAUSEFILE" "$T/row_error" "$T/zfs" "$T/zfs".* "$T/after_rsync" "$T/bin/rsync" /boot/config/shares \
         "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot" \
         "$SYNC_RECORD_UNTRUSTED" "$T/fstypes" "$RESYNC_KEPT" "$RESYNC_KEPT.new"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
@@ -364,7 +366,7 @@ mk() {
 }
 
 # row <action> <type> <share/path> [links inode mtime]: the planner's row for the name, stat'd where it is now; the
-# planner reads the array by disk, so a row from the secondary comes from /mnt/disk1 or /mnt/disk2
+# planner reads the array by disk, so a row from the secondary comes from /mnt/disk1 or /mnt/disk2. ROW_FROM/ROW_TO: other storages
 row() {
     local from to p m i n s
     case "$1" in
@@ -374,6 +376,7 @@ row() {
     "move unattended to primary") from=/mnt/other to=/mnt/cache ;;
     *) from=/mnt/other to=/mnt/user0 ;;
     esac
+    from=${ROW_FROM:-$from} to=${ROW_TO:-$to}
     for p in "$from/$3" "/mnt/other/$3" ""; do [ -e "$p" ] && break; done
     [ -n "$p" ] || { echo "row: no $3 under $from or /mnt/other" | tee -a "$T/row_error" >&2; return 1; }
     read -r m i n s < <(stat -c '%Y %d:%i %h %s' "$p")

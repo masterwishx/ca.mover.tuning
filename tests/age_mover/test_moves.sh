@@ -118,6 +118,41 @@ for tool in rsync move; do
         log_lacks 'Did not arrive'
     done
 
+    # a pool-to-pool share's misplaced file on an array disk: the share shows the copy on its Secondary pool
+    begin "a misplaced file moves onto a Secondary pool ($tool)" movefilesTool "$tool"
+    mk disk1 sh/x/f.txt
+    mkdir -p /mnt/other2
+    ROW_FROM=/mnt/disk1 ROW_TO=/mnt/other2 row 'move unattended to secondary' f sh/x/f.txt | list
+    run_moves
+    holds disk1 sh sh/x
+    holds other2 sh sh/x sh/x/f.txt
+    counter MOVEDFILES 1
+
+    begin "a misplaced file is left beside a different file on a Secondary pool, and Notify errors only hears of it ($tool)" \
+        movefilesTool "$tool" notify errorsOnly
+    mk disk1 sh/x/f.txt
+    mkdir -p /mnt/other2/sh/x && printf 'shown\n' >/mnt/other2/sh/x/f.txt
+    ROW_FROM=/mnt/disk1 ROW_TO=/mnt/other2 row 'move unattended to secondary' f sh/x/f.txt | list
+    run_moves
+    content_is /mnt/other2/sh/x/f.txt shown
+    content_is /mnt/disk1/sh/x/f.txt x
+    log_has 'Left where it is: "/mnt/disk1/sh/x/f.txt" differs from what is already at "/mnt/other2/sh/x/f.txt", which the share shows; remove the copy you do not want'
+    counter SECONDARYCONFLICTFILES 1
+    counter PRIMARYCONFLICTFILES 0
+    counter MOVEDFILES 0
+    reportTotals
+    notices 'warning|1 files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
+
+    begin "a misplaced file is left when its Secondary pool holds a file where its folder goes ($tool)" movefilesTool "$tool"
+    mk disk1 sh/x/f.txt
+    mkdir -p /mnt/other2/sh && printf 'shown\n' >/mnt/other2/sh/x
+    ROW_FROM=/mnt/disk1 ROW_TO=/mnt/other2 row 'move unattended to secondary' f sh/x/f.txt | list
+    run_moves
+    content_is /mnt/other2/sh/x shown
+    content_is /mnt/disk1/sh/x/f.txt x
+    log_has 'Left where it is, as the secondary holds a file or a link at "/mnt/other2/sh/x", where the mover needs a folder: "/mnt/disk1/sh/x/f.txt"'
+    counter MOVEDFILES 0
+
     begin "an unattended folder moved to the primary ($tool)" movefilesTool "$tool"
     mkdir -p /mnt/other/sh/e
     row 'move unattended to primary' d sh/e | list
