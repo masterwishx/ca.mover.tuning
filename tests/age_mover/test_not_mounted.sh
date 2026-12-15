@@ -3,8 +3,6 @@
 # the share, with one notice a run for each, and moves nothing to or from it; a primary pool removed from the server keeps its
 # advice.
 . "$(dirname "$0")/lib.sh"
-# run.sh keeps $T across files: another file's shares would be skipped here too
-rm -f "$T"/shares/*.cfg
 
 yes1='shareUseCache="yes"\nshareCachePool="cache"'
 notice_of() { echo "warning|$1 is not mounted: Mover Tuning skips the shares that use it and moves none of their files."; }

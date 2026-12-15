@@ -402,5 +402,6 @@ wait "$stale" "$holder" 2>/dev/null
 rm -f "$PIDFILE" "$SCRIPTS_PIDFILE"
 
 check "no temporary file is left beside the states" "" "$(leftovers "${WATCHDOGSTAMP%/*}")"
-rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini
+# run.sh keeps $T for the next test file: the share loop there would take these shares
+rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini "$T/shares"/*.cfg
 finish
