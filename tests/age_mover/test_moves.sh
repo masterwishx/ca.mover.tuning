@@ -442,6 +442,70 @@ counter MOVEDFILES 0
 counter NOTMOVEDFILES 1
 log_has 'Still on the source after the move: "/mnt/cache/sh/h/a.txt"'
 
+# a name that left the cache during rsync's copy: its copy goes from the array while the file keeps a name on the cache
+# (another of its group's, or a rename found by its inode), else stays, said
+for change in group-deleted renamed deleted; do
+    begin "a file whose name was $change during its move leaves a copy of that name on the array only if no name is left (rsync)" movefilesTool rsync
+    mk cache sh/h/a.txt
+    if [ "$change" = group-deleted ]; then
+        ln /mnt/cache/sh/h/a.txt /mnt/cache/sh/h/b.txt
+        { row 'move from primary' f sh/h/a.txt; row 'move from primary' f sh/h/b.txt; } | list
+        after_first_rsync 'rm /mnt/cache/sh/h/b.txt'
+    else
+        row 'move from primary' f sh/h/a.txt | list
+        case $change in
+        renamed) after_first_rsync 'mkdir /mnt/cache/sh/k && mv /mnt/cache/sh/h/a.txt /mnt/cache/sh/k/c.txt' ;;
+        *) after_first_rsync 'rm /mnt/cache/sh/h/a.txt' ;;
+        esac
+    fi
+    run_moves
+    counter NOTMOVEDFILES 0
+    case $change in
+    group-deleted)
+        array_is sh sh/h sh/h/a.txt
+        links 1 sh/h/a.txt
+        cache_is sh sh/h
+        counter MOVEDFILES 1
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/cache/sh/h/b.txt"'
+        ;;
+    renamed)
+        array_is sh sh/h
+        cache_is sh sh/h sh/k sh/k/c.txt
+        counter MOVEDFILES 0
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/cache/sh/h/a.txt"'
+        ;;
+    *)
+        array_is sh sh/h sh/h/a.txt
+        cache_is sh sh/h
+        counter MOVEDFILES 1
+        log_has 'Gone from the source during its move: its copy "/mnt/user0/sh/h/a.txt" stays, so remove it there if that name was deleted or renamed: "/mnt/cache/sh/h/a.txt"'
+        ;;
+    esac
+done
+
+# a name gone as rsync starts leaves no copy: counted as gone, and an older file at its place on the array is no copy to
+# tell of
+for there in nothing older; do
+    begin "a file gone as rsync starts counts as gone during its turn, with $there on the array (rsync)" movefilesTool rsync
+    mk cache sh/h/a.txt
+    [ "$there" = nothing ] || { mk user0 sh/h/a.txt && printf 'old file\n' >/mnt/user0/sh/h/a.txt; }
+    row 'move from primary' f sh/h/a.txt | list
+    # shellcheck disable=SC2016 # the stand-in expands its own $@
+    standin rsync 's=${@: -2:1}; [ ! -f "$s" ] || rm -f "$s"'
+    run_moves
+    if [ "$there" = nothing ]; then
+        gone /mnt/user0/sh/h/a.txt
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/cache/sh/h/a.txt"'
+    else
+        content_is /mnt/user0/sh/h/a.txt 'old file'
+    fi
+    counter NOTMOVEDFILES 0
+    log_lacks 'its copy'
+done
+
 # folder rows are never grouped: two with one inode and mtime each move
 begin "folder rows sharing inode and mtime across shares"
 mkdir -p /mnt/cache/sh1/e /mnt/cache/sh2/e

@@ -136,7 +136,8 @@ row 'move from secondary' f sh/p/f.txt | list
 standin rsync 's=${@: -2:1}; [ ! -f "$s" ] || rm -f "$s"'
 run_moves
 cache_is sh sh/p
-log_has 'Gone from the source before its turn: "/mnt/disk1/sh/p/f.txt"'
+log_has 'Gone from the source during its turn: "/mnt/disk1/sh/p/f.txt"'
+log_lacks 'its copy'
 counter VANISHEDFILES 1
 counter NOTMOVEDFILES 0
 
@@ -291,8 +292,8 @@ run_moves
 content_is /mnt/cache/sh/p/f.txt x more
 counter MOVEDFILES 1
 
-# the source changes during the second filesystem's copy, so b.txt's source goes and a.txt's copy, linked before, stays
-start "a group's copy linked before its source changed stays when another name of the group left the source, and says so"
+# the source changes during the second filesystem's copy: no source goes, and the copy linked before goes again
+start "a group whose file changed during its second filesystem's copy stays whole on the secondary"
 mk disk1 sh/p/a.txt
 mkdir -p /mnt/disk1/sh/q /mnt/cache/sh/q
 ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/q/b.txt
@@ -303,13 +304,25 @@ standin rsync 'case "${@: -1}" in /mnt/cache/sh/q/.ca.mover.tuning.*) printf "mo
 run_moves
 rm -f "$T/bin/rsync"
 hash -r
-cache_is sh sh/p sh/p/a.txt sh/q sh/q/b.txt
-holds disk1 sh sh/p sh/p/a.txt sh/q
-content_is /mnt/cache/sh/p/a.txt x
-content_is /mnt/cache/sh/q/b.txt x more
+cache_is sh sh/p sh/q
+holds disk1 sh sh/p sh/p/a.txt sh/q sh/q/b.txt
 content_is /mnt/disk1/sh/p/a.txt x more
-log_has 'Changed while being copied, and its outdated copy on the primary stays, as another name of its group left the source: the share shows "/mnt/cache/sh/p/a.txt" until you remove it; the newer file stays at "/mnt/disk1/sh/p/a.txt"'
-log_has 'Still on the source after the move: "/mnt/disk1/sh/p/a.txt"'
+log_has 'Changed while being copied, left for a later run: "/mnt/disk1/sh/p/a.txt"'
+log_has 'Changed while being copied, left for a later run: "/mnt/disk1/sh/q/b.txt"'
+
+# a write between the two sources' removal: a.txt's source went, so b.txt's copy, linked before, stays
+start "a group's copy linked before its source changed stays when another name of the group left the source, and says so"
+mk disk1 sh/p/a.txt
+ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/b.txt
+{ row 'move from secondary' f sh/p/a.txt; row 'move from secondary' f sh/p/b.txt; } | list
+standin rm 'case " $* " in *" /mnt/disk1/sh/p/a.txt "*) printf "more\n" >>/mnt/disk1/sh/p/b.txt ;; esac'
+run_moves
+cache_is sh sh/p sh/p/a.txt sh/p/b.txt
+holds disk1 sh sh/p sh/p/b.txt
+content_is /mnt/cache/sh/p/b.txt x
+content_is /mnt/disk1/sh/p/b.txt x more
+log_has 'Changed while being copied, and its outdated copy on the primary stays, as another name of its group left the source: the share shows "/mnt/cache/sh/p/b.txt" until you remove it; the newer file stays at "/mnt/disk1/sh/p/b.txt"'
+log_has 'Still on the source after the move: "/mnt/disk1/sh/p/b.txt"'
 
 # the in-use helper gives no answer (exit 2) for the copy on the primary, which filesInUse treats as in use
 start "an outdated copy on the primary whose in-use check gave no answer stays, and says its check gave none"
@@ -420,6 +433,96 @@ holds disk1 sh sh/p sh/p/a.txt sh/p/c.txt
 cache_is sh sh/p
 counter LINKEDFILES 2
 log_has "Gained a name outside this run's plan during its move (2 names, 1 planned), left for a later run: \"/mnt/disk1/./sh/p/a.txt\""
+
+# a name gone from the array during the copy: its copy on the primary goes while the file keeps a name on the array
+# (another of its group's, or a rename found by its inode), else stays, said
+for change in group-deleted group-deleted-inuse renamed deleted; do
+    start "a move from secondary whose name was $change during the copy leaves a copy of that name on the primary only if no name is left"
+    mk disk1 sh/p/a.txt
+    gone=a
+    if [ "${change#group-deleted}" != "$change" ]; then
+        gone=b
+        ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/b.txt
+        for n in a b; do row 'move from secondary' f "sh/p/$n.txt"; done | list
+    else
+        row 'move from secondary' f sh/p/a.txt | list
+    fi
+    act="rm /mnt/disk1/sh/p/$gone.txt"
+    [ "$change" != renamed ] || act="mv /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/c.txt"
+    # shellcheck disable=SC2016 # expanded by the stand-in
+    standin ln 'case "${@: -1}" in /mnt/cache/sh/p/'"$gone"'.txt) [ ! -e /mnt/disk1/sh/p/'"$gone"'.txt ] || '"$act"' ;; esac'
+    [ "$change" != group-deleted-inuse ] || for c in perl fuser; do standin "$c" 'case " $* " in *" /mnt/cache/"*) exit 0 ;; esac'; done
+    run_moves
+    rm -f "$T/bin/perl" "$T/bin/fuser"
+    hash -r
+    counter NOTMOVEDFILES 0
+    case $change in
+    group-deleted)
+        cache_is sh sh/p sh/p/a.txt
+        holds disk1 sh sh/p
+        counter MOVEDFILES 1
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/disk1/sh/p/b.txt"'
+        ;;
+    group-deleted-inuse)
+        cache_is sh sh/p sh/p/a.txt sh/p/b.txt
+        holds disk1 sh sh/p
+        log_has 'Gone from the source during its move, and its copy "/mnt/cache/sh/p/b.txt" is in use: remove it there, as the file keeps another name'
+        ;;
+    renamed)
+        cache_is sh sh/p
+        holds disk1 sh sh/p sh/p/c.txt
+        counter MOVEDFILES 0
+        counter VANISHEDFILES 1
+        log_has 'Gone from the source during its turn: "/mnt/disk1/sh/p/a.txt"'
+        ;;
+    *)
+        cache_is sh sh/p sh/p/a.txt
+        holds disk1 sh sh/p
+        counter MOVEDFILES 1
+        log_has 'Gone from the source during its move: its copy "/mnt/cache/sh/p/a.txt" stays, so remove it there if that name was deleted or renamed: "/mnt/disk1/sh/p/a.txt"'
+        ;;
+    esac
+done
+
+# a name already on the primary from an earlier run that left the array during the copy: its copy stays, said
+start "a move from secondary whose name already on the primary was deleted during the copy says its copy stays"
+mk disk1 sh/p/a.txt
+ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/b.txt
+mkdir -p /mnt/cache/sh/p
+cp -p /mnt/disk1/sh/p/b.txt /mnt/cache/sh/p/b.txt
+for n in a b; do row 'move from secondary' f "sh/p/$n.txt"; done | list
+# shellcheck disable=SC2016 # expanded by the stand-in
+standin ln 'case "${@: -1}" in /mnt/cache/sh/p/a.txt) rm -f /mnt/disk1/sh/p/b.txt ;; esac'
+run_moves
+cache_is sh sh/p sh/p/a.txt sh/p/b.txt
+holds disk1 sh sh/p
+log_has 'Gone from the source during its move: its copy "/mnt/cache/sh/p/b.txt" stays, so remove it there if that name was deleted or renamed: "/mnt/disk1/sh/p/b.txt"'
+
+# a group's name gone before its own link gets no copy on the primary, so no line tells of one
+start "a move from secondary whose group's name was deleted before its link tells of no copy"
+mk disk1 sh/p/a.txt
+ln /mnt/disk1/sh/p/a.txt /mnt/disk1/sh/p/b.txt
+for n in a b; do row 'move from secondary' f "sh/p/$n.txt"; done | list
+# shellcheck disable=SC2016 # expanded by the stand-in
+standin ln 'case "${@: -1}" in /mnt/cache/sh/p/a.txt) rm -f /mnt/disk1/sh/p/b.txt ;; esac'
+run_moves
+cache_is sh sh/p sh/p/a.txt
+holds disk1 sh sh/p
+counter VANISHEDFILES 1
+log_has 'Gone from the source during its turn: "/mnt/disk1/sh/p/b.txt"'
+log_lacks 'its copy'
+
+# a write once the copy was made, of the same size within the same second: the source stays and its copy goes again
+start "a move from secondary whose file was rewritten in the second it was copied leaves it on the array"
+mk disk1 sh/p/a.txt
+touch -d '@1700000000.100000000' /mnt/disk1/sh/p/a.txt
+row 'move from secondary' f sh/p/a.txt | list
+after_first_rsync "printf 'y\n' >/mnt/disk1/sh/p/a.txt && touch -d '@1700000000.200000000' /mnt/disk1/sh/p/a.txt"
+run_moves
+content_is /mnt/disk1/sh/p/a.txt y
+cache_is sh sh/p
+log_has 'Changed while being copied, left for a later run: "/mnt/disk1/sh/p/a.txt"'
 
 for mode in no yes; do
     start "a link group whose copies on the primary are separate files stays on the secondary, as linking them would replace one (testmode $mode)" testmode "$mode"
