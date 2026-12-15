@@ -1390,7 +1390,7 @@ _(Show advanced options)_:
 
 <div markdown="1" id="moverAdvancedOptions">
 
-_(Rebalance shares)_:
+_(Move misplaced files)_:
 : <select name='rebalanceShares' size='1'>
 <?=mk_option($cfg['rebalanceShares'],"no",_('No'))?>
 <?=mk_option($cfg['rebalanceShares'],"run-once",_('Run once'))?>
@@ -1398,13 +1398,13 @@ _(Rebalance shares)_:
 </select>
 <input type='hidden' name='#loaded[rebalanceShares]' value='<?=htmlspecialchars($cfg['rebalanceShares'] ?? '', ENT_QUOTES)?>'>
 
-<blockquote class="inline_help">
 :mover_tune_rebalanceshares_plug:
-<p>Moves files from shares to their Primary and/or Secondary storage if they are spread across <strong><em>Unattended Storage</em></strong> (disks/pools not assigned as a share's Primary or Secondary).</p>
-<p>May move older files from <strong><em>Primary->Secondary</em></strong> or <strong><em>Secondary->Primary</em></strong> if allowed (cache:prefer, cache:yes, cache:only) to free up space.</p>
-<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.</p>
+
+> Moves a share's files that are on a disk or pool the share does not use (as after you change its Primary or Secondary storage) to its Primary or Secondary storage. It does not spread files across disks. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
+>
+> <strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.
+
 :end
-</blockquote>
 
 _(Resynchronize all Primary files to Secondary)_:
 : <select name='resynchronizeCache' size='1'>

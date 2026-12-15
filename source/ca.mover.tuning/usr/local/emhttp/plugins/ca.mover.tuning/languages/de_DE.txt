@@ -162,7 +162,7 @@ Plugin mover=Plugin‑Mover
 Plugin thread @ Unraid community=Plugin‑Thread in der Unraid‑Community
 Priority for disk IO=Priorität für Datenträger‑I/O
 Priority for mover process=Priorität für Datenverschiebungs‑Prozess
-Rebalance shares=Freigaben neu verteilen
+Move misplaced files=Falsch abgelegte Dateien verschieben
 Remove stale copies on Secondary=Veraltete Kopien auf dem Sekundärspeicher entfernen
 Reset Mover Tuning to defaults=Mover Tuning auf Standardwerte zurücksetzen?
 Resume=Fortsetzen
@@ -493,9 +493,9 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_rebalanceshares_plug:
-<p>Verschiebt Dateien von Freigaben zu deren Primär‑ und/oder Sekundärspeicher, wenn sie sich auf <strong><em>Unattended Storage</em></strong> befinden (Datenträger/Pools, die nicht als Primär oder Sekundär der Freigabe zugewiesen sind).</p>
-<p>Kann ältere Dateien von <strong><em>Primär→Sekundär</em></strong> oder <strong><em>Sekundär→Primär</em></strong> verschieben, wenn dies erlaubt ist (cache:prefer, cache:yes, cache:only), um Speicherplatz freizugeben.</p>
-<p><strong>Einmal ausführen</strong> steht nach dem Lauf wieder auf <strong>Nein</strong>. Testmodus, ein Stopp oder ein schwerwiegender Fehler lässt die Einstellung unverändert.</p>
+> Verschiebt Dateien einer Freigabe, die auf einem Datenträger oder Pool liegen, den die Freigabe nicht nutzt (etwa nachdem Sie ihren Primär- oder Sekundärspeicher geändert haben), auf ihren Primär- oder Sekundärspeicher. Es verteilt keine Dateien über die Datenträger. Mehr dazu in der <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
+>
+> <strong>Einmal ausführen</strong> steht nach dem Lauf wieder auf <strong>Nein</strong>. Testmodus, ein Stopp oder ein schwerwiegender Fehler lässt die Einstellung unverändert.
 :end
 
 :mover_tune_resynchronizecache_plug:

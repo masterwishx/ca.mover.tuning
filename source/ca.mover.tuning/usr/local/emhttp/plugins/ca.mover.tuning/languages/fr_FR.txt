@@ -162,7 +162,7 @@ Plugin mover=Mover du plugin
 Plugin thread @ Unraid community=Fil du plugin sur la communauté Unraid
 Priority for disk IO=Priorité pour les E/S disque
 Priority for mover process=Priorité pour le processus du mover
-Rebalance shares=Rééquilibrer les parts
+Move misplaced files=Déplacer les fichiers mal placés
 Remove stale copies on Secondary=Supprimer les copies périmées sur le secondaire
 Reset Mover Tuning to defaults=Réinitialiser Mover Tuning aux valeurs par défaut ?
 Resume=Reprendre
@@ -501,9 +501,9 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_rebalanceshares_plug:
-<p>Déplace les fichiers vers leur stockage primaire/secondaire si dispersés sur des disques non assignés.</p>
-<p>Peut déplacer des fichiers anciens pour libérer de l’espace.</p>
-<p><strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé.</p>
+> Déplace les fichiers d’un partage qui se trouvent sur un disque ou un pool que le partage n’utilise pas (par exemple après un changement de son stockage primaire ou secondaire) vers son stockage primaire ou secondaire. Ne répartit pas les fichiers entre les disques. Plus de détails dans le <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
+>
+> <strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé.
 :end
 
 :mover_tune_resynchronizecache_plug:

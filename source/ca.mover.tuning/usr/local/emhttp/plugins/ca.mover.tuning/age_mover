@@ -889,13 +889,13 @@ getMoverSettings() {
 
     if [ -z "$(cfg rebalanceShares)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
-            mvlogger "No Rebalance argument provided, defaulting to no"
+            mvlogger "No Move misplaced files argument provided, defaulting to no"
             cfg_default rebalanceShares no
             REBALANCESHARES="no"
         fi
     else
         REBALANCESHARES=$(cfg rebalanceShares)
-        [ "$REBALANCESHARES" != "no" ] && mvlogger "Rebalance shares: $REBALANCESHARES"
+        [ "$REBALANCESHARES" != "no" ] && mvlogger "Move misplaced files: $REBALANCESHARES"
         [ "$REBALANCESHARES" = "run-once" ] && REBALANCESHARES="yes" && RUN_ONCE_READ+="$config_file|rebalanceShares"$'\n'
     fi
 
@@ -1818,8 +1818,8 @@ createFilteredFilelist() {
         if [ "$SHAREUSECACHE" = "prefer" ]; then
             mvlogger "Moving threshold: $PREFER_MOVINGPCTTHRESHOLD% ($(bytes_to_human $MOVESIZETHRESH)) ; Filling up threshold: $PREFER_FILLUPPCTLIMIT% ($(bytes_to_human $PRIMARYSIZETHRESH))"
             if [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
-                mvlogger "Mover action: $SECONDARYSTORAGENAME->$PRIMARYSTORAGENAME (cache:prefer). Rebalance shares option is selected"
-                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME or $SECONDARYSTORAGENAME. They will be rebalanced back to these."
+                mvlogger "Mover action: $SECONDARYSTORAGENAME->$PRIMARYSTORAGENAME (cache:prefer). Move misplaced files is on"
+                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME or $SECONDARYSTORAGENAME. They will be moved to these."
             elif [ "$POOLPCTUSED" -lt "$PREFER_FILLUPPCTLIMIT" ]; then
                 mvlogger "Mover action: $SECONDARYSTORAGENAME->$PRIMARYSTORAGENAME (cache:prefer). Pool is below priming threshold percentage: $POOLPCTUSED% < $PREFER_FILLUPPCTLIMIT%."
                 mvlogger "=> Will smart move newest files from $SECONDARYSTORAGENAME to $PRIMARYSTORAGENAME until threshold."
@@ -1828,8 +1828,8 @@ createFilteredFilelist() {
             mvlogger "Moving threshold: $MOVINGPCTTHRESHOLD% ($(bytes_to_human $MOVESIZETHRESH)) ; Freeing threshold: $FREEINGPCTLIMIT% ($(bytes_to_human $PRIMARYSIZETHRESH))"
             [ $overrideFlag = 1 ] && warn_freeing_above_moving
             if [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
-                mvlogger "Mover action: $PRIMARYSTORAGENAME->$SECONDARYSTORAGENAME (cache:yes). Rebalance shares option is selected"
-                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME or $SECONDARYSTORAGENAME. They will be rebalanced to $SECONDARYSTORAGENAME."
+                mvlogger "Mover action: $PRIMARYSTORAGENAME->$SECONDARYSTORAGENAME (cache:yes). Move misplaced files is on"
+                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME or $SECONDARYSTORAGENAME. They will be moved to $SECONDARYSTORAGENAME."
             fi
             # the files on the primary follow the thresholds whether or not misplaced files are rebalanced
             if syncedPass; then
@@ -1844,7 +1844,7 @@ createFilteredFilelist() {
                 if [ "$SYNCHRONIZECACHE" = "yes" ]; then
                     mvlogger "=> No file will be moved from $PRIMARYSTORAGENAME but share processed as Synchronize Primary->Secondary option is set"
                 elif [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
-                    mvlogger "=> No file will be moved from $PRIMARYSTORAGENAME but share processed as Rebalance shares option is selected"
+                    mvlogger "=> No file will be moved from $PRIMARYSTORAGENAME but share processed as Move misplaced files is on"
                 else
                     mvlogger "=> Skipping"
                     continue
@@ -1858,8 +1858,8 @@ createFilteredFilelist() {
             [ "$SYNCHRONIZECACHE" = "yes" ] && [ "$((SYNC_SIZE))" -gt 0 ] && ! syncedPass && mvlogger "Sync Size: only files smaller than ${SYNC_SIZE} MiB are synced"
         elif [ "$SHAREUSECACHE" = "only" ]; then
             if [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
-                mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:only). Rebalance shares option is selected"
-                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME. They will be rebalanced to $PRIMARYSTORAGENAME"
+                mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:only). Move misplaced files is on"
+                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME. They will be moved to $PRIMARYSTORAGENAME"
             else
                 # Check if there's only one share in the cache pool; a ZFS pool's .zfs is none
                 zfsSnapdirPrunes POOL_PRUNES "/mnt/$PRIMARYSTORAGENAME"
@@ -1902,8 +1902,8 @@ createFilteredFilelist() {
             fi
         elif [ "$SHAREUSECACHE" = "no" ]; then
             if [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ]; then
-                mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:no). Rebalance shares option is selected"
-                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME. They will be rebalanced to $PRIMARYSTORAGENAME"
+                mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:no). Move misplaced files is on"
+                mvlogger "=> Files detected in $UNATTENDEDSTORAGE instead of $PRIMARYSTORAGENAME. They will be moved to $PRIMARYSTORAGENAME"
             else
                 mvlogger "Mover action: no action, only $PRIMARYSTORAGENAME used (cache:no)."
                 mvlogger "=> Skipping"
@@ -1975,7 +1975,7 @@ createFilteredFilelist() {
         if [ "$MOVE_ALL" = "no" ]; then
             if [ "$SIZE" -gt 0 ] && [ "$KEEP_PRIMARY" = 1 ]; then
                 mvlogger "Move Size not applied: no file is moved from $PRIMARYSTORAGENAME$([ "$SYNCHRONIZECACHE" = "yes" ] && echo ", so every file is a candidate for syncing")"
-                [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ] && mvlogger "=> Nor does it limit rebalancing: files on $UNATTENDEDSTORAGE are rebalanced whatever their size"
+                [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ] && mvlogger "=> Nor does it limit Move misplaced files: files on $UNATTENDEDSTORAGE move whatever their size"
             elif [ "$SIZE" -gt 0 ] && [ "$SHAREUSECACHE" = "yes" ]; then
                 # as with the age: find leaving the smaller files out would hide them from syncing and part a hardlink group
                 MOVE_MIN=$SIZE
@@ -3455,10 +3455,10 @@ decideMoveActions() {
             mvlogger "- $TOTALSECONDARYFOLDERS empty folders will then be moved from secondary to primary"
         fi
         if [ "$TOTALUNATTENDEDFILES" -gt 0 ]; then
-            mvlogger "- $TOTALUNATTENDEDFILES files from unattended storage and representing $(bytes_to_human $TOTALUNATTENDEDSIZE) will then be rebalanced from unattended shares to primary and/or secondary"
+            mvlogger "- $TOTALUNATTENDEDFILES files from unattended storage and representing $(bytes_to_human $TOTALUNATTENDEDSIZE) will then be moved to primary or secondary storage"
         fi
         if [ "$TOTALUNATTENDEDFOLDERS" -gt 0 ]; then
-            mvlogger "- $TOTALUNATTENDEDFOLDERS empty folders from unattended storage will then be rebalanced from unattended shares to primary and/or secondary"
+            mvlogger "- $TOTALUNATTENDEDFOLDERS empty folders from unattended storage will then be moved to primary or secondary storage"
         fi
         warnMinimumFreeSpace
     else
@@ -5519,7 +5519,7 @@ movesynced() {
     anySync || exit 0
     SYNCED_PASS=yes
     openRun
-    mvlogger "Before Unraid's move, which leaves a file whose copy is already on the secondary storage: this run moves the files of the cache:yes shares that synchronize, whatever the filters and thresholds; it synchronizes and rebalances nothing, removes no stale copy and resets no Run once setting"
+    mvlogger "Before Unraid's move, which leaves a file whose copy is already on the secondary storage: this run moves the files of the cache:yes shares that synchronize, whatever the filters and thresholds; it synchronizes nothing, moves no misplaced file, removes no stale copy and resets no Run once setting"
     planAndMove
     closeRun
     [ ! -e "$SOFTSTOPFILE" ] || soft=1
