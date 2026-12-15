@@ -79,7 +79,7 @@ First it checks if it's valid for this script run: there must be a cache disk pr
 Next, it checks each of the top-level directories (shares) on the cache disk.
 For all shares with the 'Use Cache' setting set to "prefer" or "yes", we use 'find' to create a filtered file list of that share directory.
 For all shares with the 'Use Cache' setting set to "only", we use 'du' or 'zfs list' to get the total size of that share directory.
-A share whose pool, or the array, is not mounted is skipped and none of its files move. With **Notify** set to **Yes**, a run sends one warning notice for each pool (or the array) it finds not mounted.
+A share whose pool, or the array, is not mounted is skipped and none of its files move. A run sends one warning notice for each pool (or the array) it finds not mounted when **Notify** is set to **Yes**, or to **Moved Only** and the run moves something.
 
 The list is sorted by pool, "Use cache", newest file first, and file inode. This gives priority for space on the Primary pool to "cache only" shares, then to "cache prefer" shares, whose newest files move from Secondary to Primary up to the fill-up level, and last to "cache yes" shares, whose files move from Primary to Secondary in the Move order (oldest first by default).
 Please note that if the age setting is set to something other than "Auto (smart cache)", this script is actually dumb: it does not check for size and free space and relies on your own calculations.
