@@ -146,7 +146,12 @@ With **Move misplaced files** set to **Yes** or **Run once** (Settings → Sched
 
 With **Move files tool** set to **Move**, Unraid's tool picks the place from the share's settings.
 
-A file the share's filters leave out of the run (age, size, ignore lists, hidden files) stays where it is too. It does not spread files across disks: for a file that goes to the array, the share's allocation method picks the disk. The log calls the disks and pools it moves from "unattended storage".
+Some of the share's filters keep a misplaced file where it is:
+
+- Age, for every share. Minimum size too, except for a cache:yes share below its moving threshold.
+- The ignore list, ignored file types and hidden files, for cache:yes and cache:prefer shares only.
+
+A cache:yes share above its **Move All** percentage moves them whatever the filters. Moving misplaced files does not spread files across disks: for a file that goes to the array, the share's allocation method picks the disk. The log calls the disks and pools it moves from "unattended storage".
 
 ## Changelog
 
