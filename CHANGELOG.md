@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- README: the folders a run moves names out of keep their dates (69ca134)
+- Keep the dates of the folders a run moves names out of (e131225)
+- Give the age_mover tests 30 minutes in CI, as both logging passes now take 16 to over 20 (a16ecc5)
+- Apply the age and Move Size in the planner for every cache mode (1ffc2e8)
+
 ## 2026.12.16a (beta)
 
 - feat: Synchronize records its copies, so a renamed file or one copied in with an old date syncs again. (chodeus)
