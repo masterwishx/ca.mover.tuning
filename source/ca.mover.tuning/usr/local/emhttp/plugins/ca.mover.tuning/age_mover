@@ -180,8 +180,8 @@ declare -A POOL_FSTYPE_CACHE=()
 declare -A VIEW_DROPPED=()
 declare -A TEST_SYNCED=()
 declare -A TEST_ORIGIN=()
-# per cache:yes share, from createFilteredFilelist: "name|keeps its primary files|sync size limit in bytes|move age in days|move size
-# minimum in bytes|move all (0/1)" lines for decideMoveActions
+# per share whose files createFilteredFilelist lists: "name|keeps its primary files|sync size limit in bytes|move age in days|move
+# size minimum in bytes|move all (0/1)|list time" lines for decideMoveActions
 SHARE_PLAN_RULES=""
 # per share whose files createFilteredFilelist lists: "primary|secondary|mode" lines; when they differ, decideMoveActions checks the ways
 # of each hardlink group's names
@@ -1808,7 +1808,7 @@ createFilteredFilelist() {
 
         mvlogger "Share Information: Name: $SHARENAME - Path: $PRIMARY_SHAREPATH"
 
-        # set for a cache:yes share below its moving threshold; reset here because the Move Size block reads it for every share
+        # set for a cache:yes share below its moving threshold; reset here because SHARE_PLAN_RULES carries it for every share
         KEEP_PRIMARY=0
 
         # Move All (cache:yes shares only) above its threshold, or the run before Unraid's move, moves everything: none of the
@@ -1946,48 +1946,23 @@ createFilteredFilelist() {
         # a temporary copy an earlier run left goes to removeStaleTemps, never to the list
         FINDSTR+=" \( -not \( -type f -name '$(installTmpName '??????')' \) -o -fprint0 \"\$STALE_TEMPS\" -false \)"
 
-        # the list time, picked as the age test below picks it: the change time (CTIME), else the access time (ATIME), else the modification time
+        # the list time, by which the planner judges the age: the change time (CTIME), else the access time (ATIME), else the modification time
         LISTTIME=%T@
         [ "$ATIME" == "yes" ] && LISTTIME=%A@
         [ "$CTIME" == "yes" ] && LISTTIME=%C@
-        # Add Age variables to find string
+        # the planner applies the age and Move Size, never find: a file find left out could not sync, and the planner keeps a
+        # hardlink group whole when one of its shares keeps it
         MOVE_AGE=0
-        if [ "$MOVE_ALL" = "no" ] && [ "$AGE" -ge 1 ] && [ "$SHAREUSECACHE" = "yes" ]; then
-            # find leaving younger files out would hide them from syncing and part a hardlink group across shares: the planner keeps them
+        if [ "$MOVE_ALL" = "no" ] && [ "$AGE" -ge 1 ]; then
             MOVE_AGE=$AGE
             mvlogger "Age applied when planning: files younger than ${AGE} days stay where they are"
-        elif [ "$MOVE_ALL" = "no" ] && [ "$AGE" -ge 1 ]; then
-            mvlogger "Adding Age"
-            RAGE=$((AGE - 1))
-            # Use change time, access time or modification time according to settings
-            if [ "$CTIME" == "yes" ]; then
-                mvlogger "Age (change time) ${AGE}"
-                FINDSTR="${FINDSTR} -ctime +${RAGE}"
-            elif [ "$ATIME" == "yes" ]; then
-                mvlogger "Age (access time) ${AGE}"
-                FINDSTR="${FINDSTR} -atime +${RAGE}"
-            else
-                mvlogger "Age (modification time) ${AGE}"
-                FINDSTR="${FINDSTR} -mtime +${RAGE}"
-            fi
         fi
-
-        # Add Size to find string
         MOVE_MIN=0
-        if [ "$MOVE_ALL" = "no" ]; then
-            if [ "$SIZE" -gt 0 ] && [ "$KEEP_PRIMARY" = 1 ]; then
-                mvlogger "Move Size not applied: no file is moved from $PRIMARYSTORAGENAME$([ "$SYNCHRONIZECACHE" = "yes" ] && echo ", so every file is a candidate for syncing")"
-                [ "$REBALANCESHARES" = "yes" ] && [ -n "$UNATTENDEDSTORAGE" ] && mvlogger "=> Nor does it limit Move misplaced files: files on $UNATTENDEDSTORAGE move whatever their size"
-            elif [ "$SIZE" -gt 0 ] && [ "$SHAREUSECACHE" = "yes" ]; then
-                # as with the age: find leaving the smaller files out would hide them from syncing and part a hardlink group
-                MOVE_MIN=$SIZE
-                mvlogger "Move Size applied when planning: files of ${SIZE} MiB or less stay where they are"
-            elif [ "$SIZE" -gt 0 ]; then
-                mvlogger "Adding Move Size: ${SIZE} MiB"
-                FINDSTR="$FINDSTR -size +${SIZE}M"
-            fi
+        if [ "$MOVE_ALL" = "no" ] && [ "$SIZE" -gt 0 ]; then
+            MOVE_MIN=$SIZE
+            mvlogger "Move Size applied when planning: files of ${SIZE} MiB or less stay where they are"
         fi
-        [ "$SHAREUSECACHE" = "yes" ] && SHARE_PLAN_RULES+="$SHARENAME|$KEEP_PRIMARY|$((SYNC_SIZE * 1048576))|$MOVE_AGE|$((MOVE_MIN * 1048576))|$([ "$MOVE_ALL" = "yes" ] && echo 1 || echo 0)|$LISTTIME"$'\n'
+        SHARE_PLAN_RULES+="$SHARENAME|$KEEP_PRIMARY|$((SYNC_SIZE * 1048576))|$MOVE_AGE|$((MOVE_MIN * 1048576))|$([ "$MOVE_ALL" = "yes" ] && echo 1 || echo 0)|$LISTTIME"$'\n'
         SHARE_STORAGES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHAREUSECACHE"$'\n'
 
         # Add Ignore Hidden Files to find string
@@ -3111,9 +3086,9 @@ decideMoveActions() {
         function unrecorded(share, size) { return use_record && may_sync(share, size) && !(record_key() in recorded) }
         # mirrors the key syncRecordCopyNote writes: secondary storage, then the path below the pool
         function record_key(   p) { p = full_path(); return $2 substr(p, index(substr(p, 6), "/") + 5) }
-        # whether the move size or age left to the planner keeps a file of that size and list time where it is (find listed
-        # only the larger and older files)
-        function kept_back(share, size, t) { return (move_min[share] && size <= move_min[share]) || (move_age[share] && now - t < move_age[share]) }
+        # whether the age or Move Size of share keeps the name of this row, of that size and list time, where it is; a folder goes by
+        # its age only, as its own size is that of its entry list
+        function kept_back(share, size, t) { return (move_min[share] && $12 == "f" && size <= move_min[share]) || (move_age[share] && now - t < move_age[share]) }
         # where the name of this row, on storage pool, is for its share: its primary, its secondary (the array as its disks), or
         # other storage, which only Rebalance moves from
         function place(pool) { return pool == $1 ? "primary" : (pool == "user" || pool == $2 || ($2 == "user0" && pool ~ /^disk[0-9]+$/)) ? "secondary" : "unattended" }
@@ -3124,8 +3099,9 @@ decideMoveActions() {
             if ($4 == "yes") return w "|yes|" $2
             return w "|" $4 "|" $1 (($4 == "prefer" && w == "unattended") ? "|" $2 : "")
         }
-        # a hardlink group moves whole or not at all: its later names take the action of its first name, as the threshold, age
-        # or size of their share can differ; names of one way (first pass) have one place and destination
+        # a hardlink group moves whole or not at all: its later names take the action of its first name, as the threshold of
+        # their share can differ (the first pass keeps it by the age or size of any share); names of one way have one place and
+        # destination
         function as_group(action) {
             if ($10 < 2 || $4 == "skipped" || $4 == "split") return action
             if (!(group in group_action)) group_action[group] = action
@@ -3192,7 +3168,8 @@ decideMoveActions() {
         }
 
         # first pass: the names of a hardlink group (one file: storage, links, device:inode, mtime) can sit in several shares; one whose
-        # names go different ways stays whole (split), and in cache:yes shares it keeps its primary files or is synced if one share would
+        # names go different ways stays whole (split), one the age or size of any of its shares keeps stays, and in cache:yes shares it
+        # keeps its primary files or is synced if one share would
         FNR == 1 && NR > 1 { pass = 2 }
         pass == 1 {
             if (FNR > 1 && $10 > 1 && $4 != "skipped") {
@@ -3201,9 +3178,10 @@ decideMoveActions() {
                 way = route(parts[3])
                 if (!(group in group_route)) group_route[group] = way
                 else if (group_route[group] != way) group_split[group] = 1
+                group_seen[group] = 1
+                if (kept_back($3, $8, $5)) group_back[group] = 1
                 if ($4 == "yes") {
-                    group_seen[group] = 1
-                    if (keep_primary[$3] || kept_back($3, $8, $5)) group_keep[group] = 1
+                    if (keep_primary[$3]) group_keep[group] = 1
                     if (share_syncs($3, $8)) group_sync[group] = 1
                     if (unrecorded($3, $8)) group_unrec[group] = 1
                 }
@@ -3231,8 +3209,8 @@ decideMoveActions() {
 
             # the sync size must judge every name of a hardlink group by its real size: the block below zeroes later names
             file_size = $8
-            # a hardlink group gets one keep-primary and one sync decision whatever share each name is in (first pass),
-            # and its later names take the move decision of its first name (as_group)
+            # a hardlink group gets one age-and-size, one keep-primary and one sync decision whatever share each name is in (first
+            # pass), and its later names take the move decision of its first name (as_group)
             grouped = 0
             if ($10 > 1) {
                 # the identity is that of processTheMoves: storage, links, device:inode and mtime (a share can list a ctime or
@@ -3242,7 +3220,8 @@ decideMoveActions() {
                 # kept where it is, unsynced; decideMoveActions logs these rows
                 if (group in group_split) $4 = "split"
             }
-            keep = grouped ? (group in group_keep) : (keep_primary[$3] || kept_back($3, file_size, $5))
+            back = grouped ? (group in group_back) : kept_back($3, file_size, $5)
+            keep = back || (grouped ? (group in group_keep) : keep_primary[$3])
 
             # Handle hardlinks
             if ($10 > 1) {
@@ -3307,7 +3286,7 @@ decideMoveActions() {
             } else {
                 if (where == "secondary") {
                     # Make decision to move or keep:
-                    action = as_group((!held && (($4 == "only" && REBALANCESHARES == "yes") || ($4 == "prefer" && remaining_bytes_used[$1] <= $6 && (AGE == -1 || AGE >= 0)))) ? "move from secondary" : "keep on secondary")
+                    action = as_group((!held && !back && (($4 == "only" && REBALANCESHARES == "yes") || ($4 == "prefer" && remaining_bytes_used[$1] <= $6 && (AGE == -1 || AGE >= 0)))) ? "move from secondary" : "keep on secondary")
 
                     if (action == "keep on secondary") {
                         source = storage_path
@@ -3328,8 +3307,8 @@ decideMoveActions() {
                     }
                 } else {
                     action = "keep misplaced" #If not on primary nor secondary, file will be tagged misplaced
-                    # a move size or age left to the planner keeps smaller or younger misplaced files where they are, as find left them out before
-                    if (REBALANCESHARES == "yes" && $4 != "skipped" && $4 != "split" && !held && !kept_back($3, file_size, $5)) {
+                    # the age and Move Size keep younger and smaller misplaced files where they are
+                    if (REBALANCESHARES == "yes" && $4 != "skipped" && $4 != "split" && !held && !back) {
                         # a cache:only or cache:no share keeps all its files on its primary
                         action = ($4 == "only" || $4 == "no" || ($4 == "prefer" && remaining_bytes_used[$1] <= $6)) ? "move unattended to primary" : "move unattended to secondary"
                     }

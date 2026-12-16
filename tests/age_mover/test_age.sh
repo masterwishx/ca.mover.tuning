@@ -1,7 +1,7 @@
 #!/bin/bash
-# The age filter and Move Size of a cache:yes share decide moves only: its younger and smaller files stay where they are,
-# and sync when the share synchronizes, through the real share loop, holds, planner and moves; the list keeps each file's
-# modification time for the sync, its device:inode, and its header on its first line.
+# The age filter and Move Size decide moves only, in the planner, for every cache mode: younger and smaller files stay where
+# they are, and a cache:yes share syncs them when it synchronizes, through the real share loop, holds, planner and moves; the
+# list keeps each file's modification time for the sync, its device:inode, and its header on its first line.
 . "$(dirname "$0")/lib.sh"
 ident_cfg
 
@@ -240,11 +240,108 @@ begin "a cache:prefer share's file on the array younger than the age filter stay
 mkdir -p /mnt/cache/sh
 mk disk1 sh/new.txt sh/old.txt
 touch -d '10 days ago' /mnt/disk1/sh/old.txt
-# the age filter leaves new.txt out of a cache:prefer share's list; old.txt's array row goes through the duplicate pass
-ids=$(stat -c '%d:%i %n' /mnt/disk1/sh/old.txt)
-planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/old.txt"
+# both array rows go through the duplicate pass; a cache:prefer share lists its newest first
+ids=$(stat -c '%d:%i %n' /mnt/disk1/sh/new.txt /mnt/disk1/sh/old.txt | LC_ALL=C sort)
+planned "$prefer" "keep on secondary|/mnt/disk1|none|sh/new.txt"$'\n'"move from secondary|/mnt/disk1|/mnt/cache|sh/old.txt"
 listed_ids "$ids"
 holds disk1 sh sh/new.txt
 cache_is sh sh/old.txt
+plan_log_has 'Age applied when planning: files younger than 5 days stay where they are'
+plan_log_lacks 'Adding Age'
+
+begin "with CTIME, a cache:prefer share's file on the array of an old modification time but a new change time stays there" \
+    ctime yes age yes daysold 5
+mkdir -p /mnt/cache/sh
+mk disk1 sh/renamed.txt
+touch -d '10 days ago' /mnt/disk1/sh/renamed.txt
+planned "$prefer" "keep on secondary|/mnt/disk1|none|sh/renamed.txt"
+holds disk1 sh sh/renamed.txt
+cache_is sh
+
+# big <root> <share/path>: a 2 MiB file, over a Move Size of 1 MiB
+big() { mkdir -p "/mnt/$1/${2%/*}" && head -c 2097152 /dev/zero >"/mnt/$1/$2"; }
+
+begin "a cache:prefer share's file on the array of the Move Size or less stays there; a larger one comes to the pool" \
+    sizef yes sizeinM 1
+mkdir -p /mnt/cache/sh
+mk disk1 sh/small.txt
+touch -d '-1 minute' /mnt/disk1/sh/small.txt
+big disk1 sh/big.bin
+planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/big.bin"$'\n'"keep on secondary|/mnt/disk1|none|sh/small.txt"
+holds disk1 sh sh/small.txt
+cache_is sh sh/big.bin
+plan_log_has 'Move Size applied when planning: files of 1 MiB or less stay where they are'
+plan_log_lacks 'Adding Move Size'
+
+begin "Rebalance leaves a cache:only share's misplaced file younger than the age filter where it is, and moves the older one to the pool" \
+    rebalanceShares yes age yes daysold 5
+mkdir -p /mnt/cache/sh
+mk other sh/new.txt sh/old.txt
+touch -d '10 days ago' /mnt/other/sh/old.txt
+planned 'shareUseCache="only"\nshareCachePool="cache"' \
+    "keep misplaced|/mnt/other|none|sh/new.txt"$'\n'"move unattended to primary|/mnt/other|/mnt/cache|sh/old.txt"
+holds other sh sh/new.txt
+cache_is sh sh/old.txt
+plan_log_has 'Warning: 1 files are stored outside their primary or secondary storages and this run leaves them there.'
+
+begin "Rebalance leaves a cache:prefer share's misplaced file younger than the age filter where it is, and moves the older one to the pool" \
+    rebalanceShares yes age yes daysold 5
+mkdir -p /mnt/cache/sh
+mk other sh/new.txt sh/old.txt
+touch -d '10 days ago' /mnt/other/sh/old.txt
+planned "$prefer" "keep misplaced|/mnt/other|none|sh/new.txt"$'\n'"move unattended to primary|/mnt/other|/mnt/cache|sh/old.txt"
+holds other sh sh/new.txt
+cache_is sh sh/old.txt
+
+begin "Rebalance leaves a cache:no share's misplaced file of the Move Size or less where it is, and moves a larger one to the array" \
+    rebalanceShares yes sizef yes sizeinM 1
+mk other sh/small.txt
+touch -d '-1 minute' /mnt/other/sh/small.txt
+big other sh/big.bin
+planned 'shareUseCache="no"\nshareCachePool=""' \
+    "move unattended to primary|/mnt/other|/mnt/user0|sh/big.bin"$'\n'"keep misplaced|/mnt/other|none|sh/small.txt"
+holds other sh sh/small.txt
+array_is sh sh/big.bin
+plan_log_has 'Warning: 1 files are stored outside their primary or secondary storages and this run leaves them there.'
+
+# below its moving threshold the share keeps its pool files; the Move Size still keeps the smaller misplaced one
+begin "Rebalance leaves a cache:yes share's misplaced file of the Move Size or less where it is below the moving threshold too" \
+    rebalanceShares yes movingThreshold 100 sizef yes sizeinM 1
+mkdir -p /mnt/cache/sh
+mk other sh/small.txt
+touch -d '-1 minute' /mnt/other/sh/small.txt
+big other sh/big.bin
+planned "$yes" "keep misplaced|/mnt/other|none|sh/small.txt"$'\n'"move unattended to secondary|/mnt/other|/mnt/user0|sh/big.bin"
+holds other sh sh/small.txt
+array_is sh sh/big.bin
+plan_log_has 'Move Size applied when planning: files of 1 MiB or less stay where they are'
+plan_log_lacks 'Move Size not applied'
+
+# a folder's own size is that of its entry list, not of its files: Move Size is for files, and a folder goes by its age
+begin "with Move Size, a cache:yes share's empty folder moves to the array" movingThreshold 0 freeingThreshold 0 sizef yes sizeinM 1
+mk cache sh/small.txt
+mkdir /mnt/cache/sh/empty
+touch -d '-1 minute' /mnt/cache/sh/empty
+planned "$yes" "move from primary|/mnt/cache|/mnt/user0|sh/empty"$'\n'"keep on primary|/mnt/cache|none|sh/small.txt"
+cache_is sh sh/small.txt
+array_is sh sh/empty
+counter MOVEDFOLDERS 1
+
+begin "with Move Size, a cache:prefer share's empty folder on the array comes to the pool, and its smaller file stays" \
+    sizef yes sizeinM 1
+mkdir -p /mnt/cache/sh
+mk disk1 sh/small.txt
+touch -d '-1 minute' /mnt/disk1/sh/small.txt
+mkdir /mnt/disk1/sh/empty
+planned "$prefer" "move from secondary|/mnt/disk1|/mnt/cache|sh/empty"$'\n'"keep on secondary|/mnt/disk1|none|sh/small.txt"
+cache_is sh sh/empty
+holds disk1 sh sh/small.txt
+
+begin "with Move Size and the age filter, a cache:yes share's empty folder younger than the filter stays on its pool" \
+    movingThreshold 0 freeingThreshold 0 sizef yes sizeinM 1 age yes daysold 5
+mkdir -p /mnt/cache/sh/empty
+planned "$yes" "keep on primary|/mnt/cache|none|sh/empty"
+cache_is sh sh/empty
+array_is
 
 finish
