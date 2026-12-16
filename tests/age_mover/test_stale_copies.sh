@@ -88,6 +88,16 @@ ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(printf '%s\n' 'normal|A total of 1 files and 0 folders representing 2B were successfully moved/synced by Mover Tuning plugin. Elapsed time:  1 sec' \
     'normal|2 copies on the secondary storage of files gone from the primary storage were removed.')"
 
+# unlike a move, the removal takes a file off what the share shows: a scanner that reads folder dates must see it
+begin "a folder a stale copy's removal changes takes the time of the removal" synchronizeCache yes
+kept sh/keep.txt sh/p/k.txt
+stale sh/p/gone.txt
+touch -m -d @1577836800 /mnt/user0/sh/p
+: | list
+prune
+counter STALEREMOVED 1
+check "/mnt/user0/sh/p is dated after 1577836800" yes "$([ "$(stat -c %Y /mnt/user0/sh/p)" -gt 1577836800 ] && echo yes || echo no)"
+
 begin "a copy changed since its sync, one reached through a link and one already gone stay, and leave the record" synchronizeCache yes
 kept sh/keep.txt
 stale sh/changed.txt sh/real/f.txt sh/gone.txt
