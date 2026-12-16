@@ -1,7 +1,8 @@
 #!/bin/bash
 # A hardlink group whose names are in shares with other settings, through the real share loop, holds, planner and moves:
-# it moves whole on its first name's decision, or stays whole, and logged, when its shares would move or sync its names
-# in different ways (processTheMoves moves a group only as one row).
+# it moves whole on its first name's decision, stays whole when the age filter or Move Size of any of its shares keeps it,
+# or stays whole, and logged, when its shares would move or sync its names in different ways (processTheMoves moves a group
+# only as one row).
 . "$(dirname "$0")/lib.sh"
 ident_cfg
 
@@ -50,6 +51,18 @@ planned "$prefer" "keep on secondary|/mnt/disk1|none|sh/a.txt"$'\n'"keep on seco
 holds disk1 sh sh/a.txt t t/b.txt
 cache_is sh t
 log_lacks 'Expected 2 files'
+drop_second
+
+# t's age filter keeps its name, sh's has none: the first name, sh's, would move it
+begin "an array hardlink group of two cache:prefer shares of which one keeps it by its age filter stays whole on the array"
+second_share "$prefer" 'age="yes"' 'daysold="5"'
+mkdir -p /mnt/cache/sh /mnt/cache/t
+mk disk1 sh/a.txt
+mkdir -p /mnt/disk1/t && ln /mnt/disk1/sh/a.txt /mnt/disk1/t/b.txt
+planned "$prefer" "keep on secondary|/mnt/disk1|none|sh/a.txt"$'\n'"keep on secondary|/mnt/disk1|none|t/b.txt"
+holds disk1 sh sh/a.txt t t/b.txt
+cache_is sh t
+plan_log_lacks 'some of their hardlinks are not in the list'
 drop_second
 
 # both names are misplaced on pool other: sh's goes to its array, t's to its pool cache
@@ -173,17 +186,17 @@ plan_log_has 'A total of 2 files and 0 folders representing 2B will be moved/syn
 plan_log_lacks "$SPLIT_LINE"
 drop_second
 
-# t's age filter would keep its name, sh's has none: the first name, sh's, decides
-begin "a hardlink group on another pool, of two cache:yes shares of which one keeps it by its age filter, moves whole as its first share decides" \
+# t's age filter keeps its name, sh's has none: the first name, sh's, would move it
+begin "a hardlink group on another pool, of two cache:yes shares of which one keeps it by its age filter, stays whole there" \
     rebalanceShares yes movingThreshold 0 freeingThreshold 0
 second_share 'shareUseCache="yes"\nshareCachePool="other2"' 'age="yes"' 'daysold="5"'
 mkdir -p /mnt/cache/sh /mnt/other2/t
 mk other sh/a.txt
 mkdir -p /mnt/other/t && ln /mnt/other/sh/a.txt /mnt/other/t/b.txt
-planned "$yes" "move unattended to secondary|/mnt/other|/mnt/user0|sh/a.txt"$'\n'"move unattended to secondary|/mnt/other|/mnt/user0|t/b.txt"
-array_is sh sh/a.txt t t/b.txt
-links 2 sh/a.txt
-log_lacks 'Expected 2 files'
+planned "$yes" "keep misplaced|/mnt/other|none|sh/a.txt"$'\n'"keep misplaced|/mnt/other|none|t/b.txt"
+holds other sh sh/a.txt t t/b.txt
+array_is
+plan_log_lacks "$SPLIT_LINE"
 drop_second
 
 finish
