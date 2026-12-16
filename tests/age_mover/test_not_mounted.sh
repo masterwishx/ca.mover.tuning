@@ -5,10 +5,10 @@
 . "$(dirname "$0")/lib.sh"
 
 yes1='shareUseCache="yes"\nshareCachePool="cache"'
-line_of() { echo "$1 is not mounted: Mover Tuning skips the shares that use it and moves none of their files."; }
+line_of() { echo "$1 is not mounted: its shares were skipped"; }
 notice_of() { echo "warning|$(line_of "$1")"; }
 skipped() {
-    plan_log_has "$1 is not mounted: Mover Tuning skips the shares that use it"
+    plan_log_has "$1 is not mounted: Mover Tuning skips the shares that use it and moves none of their files."
     plan_log_lacks 'Consider removing'
 }
 

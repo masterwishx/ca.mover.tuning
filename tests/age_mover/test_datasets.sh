@@ -156,6 +156,7 @@ run_moves
 notices ''
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(notice_text warning '1 files and 0 folders (2B) moved or synchronized in 1 sec. 1 problem.' "• ${HIDDEN#warning|}" '' "$DETAILS")"
+log_has "Clean empty ZFS datasets did not finish for ${HIDDEN#*: }."
 
 # a folder gone by the remount is made again before the mount and looked in; the run looks nowhere else
 begin "Clean ZFS datasets, a file lands in the dataset as zfs unmounts it, and its folder is gone by the remount" \

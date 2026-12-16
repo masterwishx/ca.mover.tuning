@@ -47,8 +47,9 @@ counter NOTMOVEDFILES 0
 counter REMAINING_ARRAY_FILES 0
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 2 files not moved. 1 problem.' \
-    '• 2 files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.' \
+    '• 2 files not moved to Primary: something else is in their place there' \
     '' "$DETAILS")"
+log_has '2 files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
 
 start "a move after one left for a different file during its transfer still moves"
 mk other sh/x/f.txt sh/y/f.txt
@@ -613,7 +614,7 @@ counter MOVEDFILES 1
 counter TOOLERRORFILES 1
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(notice_text warning '1 files and 0 folders (2B) moved or synchronized in 1 sec. 1 problem.' \
-    '• 1 files and 0 folders were moved/synced, but rsync reported errors for them. If Mover Tuning logs its actions, its log has the errors.' '' "$DETAILS")"
+    '• 1 files and 0 folders moved or synchronized, but rsync reported errors' '' "$DETAILS")"
 
 start "a source that cannot be removed after its copy stays, with the error in the log and in a notice" notify errorsOnly
 mk disk1 sh/p/f.txt
@@ -628,7 +629,7 @@ counter MOVEDFILES 0
 counter NOTMOVEDFILES 1
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem.' \
-    '• 1 files and 0 folders representing 2B could not be moved/synced by Mover Tuning plugin.' '' "$DETAILS")"
+    '• 1 files and 0 folders (2B) could not be moved or synchronized' '' "$DETAILS")"
 
 start "a temporary name that cannot be removed is in the log"
 mk disk1 sh/p/f.txt
@@ -984,12 +985,12 @@ planned 'shareUseCache="no"\nshareCachePool=""' "move unattended to primary|/mnt
 content_is /mnt/user0/sh/f.txt x
 holds cache sh
 
-none_notice='warning|Mover Tuning found /mnt/none, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now.'
+none_notice='warning|/mnt/none, a folder in RAM, is not empty: before a reboot, move its files back to their shares, keeping both copies of a file already there'
 start "a file in /mnt/none gives a notice"
 mkdir -p /mnt/none/sh && printf 'x\n' >/mnt/none/sh/f.txt
 warnRamFolder
 notices "$none_notice"
-log_has "${none_notice#warning|}"
+log_has 'Mover Tuning found /mnt/none, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now.'
 for c in empty gone mounted; do
     start "/mnt/none $c gives no notice"
     case $c in

@@ -55,8 +55,9 @@ counter SYNCFAILED 0
 counter REMAINING_CACHE_FILES 0
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem.' \
-    '• 1 files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.' \
+    '• 1 files not synchronized: something else is in their place on Secondary' \
     '' "$DETAILS")"
+log_has '1 files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
 
 begin "a file that arrives in its place on the secondary storage while it is copied keeps that place" synchronizeCache yes
 mk cache sh/c.txt
@@ -559,7 +560,7 @@ mk cache sh/u.txt
 : >"$T/record"
 LOGLEVEL=0 plan sh/u.txt
 log_lacks 'cannot read or update the sync record'
-notices "warning|Warning: cannot read or update the sync record \"$SYNC_RECORD\": this run does not use it to pick files, and records nothing"
+notices "warning|Sync record cannot be read or updated: set Resynchronize all Primary files to Secondary to Run once"
 
 # TOTALS_DUE as start() sets it for a run
 begin "with Notify set to Moved Only, a record that cannot be read gives its notice with the totals of a run that moves something" \
@@ -573,7 +574,7 @@ LOGLEVEL=0 run_moves
 counter MOVEDFILES 1
 ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(notice_text warning "1 files and 0 folders ($(bytes_to_human "$(stat -c %s /mnt/cache/sh/u.txt)")) moved or synchronized in 1 sec. 1 problem." \
-    "• Warning: cannot read or update the sync record \"$SYNC_RECORD\": this run does not use it to pick files, and records nothing" '' "$DETAILS")"
+    "• Sync record cannot be read or updated: set Resynchronize all Primary files to Secondary to Run once" '' "$DETAILS")"
 
 begin "with Notify set to Moved Only, a record that cannot be read gives no notice in a run that moves nothing" \
     synchronizeCache yes notify movedOnly
@@ -1174,9 +1175,10 @@ mk cache sh/n.txt
 mkdir -p "$SYNC_RECORD"
 row 'move from primary' f sh/n.txt | list
 SYNC_RECORD_OK=no
-LOGLEVEL=0 run_moves
+run_moves
 array_is sh sh/n.txt
-notices "warning|Warning: cannot remove the sync record \"$SYNC_RECORD\" or its changes \"$SYNC_RECORD.changes\", which cannot note this run's moves: delete them before the next run"
+notices "warning|Sync record \"$SYNC_RECORD\" not removed: delete it and \"$SYNC_RECORD.changes\" before the next run"
+log_has "Warning: cannot remove the sync record \"$SYNC_RECORD\" or its changes \"$SYNC_RECORD.changes\", which cannot note this run's moves: delete them before the next run"
 
 begin "test mode keeps the copy on the flash drive, and the record's key, when it moves a file" synchronizeCache yes testmode yes
 mk cache sh/m.txt
@@ -1287,9 +1289,10 @@ on_flash
 printf '%s\n' '2|1.0|1.0|user0/sh/m.txt' | gzip >"$SYNC_RECORD_FLASH"
 row 'move from primary' d sh/e | list
 SYNC_RECORD_OK=yes
-LOGLEVEL=0 PATH=$T/keepflash:$PATH run_moves
+PATH=$T/keepflash:$PATH run_moves
 flash_holds user0/sh/m.txt
-notices "warning|Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
+notices "warning|Sync record's copy on the flash drive not removed: after a restart, set Resynchronize all Primary files to Secondary to Run once"
+log_has "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
 
 begin "an empty record removes a copy an earlier run could not" synchronizeCache yes
 mkdir -p /mnt/cache/sh/e "$T/record"

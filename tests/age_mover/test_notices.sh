@@ -12,8 +12,11 @@ EOF
 chmod 755 "$T/bin/logger"
 echo 'version="7.2.0"' >/etc/unraid-version
 export MOVER_RUN_METHOD=cron
-RAM='Mover Tuning found /mnt/none, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now.'
-FAST='/mnt/fast is not mounted: Mover Tuning skips the shares that use it and moves none of their files.'
+# each problem's line in the notice, and in the log
+RAM='/mnt/none, a folder in RAM, is not empty: before a reboot, move its files back to their shares, keeping both copies of a file already there'
+RAM_LOG='Mover Tuning found /mnt/none, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now.'
+FAST='/mnt/fast is not mounted: its shares were skipped'
+FAST_LOG='/mnt/fast is not mounted: Mover Tuning skips the shares that use it and moves none of their files.'
 MOVED='1 files and 0 folders (2B) moved or synchronized in N sec.'
 
 # case <case> [key value]...: share sh, cache:yes, with a.txt on its pool and moved whatever its pool's use
@@ -42,6 +45,8 @@ problems
 started
 holds user0 sh sh/a.txt
 sent "$(notice_text warning "$MOVED 2 problems." "• $RAM" "• $FAST" '' "$DETAILS")"
+log_has "$RAM_LOG"
+log_has "$FAST_LOG"
 
 case_of "a run with nothing wrong: the counts alone, at normal level"
 started
@@ -142,7 +147,7 @@ begin "a folder not moved: the counts name the files and folders not moved"
 MOVEDFILES=0 NOTMOVEDFILES=1 NOTMOVEDFOLDERS=1 NOTMOVEDSIZE=2
 ELAPSED_TIME=' 1 sec' reportTotals >/dev/null
 notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files and 1 folders not moved. 1 problem.' \
-    '• 1 files and 1 folders representing 2B could not be moved/synced by Mover Tuning plugin.' '' "$DETAILS")"
+    '• 1 files and 1 folders (2B) could not be moved or synchronized' '' "$DETAILS")"
 
 begin "a warning among the lines after the problems: the notice is a warning, with no word of details"
 TOTALS_DUE=yes

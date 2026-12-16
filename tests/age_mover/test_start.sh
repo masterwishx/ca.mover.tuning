@@ -16,8 +16,8 @@ printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 export MOVER_RUN_METHOD=cron
 UNRAIDCFGFILE=$T/share.cfg LOGLEVEL=1
 
-# refused <case> <exit status> <log line>: start ends with the status, the line is in the log and in the one notification,
-# and the pid file is gone
+# refused <case> <exit status> <log line> <notice line>: start ends with the status, the log has the log line, the one
+# notification the notice line, and the pid file is gone
 refused() {
     local rc
     CASE=$1
@@ -26,34 +26,35 @@ refused() {
     rc=$?
     check "exit status" "$2" "$rc"
     log_has "$3"
-    check "the notification" "$(notice_text warning 'Mover Tuning did not start. 1 problem.' "• $3" '' "$DETAILS")" "$(cat "$NOTIFY_LOG" 2>/dev/null)"
+    check "the notification" "$(notice_text warning 'Mover Tuning did not start. 1 problem.' "• $4" '' "$DETAILS")" "$(cat "$NOTIFY_LOG" 2>/dev/null)"
     check "no pid file left" "" "$([ ! -e "$PIDFILE" ] || echo "it names $(cat "$PIDFILE")")"
 }
 
 printf '%s\n' 'shareCacheEnabled="yes"' >"$UNRAIDCFGFILE"
 ln -sfn /proc/self/mem "$T/cfg"
-refused 'a plugin config that cannot be read' 3 "Fatal error: $T/cfg cannot be read, so nothing is moved."
+refused 'a plugin config that cannot be read' 3 "Fatal error: $T/cfg cannot be read, so nothing is moved." "$T/cfg cannot be read"
 log_lacks 'Using global'
 check "nothing on stderr" "" "$(cat "$T/start.err")"
 
 # what a crash during a write can leave: start writes nothing into it either
 rm -f "$T/cfg" && : >"$T/cfg"
-refused 'an empty plugin config' 3 "Fatal error: $T/cfg holds no settings, so nothing is moved."
+refused 'an empty plugin config' 3 "Fatal error: $T/cfg holds no settings, so nothing is moved." "$T/cfg holds no settings"
 check "the config left empty" 0 "$(wc -c <"$T/cfg")"
 head -c 4096 /dev/zero >"$T/cfg"
-refused 'a plugin config of NUL bytes' 3 "Fatal error: $T/cfg holds no settings, so nothing is moved."
+refused 'a plugin config of NUL bytes' 3 "Fatal error: $T/cfg holds no settings, so nothing is moved." "$T/cfg holds no settings"
 check "the config left as it was" '4096 0' "$(wc -c <"$T/cfg") $(tr -d '\000' <"$T/cfg" | wc -c)"
 log_lacks 'Using global'
 
 rm -f "$T/cfg"
-refused 'no plugin config' 3 "Fatal error: $T/cfg does not exist, check this."
+refused 'no plugin config' 3 "Fatal error: $T/cfg does not exist, check this." "$T/cfg does not exist"
 
 cp "$PLUGIN/default.cfg" "$T/cfg"
 rm -f "$UNRAIDCFGFILE"
-refused 'no share.cfg' 2 "Fatal error: $T/share.cfg does not exist, check this."
+refused 'no share.cfg' 2 "Fatal error: $T/share.cfg does not exist, check this." "$T/share.cfg does not exist"
 
 : >"$UNRAIDCFGFILE"
-refused 'cache not enabled, no pool config' 4 'Fatal error: cache not enabled and less than 2 pools set up.'
+refused 'cache not enabled, no pool config' 4 'Fatal error: cache not enabled and less than 2 pools set up.' \
+    'Cache not enabled and fewer than 2 pools set up'
 
 # a single-pool server whose scheduled run comes while the array is stopped
 printf '%s\n' 'shareCacheEnabled="yes"' >"$UNRAIDCFGFILE"
@@ -61,7 +62,8 @@ mkdir -p /boot/config/pools
 : >/boot/config/pools/cache.cfg
 unmounted /mnt/user0
 refused 'one pool config, and no /mnt/user0 mount' 5 \
-    'Fatal error: cache not present, or only cache present, and less than 2 pools set up.'
+    'Fatal error: cache not present, or only cache present, and less than 2 pools set up.' \
+    'Cache not present, or only cache present, and fewer than 2 pools set up'
 
 # the notification's stand-in runs this hook first, before the refusal ends: a soft stop sent to the start
 printf ': >%q\n' "$SOFTSTOPFILE" >"$NOTIFY_LOG.hook"

@@ -250,7 +250,7 @@ export NOTIFY_LOG=$T/notify
 LS='list -r -H -t filesystem,volume,snapshot -o name'
 DESTROYED=$(printf '%s\n' "zfs $LS cache/sh" 'zfs unmount cache/sh' 'mount -t zfs -o ro,zfsutil cache/sh PRIVATE' 'umount PRIVATE' \
     'zfs destroy cache/sh')
-notice_for() { echo "warning|Clean empty ZFS datasets did not finish for $1. The mover log has the details unless Log Mover Tuning plugin actions is set to No."; }
+notice_for() { echo "warning|Clean empty ZFS datasets did not finish: $1"; }
 NOTICE=$(notice_for '[cache/sh]')
 # the notice of a cache/sh left out of view: why, and how to mount it back
 BACK='move anything in /mnt/cache/sh aside, zfs mount cache/sh, then move it back into /mnt/cache/sh without replacing a file already there: keep both copies and compare them'
