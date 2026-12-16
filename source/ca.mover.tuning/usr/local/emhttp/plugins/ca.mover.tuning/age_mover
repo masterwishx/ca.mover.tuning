@@ -3800,7 +3800,7 @@ rsyncMove() {
             goneKept "$to" "$SOURCE/$rel"
         fi
     done
-    [ ${#moved[@]} -eq 0 ] || logged rm -f -- "${moved[@]}"
+    [ ${#moved[@]} -eq 0 ] || { folderDatesBefore "${moved[@]}"; logged rm -f -- "${moved[@]}"; folderDatesAfter; }
     return "$rc"
 }
 
@@ -3882,18 +3882,88 @@ folderDatesNote() {
     done
 }
 
-# sets each folder folderDatesNote noted to the date folderDatesRead found, as one copy of the whole folder keeps; a
-# file at a time re-dates it. One something else changed after the run's last change there keeps that date
-folderDatesRestore() {
-    local p m d
-    [ ${#FOLDER_AT[@]} -gt 0 ] || return 0
+# before the run removes names $@ (paths, $SOURCE/./ ones too; for Unraid's move, before its copy): notes each folder's date,
+# unless the run made its last change there; one something else changed since keeps that date, even one files arrived in
+folderDatesBefore() {
+    local f p m
+    local -a paths=()
+    for f; do
+        f=${f//\/.\//\/}
+        paths+=("${f%/*}")
+    done
     while IFS= read -r -d '' p && IFS= read -r -d '' m; do
-        d=${FOLDER_AT[$p]}
-        nanoStamp "$m" && [ -n "${FOLDER_DATE[$d]}" ] && [ -d "$p" ] && [ ! -L "$p" ] || continue
-        m=${m:0:-3}
-        ((${m/./} <= ${FOLDER_LAST[$p]/./})) || continue
-        logged touch -m -h -d "@${FOLDER_DATE[$d]}" -- "$p"
-    done < <(printf '%s\0' "${!FOLDER_AT[@]}" | LC_ALL=C xargs -0 -r stat --printf '%n\0%.9Y\0' -- 2>/dev/null)
+        nanoStamp "$m" || continue
+        FOLDER_PENDING+=("$p")
+        if [ -n "${FOLDER_LAST[$p]}" ]; then
+            changedSinceRun "$p" "$m" || continue
+            FOLDER_AT[$p]=""
+        fi
+        FOLDER_KEEP[$p]=$m
+    done < <(LC_ALL=C stat --printf '%n\0%.9Y\0' -- "${paths[@]}" 2>/dev/null)
+}
+
+# whether folder $1's date $2, as nanoStamp takes it, is later than the run's last change there
+changedSinceRun() {
+    local us=${2:0:-3}
+    ((${us/./} > ${FOLDER_LAST[$1]/./}))
+}
+
+# after the removals folderDatesBefore noted: the run's last change to their folders
+folderDatesAfter() {
+    local p now=${EPOCHREALTIME/,/.}
+    for p in "${FOLDER_PENDING[@]}"; do FOLDER_LAST[$p]=$now; done
+    FOLDER_PENDING=()
+}
+
+# Unraid's move of the row's names, its output in MOVE_OUT. As it copies and removes in one call, a source folder keeps
+# the move's time if something else changed its count of entries meanwhile, or if it is too large to count each row
+unraidMoveRow() {
+    local f p n
+    local -A entries_before=() names_gone=()
+    for f in "${present[@]}"; do
+        f=${f//\/.\//\/}
+        p=${f%/*}
+        [ -z "${entries_before[$p]}" ] || continue
+        n=""
+        [ -n "${FOLDER_BIG[$p]}" ] || n=$(count_left "$p" -mindepth 1 -maxdepth 1 2>/dev/null)
+        [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -le 10000 ] || { FOLDER_BIG[$p]=1; n=-1; }
+        entries_before[$p]=$n
+    done
+    folderDatesBefore "${present[@]}"
+    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | /usr/libexec/unraid/move "${MOVE_DEBUG_ARGS[@]}" 2>&1)
+    folderDatesAfter
+    for f in "${present[@]}"; do
+        f=${f//\/.\//\/}
+        [ -e "$f" ] || [ -L "$f" ] || names_gone[${f%/*}]=$((${names_gone[${f%/*}]:-0} + 1))
+    done
+    for p in "${!entries_before[@]}"; do
+        n=$((${entries_before[$p]} - ${names_gone[$p]:-0}))
+        [ "${entries_before[$p]}" != -1 ] && [ "$(count_left "$p" -mindepth 1 -maxdepth 1 2>/dev/null)" = "$n" ] ||
+            FOLDER_KEEP[$p]="" FOLDER_AT[$p]=""
+    done
+}
+
+# runs "${@:2}", which removes $1, between folderDatesBefore and folderDatesAfter; returns its status
+folderDatesAround() {
+    local rc=0
+    folderDatesBefore "$1"
+    "${@:2}" || rc=$?
+    folderDatesAfter
+    return "$rc"
+}
+
+# sets each folder the run changed to the date folderDatesRead found for one files arrived in, as one copy of the whole
+# folder keeps, else to its own from before the run's removals; one something else changed after the run's last keeps it
+folderDatesRestore() {
+    local p m date
+    [ ${#FOLDER_LAST[@]} -gt 0 ] || return 0
+    while IFS= read -r -d '' p && IFS= read -r -d '' m; do
+        date=${FOLDER_KEEP[$p]}
+        [ -z "${FOLDER_AT[$p]}" ] || date=${FOLDER_DATE[${FOLDER_AT[$p]}]}
+        nanoStamp "$m" && [ -n "$date" ] && [ -d "$p" ] && [ ! -L "$p" ] || continue
+        ! changedSinceRun "$p" "$m" || continue
+        logged touch -m -h -d "@$date" -- "$p"
+    done < <(printf '%s\0' "${!FOLDER_LAST[@]}" | LC_ALL=C xargs -0 -r stat --printf '%n\0%.9Y\0' -- 2>/dev/null)
 }
 
 # Copies an ontoShownPool row's present names, never over a file: a temporary copy per filesystem, linked (or renamed)
@@ -3955,7 +4025,7 @@ installNoReplace() {
     for f in "${present[@]}"; do
         rel=${f#"$SOURCE/./"}
         [ -n "${moded[$rel]}" ] || continue
-        ! copiedUnchanged "$rel" "${was[$rel]}" || { logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
+        ! copiedUnchanged "$rel" "${was[$rel]}" || { folderDatesAround "$SOURCE/$rel" logged rm -f -- "$SOURCE/$rel" && removed=$((removed + 1)); } || rc=1
     done
     # a copy linked before its source changed, the file's names changed or its name left (extra) goes again, unless written
     # since, in use or not checkable, a name of its group left the source (but for extra), or its removal fails
@@ -4627,8 +4697,10 @@ processTheMoves() {
     local -A TEST_THERE=()
     local -A CHARGED_BYTES=()
     local -A SWEPT_DIRS=()
-    # folderDatesRead's dates and the folders it read; folderDatesNote's folders and the run's last change to each
-    local -A FOLDER_DATE=() FOLDER_READ=() FOLDER_AT=() FOLDER_LAST=()
+    # folderDatesRead's dates and the folders it read; folderDatesNote's folders, folderDatesBefore's dates, the run's
+    # last change to each folder it changed, and the folders unraidMoveRow does not count
+    local -A FOLDER_DATE=() FOLDER_READ=() FOLDER_AT=() FOLDER_KEEP=() FOLDER_LAST=() FOLDER_BIG=()
+    local -a FOLDER_PENDING=()
     local -a noted=()
     local -A TOP_SEEN=()
     local -a TOP_FOLDERS=()
@@ -4866,7 +4938,7 @@ processTheMoves() {
                     MOVE_DEBUG_ARGS=()
                     read -r -a MOVE_DEBUG_ARGS <<<"$DEBUGGING"
                     copyWatchStart move "${present[@]}"
-                    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | /usr/libexec/unraid/move "${MOVE_DEBUG_ARGS[@]}" 2>&1)
+                    unraidMoveRow
                     [ -n "$MOVE_OUT" ] && printf '%s\n' "$MOVE_OUT" >>"$MOVER_DEBUG_LOG"
                 fi
             else
@@ -5080,7 +5152,7 @@ processTheMoves() {
                                 else
                                     mvDebuglogger "TEST MODE: Would fail to delete folder (not empty): ${DIR}" "Clean Folder"
                                 fi
-                            elif rmdir "${DIR}" 2>/dev/null; then
+                            elif folderDatesAround "$DIR" rmdir "${DIR}" 2>/dev/null; then
                                 mvlogger "Deleted empty folder: ${DIR}"
                             else
                                 mvDebuglogger "Failed to delete folder (may not be empty): ${DIR}" "Clean Folder"
@@ -5139,7 +5211,7 @@ processTheMoves() {
                     # Folder is truly empty
                     if [ "$empty_file_count" -eq 0 ] && [ "$empty_dir_count" -eq 0 ]; then
                         if [ "$TESTMODE" = "no" ]; then
-                            if rmdir "${DIR}" 2>/dev/null; then
+                            if folderDatesAround "$DIR" rmdir "${DIR}" 2>/dev/null; then
                                 mvlogger "Deleted empty moved folder: ${DIR}"
                             else
                                 mvDebuglogger "Failed to delete moved folder (may not be empty): ${DIR}" "Clean Empty Moved Folder"
