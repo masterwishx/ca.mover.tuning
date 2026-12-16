@@ -2930,101 +2930,145 @@ syncRecordFinish() {
 # listOldCopies' list, beside the sync record's copy on the flash drive
 oldCopiesList() { printf '%s\n' "${SYNC_RECORD_FLASH%/*}/old-copies.txt"; }
 
-# once per server, until its list is there: lists each file on the secondary storage of a cache:yes share that synchronized
-# before with no name of its own on the share's other storage and no line in the sync record, but a pool file's size and mtime
+# oldCopiesPairs VAR POOL SECONDARY SHARE TMP POOLNAME...: one share's NUL-ended "copy, pool file, how many copies that pool
+# file pairs with" in TMP/pairs; a walk that fails returns 1 with its reason in VAR
+oldCopiesPairs() {
+    local -n why=$1
+    local pool=$2 secondary=$3 share=$4 tmp=$5 root=/mnt/$3/$4 store rc first
+    local -a stores=() snap
+    shift 5
+    : >"$tmp/pairs"
+    : >"$tmp/err"
+    [ ! -d "/mnt/$pool/$share" ] || stores=("/mnt/$pool/$share")
+    for store; do
+        [ "$store" = "$pool" ] || [ "$store" = "$secondary" ] || [ ! -d "/mnt/$store/$share" ] || stores+=("/mnt/$store/$share")
+    done
+    [ -d "$root" ] && [ ${#stores[@]} -gt 0 ] || return 0
+    # the array's names count as the share's own when its secondary storage is a pool, as in syncRecordPrune
+    [ "$secondary" = user0 ] || [ ! -d "/mnt/user0/$share" ] || stores+=("/mnt/user0/$share")
+    # NUL-ended "type|size|mtime|folder|name" from the pools, then "size|mtime|name" from the secondary storage, matched by
+    # size and whole seconds as same_copy does; find's line for a name gone during the walk is no failure (syncRecordGone).
+    # A dataset's .zfs, which snapdir=visible shows, holds snapshots: no twin or copy there, and a walk mounts each one
+    zfsSnapdirPrunes snap "$root" "${stores[@]}"
+    LC_ALL=C find "$root" "${snap[@]}" -type f -printf '%s|%T@|%P\0' 2>>"$tmp/err" |
+        awk -v ORS='\0' -v ROOT="$root" -v ARRAY="/mnt/user0/$share" -v TEMP="$(installTmpName '')" '
+        phase == 1 { sub(/^[^\t]*\t/, ""); recorded[$0]; next }
+        phase == 2 {
+            match($0, /^([^|]*)[|]([^|]*)[|]([^|.]*)[^|]*[|]([^|]*)[|]/, f)
+            p = substr($0, RLENGTH + 1)
+            on_pool[p]
+            b = p; sub(/.*\//, "", b)
+            if (f[1] == "f" && f[2] + 0 > 0 && f[4] != ARRAY && index(b, TEMP) != 1) twin[f[2] "|" f[3]] = f[4] "/" p
+            next
+        }
+        {
+            match($0, /^([^|]*)[|]([^|.]*)[^|]*[|]/, f)
+            p = substr($0, RLENGTH + 1)
+            k = f[1] "|" f[2]
+            if (!(p in on_pool) && !(p in recorded) && (k in twin)) pair[ROOT "/" p] = twin[k]
+        }
+        # each pair, then how many copies its pool file pairs with
+        END {
+            n = asorti(pair, copies)
+            for (i = 1; i <= n; i++) paired[pair[copies[i]]]++
+            for (i = 1; i <= n; i++) print copies[i] ORS pair[copies[i]] ORS paired[pair[copies[i]]]
+        }' \
+            phase=1 RS='\n' <(syncRecordPaths "$secondary" "$share" 2>>"$tmp/err") phase=2 RS='\0' \
+            <(LC_ALL=C find "${stores[@]}" -mindepth 1 "${snap[@]}" -printf '%y|%s|%T@|%H|%P\0' 2>>"$tmp/err") phase=3 - \
+            >>"$tmp/pairs" 2>>"$tmp/err"
+    rc=$?
+    first=$(grep -v -e ': No such file or directory$' -e ': Not a directory$' "$tmp/err" | head -n 1)
+    [ "$rc" != 0 ] || [ -n "$first" ] || return 0
+    why=${first:-awk exited $rc}
+    return 1
+}
+
+# once per cache:yes share due at the list's first look (one that synchronized before), when its storage is mounted: lists
+# each secondary file with no name of its own on the share's other storage and no sync record line, but a pool file's size and mtime
 listOldCopies() {
-    local list dir text pool secondary share root store tmp copy twin a b rc said shares="" n=0
-    local -a pools stores snap
+    local list dir content text="" header pool secondary share store tmp="" copy twin k a b line said shares="" n=0 fresh=yes
+    local mark='# Share checked on ' due='# Share to check: '
+    local -a pools todo=()
+    local -A seen=() owed=()
     list=$(oldCopiesList)
     dir=${list%/*}
     # a record with changes not merged, or on the flash drive only, waits for decideMoveActions to load it: the next run looks
-    [ "$TESTMODE" != yes ] && ! syncedPass && [ ! -e "$SOFTSTOPFILE" ] && [ -n "$OLD_COPY_SHARES" ] && [ ! -e "$list" ] &&
+    [ "$TESTMODE" != yes ] && ! syncedPass && [ ! -e "$SOFTSTOPFILE" ] && [ -n "$OLD_COPY_SHARES" ] &&
         [ ! -e "$SYNC_RECORD.changes" ] && { [ -e "$SYNC_RECORD" ] || [ ! -e "$SYNC_RECORD_FLASH" ]; } || return 0
-    mvlogger "$(titleLine 'Copies left before the sync record' '-')"
-    while IFS='|' read -r pool secondary share; do
-        [ -n "$share" ] || continue
-        store=$(notMounted "$pool" "$secondary") || continue
-        mvlogger "Warning: [$share] cannot look for copies left before the sync record: $(qp "/mnt/$store") is not mounted. The next run tries again"
-        return 0
-    done <<<"$OLD_COPY_SHARES"
-    if ! mkdir -p -- "$dir" 2>/dev/null; then
-        mvlogger "Warning: cannot make $(qp "$dir") for the list of copies left before the sync record: the next run tries again"
-        return 0
+    header="# Listed by Mover Tuning: each file on the secondary storage, then a file of its share at another name on a pool with its size and modification time (to the second)."$'\n'
+    header+="# Each may be a copy Synchronize left under a name its file no longer has, before the sync record. Mover Tuning removed none of them."$'\n'
+    content=$header
+    if [ -e "$list" ]; then
+        fresh=""
+        if ! content=$(cat -- "$list" 2>/dev/null); then
+            mvlogger "Warning: cannot read $(qp "$list"), the list of copies left before the sync record: the next run tries again"
+            return 0
+        fi
+        content+=$'\n'
+        # a list from before the due lines (2026.12.16a/b) owes nothing: that look was made once, for every share
+        while IFS= read -r share; do owed[$share]=1; done < <(sed -n "s/^$due//p" <<<"$content")
+        while IFS= read -r share; do seen[$share]=1; done < <(sed -n "s/^${mark}[0-9-]\{10\} [0-9:]\{8\}: //p" <<<"$content")
     fi
-    if ! tmp=$(mktemp -d 2>/dev/null) || ! { : >"$tmp/pairs"; } 2>/dev/null; then
-        mvlogger "Warning: cannot make a temporary folder to look for copies left before the sync record: the next run tries again"
-        return 0
+    # the first look names the shares due; a share that synchronizes later has its copies in the record
+    while IFS='|' read -r pool secondary share; do
+        [ -n "$share" ] && [ -z "${seen[$share]+x}" ] && { [ -n "$fresh" ] || [ -n "${owed[$share]+x}" ]; } &&
+            todo+=("$pool|$secondary|$share")
+    done <<<"$OLD_COPY_SHARES"
+    [ ${#todo[@]} -gt 0 ] || return 0
+    mvlogger "$(titleLine 'Copies left before the sync record' '-')"
+    if [ -n "$fresh" ]; then
+        if ! mkdir -p -- "$dir" 2>/dev/null; then
+            mvlogger "Warning: cannot make $(qp "$dir") for the list of copies left before the sync record: the next run tries again"
+            return 0
+        fi
+        for line in "${todo[@]}"; do content+="$due${line#*|*|}"$'\n'; done
     fi
     mapfile -t pools < <(poolNames)
-    while IFS='|' read -r pool secondary share; do
-        [ -n "$share" ] || continue
-        shares+="${shares:+, }$share"
-        root=/mnt/$secondary/$share stores=()
-        [ ! -d "/mnt/$pool/$share" ] || stores=("/mnt/$pool/$share")
-        for store in "${pools[@]}"; do
-            [ "$store" = "$pool" ] || [ "$store" = "$secondary" ] || [ ! -d "/mnt/$store/$share" ] || stores+=("/mnt/$store/$share")
-        done
-        [ -d "$root" ] && [ ${#stores[@]} -gt 0 ] || continue
-        # the array's names count as the share's own when its secondary storage is a pool, as in syncRecordPrune
-        [ "$secondary" = user0 ] || [ ! -d "/mnt/user0/$share" ] || stores+=("/mnt/user0/$share")
-        # NUL-ended "type|size|mtime|folder|name" from the pools, then "size|mtime|name" from the secondary storage, matched by
-        # size and whole seconds as same_copy does; find's line for a name gone during the walk is no failure (syncRecordGone).
-        # A dataset's .zfs, which snapdir=visible shows, holds snapshots: no twin or copy there, and a walk mounts each one
-        zfsSnapdirPrunes snap "$root" "${stores[@]}"
-        LC_ALL=C find "$root" "${snap[@]}" -type f -printf '%s|%T@|%P\0' 2>>"$tmp/err" |
-            awk -v ORS='\0' -v ROOT="$root" -v ARRAY="/mnt/user0/$share" -v TEMP="$(installTmpName '')" '
-            phase == 1 { sub(/^[^\t]*\t/, ""); recorded[$0]; next }
-            phase == 2 {
-                match($0, /^([^|]*)[|]([^|]*)[|]([^|.]*)[^|]*[|]([^|]*)[|]/, f)
-                p = substr($0, RLENGTH + 1)
-                on_pool[p]
-                b = p; sub(/.*\//, "", b)
-                if (f[1] == "f" && f[2] + 0 > 0 && f[4] != ARRAY && index(b, TEMP) != 1) twin[f[2] "|" f[3]] = f[4] "/" p
-                next
-            }
-            {
-                match($0, /^([^|]*)[|]([^|.]*)[^|]*[|]/, f)
-                p = substr($0, RLENGTH + 1)
-                k = f[1] "|" f[2]
-                if (!(p in on_pool) && !(p in recorded) && (k in twin)) pair[ROOT "/" p] = twin[k]
-            }
-            END { n = asorti(pair, copies); for (i = 1; i <= n; i++) print copies[i] ORS pair[copies[i]] }' \
-                phase=1 RS='\n' <(syncRecordPaths "$secondary" "$share" 2>>"$tmp/err") phase=2 RS='\0' \
-                <(LC_ALL=C find "${stores[@]}" -mindepth 1 "${snap[@]}" -printf '%y|%s|%T@|%H|%P\0' 2>>"$tmp/err") phase=3 - \
-                >>"$tmp/pairs" 2>>"$tmp/err"
-        rc=$?
-        said=$(grep -v -e ': No such file or directory$' -e ': Not a directory$' "$tmp/err" | head -n 1)
-        if [ "$rc" != 0 ] || [ -n "$said" ]; then
-            mvlogger "Warning: [$share] cannot look for copies left before the sync record: ${said:-awk exited $rc}. The next run tries again"
-            rm -rf -- "$tmp"
-            return 0
+    for line in "${todo[@]}"; do
+        IFS='|' read -r pool secondary share <<<"$line"
+        if store=$(notMounted "$pool" "$secondary"); then
+            mvlogger "Warning: [$share] cannot look for copies left before the sync record: $(qp "/mnt/$store") is not mounted. The next run tries again"
+            continue
+        fi
+        if [ -z "$tmp" ]; then
+            if ! tmp=$(mktemp -d 2>/dev/null) || ! { : >"$tmp/pairs"; } 2>/dev/null; then
+                mvlogger "Warning: cannot make a temporary folder to look for copies left before the sync record: the next run tries again"
+                return 0
+            fi
+        fi
+        if ! oldCopiesPairs said "$pool" "$secondary" "$share" "$tmp" "${pools[@]}"; then
+            mvlogger "Warning: [$share] cannot look for copies left before the sync record: $said. The next run tries again"
+            continue
         fi
         if [ -e "$SOFTSTOPFILE" ]; then
             [ "$SOFTSTOP_ACK" = true ] || { mvlogger "Soft Stopping requested"; SOFTSTOP_ACK=true; }
             rm -rf -- "$tmp"
             return 0
         fi
-    done <<<"$OLD_COPY_SHARES"
-    text="# Listed by Mover Tuning on $(date '+%F %T'): each file on the secondary storage, then a file of its share at another name on a pool with its size and modification time (to the second)."$'\n'
-    text+="# Each may be a copy Synchronize left under a name its file no longer has, before the sync record. Mover Tuning removed none of them."$'\n'
-    text+="# Shares checked: $shares"$'\n'
-    while IFS= read -r -d '' copy && IFS= read -r -d '' twin; do
-        n=$((n + 1))
-        qpAll a "$copy"
-        qpAll b "$twin"
-        text+="${a% }"$'\t'"${b% }"$'\n'
-    done <"$tmp/pairs"
-    # ONE %s: bash's printf clears a write error at each conversion, so only one covers every write (the list is the done mark)
-    if ! printf '%s' "$text" 2>/dev/null >"$list.tmp" || ! mv -fT -- "$list.tmp" "$list" 2>/dev/null; then
+        shares+="${shares:+, }$share"
+        text+="$mark$(date '+%F %T'): $share"$'\n'
+        while IFS= read -r -d '' copy && IFS= read -r -d '' twin && IFS= read -r -d '' k; do
+            n=$((n + 1))
+            qpAll a "$copy"
+            qpAll b "$twin"
+            text+="${a% }"$'\t'"${b% }"
+            [ "$k" = 1 ] || text+=$'\t'"(its pool file pairs with $k listed files: compare before deleting)"
+            text+=$'\n'
+        done <"$tmp/pairs"
+    done
+    rm -rf -- "$tmp"
+    # a first look saves the shares due even when it could look at none of them
+    [ -n "$text" ] || [ -n "$fresh" ] || return 0
+    # ONE %s: bash's printf clears a write error at each conversion, so only one covers every write (the list marks the shares done)
+    if ! printf '%s' "$content$text" 2>/dev/null >"$list.tmp" || ! mv -fT -- "$list.tmp" "$list" 2>/dev/null; then
         rm -f -- "$list.tmp"
         mvlogger "Warning: cannot write $(qp "$list"): the next run tries again"
     elif [ "$n" -gt 0 ]; then
         OLDCOPIESLISTED=$n
         mvlogger "Listed $n files that may be copies Synchronize left under old names before the sync record: $(qp "$list")"
-    else
-        mvlogger "Found no copy left under an old name before the sync record: $(qp "$list") lists none"
+    elif [ -n "$shares" ]; then
+        mvlogger "Found no copy left under an old name before the sync record in $shares"
     fi
-    rm -rf -- "$tmp"
 }
 
 decideMoveActions() {
