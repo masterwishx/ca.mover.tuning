@@ -1,8 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC1091,SC2034 # lib.sh is sourced from this folder and reads CASE
-# The list of copies Synchronize left before the sync record: once per server, until its list is there, each file on the
-# secondary storage of a cache:yes share that synchronized before, with no name of its own on the share's other storage and no
-# record line but a twin on a pool, through the real share loop and listOldCopies; then the real age_mover start.
+# The list of copies Synchronize left before the sync record: once per cache:yes share that synchronized before, when its
+# storage is mounted, each file on its secondary storage with no name of its own on the share's other storage and no record
+# line but a twin on a pool, through the real share loop and listOldCopies; then the real age_mover start.
 . "$(dirname "$0")/lib.sh"
 ident_cfg
 
@@ -45,8 +45,20 @@ listed() {
 }
 # mk_bytes: stdin as /mnt/user0/sh/old.txt
 mk_bytes() { mkdir -p /mnt/user0/sh && cat >/mnt/user0/sh/old.txt; }
+# shares_checked [share]...: the shares the list names as looked at, each on a dated line
+shares_checked() {
+    check "the shares the list names as checked: ${*:-none}" "$( (($#)) && printf '%s\n' "$@")" \
+        "$(sed -n 's/^# Share checked on [0-9]\{4\}-[0-9][0-9]-[0-9][0-9] [0-9][0-9]:[0-9][0-9]:[0-9][0-9]: //p' "$LIST" 2>&1)"
+}
+# shares_due [share]...: the shares the list's first look named as due, in any order
+shares_due() {
+    check "the shares the list names as due: ${*:-none}" "$( (($#)) && printf '%s\n' "$@" | sort)" \
+        "$(sed -n 's/^# Share to check: //p' "$LIST" 2>&1 | sort)"
+}
 unlisted() { check "no list and no folder for it" no "$([ -e "${LIST%/*}" ] && echo yes || echo no)"; }
 no_list() { check "no list" no "$([ -e "$LIST" ] && echo yes || echo no)"; }
+# saved_due <share>...: a list that names the shares due and lists no pair, with no share checked
+saved_due() { listed; shares_due "$@"; shares_checked; }
 # stand_in <command> <words> <script>: <command> runs the script when its arguments hold these words, else the real one
 stand_in() {
     printf '#!/bin/bash\ncase " $* " in *%q*) %s ;; esac\nexec %s "$@"\n' " $2" "$3" "$(PATH=${PATH#"$T/bin:"} command -v "$1")" \
@@ -58,6 +70,7 @@ unstand() { rm -f "$T/bin/$1"; hash -r; }
 POOLS_WALK="/mnt/cache/sh -mindepth 1 -printf %y|%s"
 ARRAY_WALK="/mnt/user0/sh -type f -printf %s|%T@"
 OLD='"/mnt/user0/sh/old.txt"	"/mnt/cache/sh/new.txt"'
+OLD2='"/mnt/user0/sh2/old.txt"	"/mnt/other/sh2/new.txt"'
 
 begin "a renamed file's copy on the array is listed with its new name on the pool, and stays there" synchronizeCache yes
 synced_before
@@ -67,7 +80,8 @@ listed "$OLD"
 check "the list's header says nothing was removed" \
     "# Each may be a copy Synchronize left under a name its file no longer has, before the sync record. Mover Tuning removed none of them." \
     "$(sed -n 2p "$LIST")"
-check "the list's header names the shares checked" "# Shares checked: sh" "$(sed -n 3p "$LIST")"
+check "the list's third line names the share due" "# Share to check: sh" "$(sed -n 3p "$LIST")"
+shares_checked sh
 there /mnt/user0/sh/old.txt
 # the notice waits for the run's totals (reportTotals)
 notices ""
@@ -98,7 +112,7 @@ looked
 there "$LIST"
 listed
 notices ""
-log_has "Found no copy left under an old name before the sync record: \"$LIST\" lists none"
+log_has "Found no copy left under an old name before the sync record in sh"
 
 begin "a copy whose time lost its fraction of a second is listed, as same_copy takes it for a copy" synchronizeCache yes
 synced_before
@@ -235,12 +249,12 @@ listed "$OLD"
 
 for walk in "$POOLS_WALK" "$ARRAY_WALK"; do
     side=${walk%% *}
-    begin "a walk of $side that fails: no list, a warning, and the next run lists" synchronizeCache yes
+    begin "a walk of $side that fails: the share saved as due, a warning, and the next run lists" synchronizeCache yes
     synced_before
     twin cache sh/new.txt sh/old.txt
     stand_in find "$walk" "echo \"find: '$side/x': Input/output error\" >&2; exit 1"
     looked
-    no_list
+    saved_due sh
     log_has "Warning: [sh] cannot look for copies left before the sync record: find: '$side/x': Input/output error. The next run tries again"
     unstand find
     looked
@@ -301,7 +315,23 @@ synced_before
 looked
 listed "$OLD"
 
-begin "a pool or the array not mounted: a warning, nothing walked, and the next run lists" synchronizeCache yes
+begin "a walk that fails for one share: the other share is listed, and that one by the next run" synchronizeCache yes
+synced_before
+twin cache sh/new.txt sh/old.txt
+mkdir -p "$T/shares" && printf '%b\n' 'shareUseCache="yes"\nshareCachePool="other"' >"$T/shares/sh2.cfg"
+twin other sh2/new.txt sh2/old.txt
+stand_in find "$POOLS_WALK" "echo \"find: '/mnt/cache/sh/x': Input/output error\" >&2; exit 1"
+looked
+listed "$OLD2"
+shares_checked sh2
+log_has "Warning: [sh] cannot look for copies left before the sync record: find: '/mnt/cache/sh/x': Input/output error. The next run tries again"
+unstand find
+looked
+listed "$OLD2" "$OLD"
+shares_checked sh2 sh
+rm -f "$T/shares/sh2.cfg"
+
+begin "a pool or the array not mounted: a warning, nothing walked, the share saved as due, and the next run lists" synchronizeCache yes
 synced_before
 twin cache sh/new.txt sh/old.txt
 stand_in find "-printf %" "printf '%s\\n' \"\$*\" >>$(printf %q "$T/find.args")"
@@ -310,7 +340,7 @@ stand_in find "-printf %" "printf '%s\\n' \"\$*\" >>$(printf %q "$T/find.args")"
 for up in /mnt/cache /mnt/user0; do
     printf '%s\n' "$up" >"$T/mounts"
     looked
-    unlisted
+    saved_due sh
     log_has "Warning: [sh] cannot look for copies left before the sync record: \"$( [ "$up" = /mnt/cache ] && echo /mnt/user0 || echo /mnt/cache)\" is not mounted. The next run tries again"
 done
 check "nothing was walked for the look" "" "$(grep -e '-printf %y|%s|%T@|%H' -e '-type f -printf %s|%T@|%P' "$T/find.args" 2>&1)"
@@ -320,7 +350,8 @@ pools_mounted
 looked
 listed "$OLD"
 
-begin "a pool set up but not mounted, its folder under /mnt gone: no list for any share, and the next run lists" synchronizeCache yes
+begin "a pool set up but not mounted, its folder under /mnt gone: the other share is listed, and that one once it is mounted" \
+    synchronizeCache yes
 synced_before
 twin cache sh/new.txt sh/old.txt
 mkdir -p "$T/shares" && printf '%b\n' 'shareUseCache="yes"\nshareCachePool="other"' >"$T/shares/sh2.cfg"
@@ -328,23 +359,27 @@ mk other sh2/a.txt
 mv /mnt/cache "$T/cache.away"
 printf '%s\n' /mnt/other /mnt/user0 >"$T/mounts"
 looked
-unlisted
+listed
+shares_due sh sh2
+shares_checked sh2
 log_has "Warning: [sh] cannot look for copies left before the sync record: \"/mnt/cache\" is not mounted. The next run tries again"
 mv "$T/cache.away" /mnt/cache
 pools_mounted
+rm -f "$MOVER_LOG"
 looked
 listed "$OLD"
-check "the list's header names both shares" "# Shares checked: sh, sh2" "$(sed -n 3p "$LIST")"
+shares_checked sh2 sh
+log_lacks 'cannot look for copies'
 rm -f "$T/shares/sh2.cfg"
 
-begin "the array not mounted, its folder under /mnt gone, as a run with two pools goes on: no list, and the next run lists" \
+begin "the array not mounted, its folder under /mnt gone, as a run with two pools goes on: the share saved as due, and the next run lists" \
     synchronizeCache yes
 synced_before
 twin cache sh/new.txt sh/old.txt
 mv /mnt/user0 "$T/user0.away"
 printf '%s\n' /mnt/cache /mnt/other >"$T/mounts"
 looked
-unlisted
+saved_due sh
 log_has "Warning: [sh] cannot look for copies left before the sync record: \"/mnt/user0\" is not mounted. The next run tries again"
 mv "$T/user0.away" /mnt/user0
 pools_mounted
@@ -359,7 +394,7 @@ printf '%b\n' 'shareUseCache="yes"\nshareCachePool="gone"' >"$T/shares/sh2.cfg"
 printf '%b\n' 'shareUseCache="yes"\nshareCachePool="cache"\nshareCachePool2="gone2"' >"$T/shares/sh3.cfg"
 looked
 listed "$OLD"
-check "the list's header names only the share checked" "# Shares checked: sh" "$(sed -n 3p "$LIST")"
+shares_checked sh
 rm -f "$T/shares/sh2.cfg" "$T/shares/sh3.cfg"
 
 begin "a list whose header cannot be written, with no copy to list: a warning, no list, and the next run lists" synchronizeCache yes
@@ -430,12 +465,12 @@ rm -f "$T/notadir"
 looked
 listed "$OLD"
 
-begin "an awk that fails with no word on stderr: no list, a warning, and the next run lists" synchronizeCache yes
+begin "an awk that fails with no word on stderr: the share saved as due, a warning, and the next run lists" synchronizeCache yes
 synced_before
 twin cache sh/new.txt sh/old.txt
 stand_in awk "-v ROOT=/mnt/user0/sh" "exit 1"
 looked
-no_list
+saved_due sh
 log_has "Warning: [sh] cannot look for copies left before the sync record: awk exited 1. The next run tries again"
 unstand awk
 looked
@@ -506,6 +541,81 @@ looked
 listed '"/mnt/user0/sh/old-a.txt"	"/mnt/cache/sh/new-a.txt"' '"/mnt/user0/sh/old-b.txt"	"/mnt/cache/sh/new-b.txt"' \
     '"/mnt/user0/sh/old-c.txt"	"/mnt/cache/sh/new-c.txt"' '"/mnt/user0/sh/old-d.txt"	"/mnt/cache/sh/new-d.txt"'
 
+begin "a pool file of two listed copies' size and time marks both, and a copy with its own twin is not marked" synchronizeCache yes
+synced_before
+twin cache sh/new.txt sh/old.txt
+mk user0 sh/older.txt
+touch -r /mnt/user0/sh/old.txt /mnt/user0/sh/older.txt
+twin cache sh/n2.txt sh/o2.txt
+looked
+listed '"/mnt/user0/sh/o2.txt"	"/mnt/cache/sh/n2.txt"' \
+    '"/mnt/user0/sh/old.txt"	"/mnt/cache/sh/new.txt"	(its pool file pairs with 2 listed files: compare before deleting)' \
+    '"/mnt/user0/sh/older.txt"	"/mnt/cache/sh/new.txt"	(its pool file pairs with 2 listed files: compare before deleting)'
+
+begin "a share that synchronizes after the list's first look is not looked at: its copies are in the record" synchronizeCache yes
+synced_before
+twin cache sh/new.txt sh/old.txt
+looked
+mkdir -p "$T/shares" && printf '%b\n' 'shareUseCache="yes"\nshareCachePool="other"' >"$T/shares/sh2.cfg"
+twin other sh2/new.txt sh2/old.txt
+rm -f "$MOVER_LOG"
+looked
+listed "$OLD"
+shares_due sh
+shares_checked sh
+log_lacks "$TITLE"
+rm -f "$T/shares/sh2.cfg"
+
+begin "a first look that can look at no share saves the shares due: a share synchronizing later is not looked at" \
+    synchronizeCache yes
+synced_before
+twin cache sh/new.txt sh/old.txt
+mv /mnt/cache "$T/cache.away"
+printf '%s\n' /mnt/other /mnt/user0 >"$T/mounts"
+looked
+saved_due sh
+log_lacks "Found no copy"
+mv "$T/cache.away" /mnt/cache
+pools_mounted
+mkdir -p "$T/shares" && printf '%b\n' 'shareUseCache="yes"\nshareCachePool="other"' >"$T/shares/sh2.cfg"
+twin other sh2/new.txt sh2/old.txt
+looked
+listed "$OLD"
+shares_due sh
+shares_checked sh
+rm -f "$T/shares/sh2.cfg"
+
+begin "two shares looked at in one run: each pair once, under its own share's line" synchronizeCache yes
+synced_before
+twin cache sh/new.txt sh/old.txt
+mkdir -p "$T/shares" && printf '%b\n' 'shareUseCache="yes"\nshareCachePool="other"' >"$T/shares/sh2.cfg"
+twin other sh2/new.txt sh2/old.txt
+looked
+shares_due sh sh2
+check "each pair under its share's line" "$(printf '%s\n' "sh|$OLD" "sh2|$OLD2" | sort)" \
+    "$(awk -F': ' '/^# Share checked on /{s=$NF; next} /^#/{next} {print s "|" $0}' "$LIST" | sort)"
+rm -f "$T/shares/sh2.cfg"
+
+begin "a list from before shares were named in it: no share is looked at again" synchronizeCache yes
+synced_before
+twin cache sh/new.txt sh/old.txt
+mkdir -p "${LIST%/*}"
+printf '# Listed by Mover Tuning on 2026-12-16 00:00:01: ...\n# Shares checked: other\n' >"$LIST"
+looked
+check "the list is as it was" $'# Listed by Mover Tuning on 2026-12-16 00:00:01: ...\n# Shares checked: other' "$(cat "$LIST")"
+log_lacks "$TITLE"
+
+begin "a list that cannot be read: a warning, nothing looked at, and the next run lists" synchronizeCache yes
+synced_before
+twin cache sh/new.txt sh/old.txt
+mkdir -p "$LIST"
+looked
+log_has "Warning: cannot read \"$LIST\", the list of copies left before the sync record: the next run tries again"
+log_lacks "$TITLE"
+rmdir "$LIST"
+looked
+listed "$OLD"
+
 # the real age_mover start, on Unraid's paths: the look comes before the moves, which take new.txt off the pool
 unraid_paths
 FLASH=/boot/ca.mover.tuning
@@ -538,7 +648,7 @@ started
 check "the list's lines after the next run" "$OLD" "$(grep -v '^#' "$FLASH/old-copies.txt" 2>&1)"
 log_lacks "$TITLE"
 
-share "a look that fails in a run that synchronizes and makes the sync record: the next run lists" yes \
+share "a look that fails in a run that synchronizes and makes the sync record: the share saved as due, and the next run lists" yes \
     movingThreshold 100 freeingThreshold 0 synchronizeCache yes loggingFolder "$T/logs"
 cfg_set "$CFG" lastCacheSync 1700000000
 rm -rf "$FLASH" /tmp/ca.mover.tuning-sync "$T/logs"
@@ -547,7 +657,7 @@ stand_in find "$POOLS_WALK" "echo \"find: '/mnt/cache/sh/x': Input/output error\
 started
 there "$FLASH/sync.record.gz"
 there /mnt/user0/sh/new.txt
-check "no list after the failed look" no "$([ -e "$FLASH/old-copies.txt" ] && echo yes || echo no)"
+check "the list below its header after the failed look" "# Share to check: sh" "$(sed 1,2d "$FLASH/old-copies.txt" 2>&1)"
 log_has "Warning: [sh] cannot look for copies left before the sync record: find: '/mnt/cache/sh/x': Input/output error. The next run tries again"
 unstand find
 started
