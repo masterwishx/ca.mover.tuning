@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- README: the folders a run moves names out of keep their dates (69ca134)
-- Keep the dates of the folders a run moves names out of (e131225)
-- Give the age_mover tests 30 minutes in CI, as both logging passes now take 16 to over 20 (a16ecc5)
-- Apply the age and Move Size in the planner for every cache mode (1ffc2e8)
+- fix: Folders that files move out of now keep their dates. (chodeus)
+- fix: With Move Size set, empty folders now move, by their age. (chodeus)
+- fix: A hardlinked file stays put while the age or Move Size of any of its shares keeps it, in every cache mode. (chodeus)
+- fix: Move Size also keeps smaller misplaced files of a cache:yes share below its moving threshold, as the age already did. (chodeus)
 
 ## 2026.12.16a (beta)
 
