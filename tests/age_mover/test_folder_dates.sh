@@ -44,7 +44,7 @@ for tool in rsync move; do
     date_to $D25 /mnt/user0/sh/d /mnt/user0/sh
     date_to $D20 /mnt/cache/sh/d
     date_to $D19 /mnt/cache/sh
-    row 'move from primary' f sh/d/a.txt | list
+    { row 'move from primary' f sh/d/a.txt; ROW_FROM=/mnt/user0 ROW_TO=none row 'keep on secondary' f sh/d/old.txt; } | list
     run_moves
     array_is sh sh/d sh/d/a.txt sh/d/old.txt
     dated /mnt/user0/sh/d $D20
@@ -66,6 +66,23 @@ for tool in rsync move; do
     dated /mnt/cache/sh/e $D21
     dated /mnt/cache/sh $D25
 done
+
+begin "a folder moved empty from one disk and with a file from another takes the newer of their dates"
+mk disk1 sh/x.txt
+mkdir -p /mnt/disk1/sh/e
+mk disk2 sh/e/f.txt
+date_to $D25 /mnt/disk1/sh/e
+date_to $D20 /mnt/disk2/sh/e
+date_to $D19 /mnt/disk1/sh /mnt/disk2/sh
+{
+    row 'move from secondary' f sh/x.txt
+    ROW_FROM=/mnt/disk1 row 'move from secondary' d sh/e
+    row 'move from secondary' f sh/e/f.txt
+} | list
+run_moves
+cache_is sh sh/e sh/e/f.txt sh/x.txt
+dated /mnt/cache/sh/e $D25
+dated /mnt/cache/sh $D19
 
 begin "a synchronized file's folders on the array take the pool folders' dates, which stay" synchronizeCache yes
 mk cache sh/s/a.txt
