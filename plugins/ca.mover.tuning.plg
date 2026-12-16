@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "ca.mover.tuning">
 <!ENTITY author    "masterwishx">
-<!ENTITY version   "2026.12.03a">
-<!ENTITY md5       "ac71d153f49e5f6e0f06651ad24fdf4a">
+<!ENTITY version   "2026.12.16a">
+<!ENTITY md5       "2c320c9a6c6588aea03191ab4e974d06">
 <!ENTITY launch    "Settings/Scheduler">
 <!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
 <!ENTITY github    "masterwishx/&name;">
@@ -14,6 +14,27 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="wrench" min="6.9.0-rc2">
 
 <CHANGES>
+###2026.12.16a
+- feat: Synchronize records its copies, so a renamed file or one copied in with an old date syncs again. (chodeus)
+- feat: Remove stale copies on Secondary (on by default) removes a synced file's copy once it is deleted or renamed on the pool. (chodeus)
+- feat: Copies made before this version are not removed, only listed in /boot/ca.mover.tuning/old-copies.txt. (chodeus)
+- fix: Synchronize no longer waits for the age filter: new and edited files are copied at the next run. (chodeus)
+- fix: Synchronized files now move off the pool with the Move tool, the forced move, Move Now without the filters and a share's Move. (chodeus)
+- fix: Rebalance shares is now Move misplaced files: it moves files off storage a share does not use, and never spreads them across disks. (chodeus)
+- fix: Move misplaced files sends cache:no shares to the array, and moves a cache:prefer share's files back from its secondary pool. (chodeus)
+- fix: Move misplaced files always uses Rsync, so a cache:no share's files no longer stay on a pool with "Did not arrive" every run. (chodeus)
+- fix: A misplaced file no longer replaces a different file on a Secondary pool. (chodeus)
+- fix: Folders that files move into now take their source folder's date, not the time of the move. (chodeus)
+- fix: Hardlinked files across two ZFS datasets, or shares with other settings, no longer fail each run with "Expected N files, got M". (chodeus)
+- fix: A hardlinked group that its shares would move different ways stays put, with one log line. (chodeus)
+- fix: A hardlinked file that gains or loses a name while it moves keeps its links, and no copy of the removed name is left behind. (chodeus)
+- fix: A share whose pool or array is not mounted is skipped, with a warning notice when Notify sends warnings. (chodeus)
+- fix: Runs leave ZFS snapshots out (the .zfs folder of a dataset with snapdir=visible). (chodeus)
+- fix: Stop and Soft Stop also stop a forced move, Move Now without the filters and a share's Move; the after script still runs. (chodeus)
+- fix: A mover.pid left by a killed run no longer counts as a running move until a reboot. (chodeus)
+- fix: An unreadable or empty plugin config now moves nothing and sends an error notice, instead of running on the defaults. (chodeus)
+- fix: Apply and a running mover no longer overwrite each other's settings. (chodeus)
+
 ###2026.12.07
 - feat: The cache watchdog retries early when a backing-off pool is nearly full, at most once an hour. (PilaScat, chodeus)
 - fix: A file hardlinked before its move starts waits for the next run instead of being stored twice. (stuhby, chodeus)
