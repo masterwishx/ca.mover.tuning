@@ -151,10 +151,11 @@ REPLACEDFILES=0
 SYNCFAILED=0
 # 1 once a hardlink group is held at planning: by holdPartialHardlinks, or by decideMoveActions as its names go different ways
 LINKS_HELD=0
-# a run's warnings that Notify set to Moved Only holds for its totals, as it may yet move something; each ends in \x1e,
-# as a path can hold a newline
+# set while a run is open: its notices wait in NOTICE_LINES (problems) and NOTICE_INFO for runNotice, each
+# "flag\x1ftext\x1e", as a path can hold a newline
 TOTALS_DUE=""
-NOTICES_HELD=""
+NOTICE_LINES=""
+NOTICE_INFO=""
 # 1 once not_moved counts a sync row as failed: Resynchronize's Run once then stays set for one more run
 NOTSYNCED=0
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
@@ -294,57 +295,42 @@ detect_run_method() {
     esac
 }
 
-# This function is to send messages to Unraid gui etc.
+# unraid_notify TEXT FLAG (success, warning or failure): in a run, a line of its one notice (a text once a level); else a notice
 unraid_notify() {
-    local message="$1"
-    local flag="$2"
-    #
-    # Check the notification_type variable
-    if [[ "$NOTIFY" == "no" ]]; then
-        mvDebuglogger "No notify mode activated. Notifications are disabled." "Notify Mode"
-        return 0 # Exit the function if notification_type is set to 'none'
+    if [ -n "$TOTALS_DUE" ]; then
+        [[ $'\x1e'$NOTICE_LINES == *$'\x1e'"$2"$'\x1f'"$1"$'\x1e'* ]] || NOTICE_LINES+=$2$'\x1f'$1$'\x1e'
+        return 0
     fi
-    #
-    # In Errors Only mode, only send 'failure', exit the function
-    if [[ "$NOTIFY" == "errorsOnly" && "$flag" != "failure" ]]; then
-        mvDebuglogger "Errors Only notify mode activated. Success/Warning notifications are disabled." "Notify Mode"
-        return 0 # Do not process success messages
-    fi
-    #
-    # In Moved Only mode, suppress success/warning when nothing moved, exit the function
-    if [[ "$NOTIFY" == "movedOnly" ]] && [[ "$flag" == "success" || "$flag" == "warning" ]]; then
-        # what was moved, or in test mode what would be
-        local moved=$((MOVEDFILES + MOVEDFOLDERS))
-        if [[ "$moved" -eq 0 && "$flag" == "warning" && -n "$TOTALS_DUE" ]]; then
-            NOTICES_HELD+=$message$'\x1e'
-            mvDebuglogger "Moved Only notify mode activated. Nothing moved yet, so the notification waits for the run's totals." "Notify Mode"
-            return 0
-        elif [[ "$moved" -eq 0 ]]; then
-            mvDebuglogger "Moved Only notify mode activated. No files were moved, and notifications are disabled." "Notify Mode"
-            return 0 # Do not process success messages
-        else
-            mvDebuglogger "Moved Only notify mode activated. Files were moved, and notifications are enabled." "Notify Mode"
-        fi
-    else
-        mvDebuglogger "Yes notify mode activated. All notifications are enabled." "Notify Mode"
-    fi
-    #
-    # Determine the severity of the message based on the flag it received
-    local severity
-    if [[ "$flag" == "success" ]]; then
-        severity="normal"
-    else
-        severity="warning"
-    fi
-    # before 7.2 Unraid shows the description as raw HTML; from 7.2 its API sanitizes it (and from API 4.26 decodes
-    # entities first, undoing an escape). The quotes stop bash 5.2 reading & in the replacement as the matched text
+    noticeKept "$2" || return 0
+    noticeSend "$([ "$2" = success ] && echo normal || echo warning)" "$1"
+}
+
+# whether Notify sends a line of FLAG: Errors only a failure; Moved only a failure, else once something moved (in test
+# mode would move)
+noticeKept() {
+    case $NOTIFY in
+    no) return 1 ;;
+    errorsOnly) [ "$1" = failure ] ;;
+    movedOnly) [ "$1" = failure ] || [ $((MOVEDFILES + MOVEDFOLDERS)) -gt 0 ] ;;
+    *) return 0 ;;
+    esac
+}
+
+# noticeSend SEVERITY DESCRIPTION [MESSAGE]: Unraid drops a second notice in the same second, so a run sends one
+noticeSend() {
+    local desc=$2 msg=${3-}
+    # before 7.2 Unraid shows the text as raw HTML; from 7.2 its API sanitizes it (and from API 4.26 decodes entities
+    # first, undoing an escape). The quotes stop bash 5.2 reading & in the replacement as the matched text
     if ! version_ge "$UNRAID_VERSION" 7.2; then
-        message=${message//</"&lt;"}
-        message=${message//>/"&gt;"}
+        desc=${desc//</"&lt;"} desc=${desc//>/"&gt;"} msg=${msg//</"&lt;"} msg=${msg//>/"&gt;"}
     fi
-    #
-    # Call the Unraid notification script
-    /usr/local/emhttp/webGui/scripts/notify -s "$(translate_text "Mover Tuning Notification")" -d "$message" -i "$severity" -l "/Settings/Scheduler"
+    local args=(-s "$(translate_text "Mover Tuning Notification")" -d "$desc" -i "$1" -l "/Settings/Scheduler")
+    [ -z "$msg" ] || args+=(-m "$msg")
+    # a stop does not cut the notice short
+    (
+        trap '' TERM HUP INT
+        /usr/local/emhttp/webGui/scripts/notify "${args[@]}"
+    )
 }
 
 pool_fstype() {
@@ -4517,7 +4503,7 @@ dataset_out_of_view() {
     DATASET_PROBLEM[$dataset]="[$dataset] ($(finish_on_stop translate_text "$template" "$@"))"
 }
 
-# One notice naming the run's datasets with a problem: a problem that repeats notifies once a run
+# A line of the run's notice naming its datasets with a problem, once a run. Not inside $( ): the line would stay there
 dataset_problems_notice() {
     local ds names=""
     for ds in "${SHARE_DATASETS[@]}"; do [ -z "${DATASET_PROBLEM[$ds]}" ] || names+="${names:+ }${DATASET_PROBLEM[$ds]}"; done
@@ -4731,7 +4717,7 @@ processTheMoves() {
     local -a SHARE_DATASETS=()
     local -A DATASET_PROBLEM=()
     local DATASET_PROBLEM_LEVEL=""
-    local top ds notice_lines stopped=""
+    local top ds stopped=""
     # set by filesInUse the first time a file cannot be checked
     local FILE_IN_USE_FAILURE_LOGGED=no FILE_IN_USE_UNCHECKED=no
     local -a FILES_IN_USE_CMD=()
@@ -5318,9 +5304,7 @@ processTheMoves() {
         [ -z "$stopped" ] || break
         cleanShareDataset "${ds%%/*}" "${ds#*/}" "${DATASET_DEST[$ds]}"
     done
-    # the notice's log lines come back out of the $( )
-    notice_lines=$(finish_on_stop dataset_problems_notice)
-    [ -z "$notice_lines" ] || printf '%s\n' "$notice_lines"
+    dataset_problems_notice
     if [ -n "$stopped" ]; then
         # a second stop must not end the run, or its mdcmd, before the pid file goes
         trap '' TERM HUP INT
@@ -5418,11 +5402,12 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method put back while that is due, the after
-# script while it is due (after the write method: Unraid's stop KILLs a run 2 s after its TERM), then dropRunFiles
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the run's notice and the after script
+# while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, and a child started lives on), then dropRunFiles
 runExit() {
     trap '' HUP INT TERM
     restore_turbo
+    [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
     runAfterScript
     dropRunFiles
 }
@@ -5435,9 +5420,10 @@ warn_freeing_above_moving() {
     fi
 }
 
-# startRefused CODE: ends a start that a check refused, logged by the caller, without the pid file it wrote or a soft
-# stop sent to it; another run's are kept
+# startRefused CODE: ends a start that a check refused, logged by the caller, with its notice and without the pid file it
+# wrote or a soft stop sent to it; another run's are kept
 startRefused() {
+    runNotice "$(translate_text "Mover Tuning did not start.")"
     if [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ]; then
         rm -f "$PIDFILE" "$SOFTSTOPFILE"
     fi
@@ -5707,31 +5693,30 @@ movesynced() {
     planAndMove
     closeRun
     [ ! -e "$SOFTSTOPFILE" ] || soft=1
-    [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ] || reportTotals
+    # nothing planned: a notice only for a line, as Unraid's move follows
+    if [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ]; then reportTotals lines; else reportTotals; fi
     mvlogger "Mover tuning plugin done!"
     [ -z "$soft" ] || { logger -t move -- "Mover Tuning: the run before Unraid's move was soft stopped"; exit 1; }
 }
 
-# the run's totals, in the log and as notices
+# the run's totals, in the log and as its one notice; with "lines", a notice only for a line Notify sends
 reportTotals() {
-    local m held
-    TOTALS_DUE=""
-    mapfile -t -d $'\x1e' held < <(printf '%s' "$NOTICES_HELD")
-    NOTICES_HELD=""
-    for m in "${held[@]}"; do unraid_notify "$m" "warning"; done
+    local desc flag=success notmoved
+    TOTALS_DUE=yes
     if [ "$TESTMODE" = "yes" ]; then
+        flag=warning
         if [ $((MOVEDFILES + MOVEDFOLDERS)) -gt 0 ]; then
-            unraid_notify "$(translate_text "TEST MODE: A total of %s files and %s folders representing %s would be moved/synced by Mover Tuning plugin. Elapsed time: %s" "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "$ELAPSED_TIME")" "warning"
+            desc=$(translate_text "TEST MODE: %s files and %s folders (%s) would be moved or synchronized in %s." "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "${ELAPSED_TIME# }")
         else
-            unraid_notify "$(translate_text "TEST MODE: No files would be moved/synced by Mover Tuning plugin. Elapsed time: %s" "$ELAPSED_TIME")" "warning"
+            desc=$(translate_text "TEST MODE: no files would be moved or synchronized in %s." "${ELAPSED_TIME# }")
         fi
     else
-        # a name that had already gone is nothing to act on: it is counted apart and raises no notification
         if [ $((MOVEDFILES + MOVEDFOLDERS)) -gt 0 ]; then
-            unraid_notify "$(translate_text "A total of %s files and %s folders representing %s were successfully moved/synced by Mover Tuning plugin. Elapsed time: %s" "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "$ELAPSED_TIME")" "success"
-        elif [ $((NOTMOVEDFILES + NOTMOVEDFOLDERS)) -eq 0 ]; then
-            unraid_notify "$(translate_text "No files were moved/synced by Mover Tuning plugin. Elapsed time: %s" "$ELAPSED_TIME")" "success"
+            desc=$(translate_text "%s files and %s folders (%s) moved or synchronized in %s." "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "${ELAPSED_TIME# }")
+        else
+            desc=$(translate_text "No files moved or synchronized in %s." "${ELAPSED_TIME# }")
         fi
+        # a name that had already gone is nothing to act on: it is counted apart and raises no notification
         if [ $((VANISHEDFILES + VANISHEDFOLDERS)) -gt 0 ]; then
             mvlogger "$VANISHEDFILES files and $VANISHEDFOLDERS folders were gone from the source before or during their turn."
         fi
@@ -5758,18 +5743,78 @@ reportTotals() {
             mvlogger "$TOOLERRORFILES files and $TOOLERRORFOLDERS folders were moved/synced, but rsync reported errors for them (see the rsync lines above)."
             unraid_notify "$(translate_text "%s files and %s folders were moved/synced, but rsync reported errors for them. If Mover Tuning logs its actions, its log has the errors." "$TOOLERRORFILES" "$TOOLERRORFOLDERS")" "failure"
         fi
+        notmoved=$((NOTMOVEDFILES + MOVECONFLICTFILES + PRIMARYCONFLICTFILES + SECONDARYCONFLICTFILES))
+        if [ "$NOTMOVEDFOLDERS" -gt 0 ]; then
+            desc+=" $(translate_text "%s files and %s folders not moved." "$notmoved" "$NOTMOVEDFOLDERS")"
+        elif [ "$notmoved" -gt 0 ]; then
+            desc+=" $(translate_text "%s files not moved." "$notmoved")"
+        fi
     fi
     if [ "$STALEREMOVED" -gt 0 ] && [ "$TESTMODE" = yes ]; then
-        mvlogger_t "TEST MODE: %s copies on the secondary storage of files gone from the primary storage would be removed." "warning" "$STALEREMOVED"
+        infoNotice "TEST MODE: %s copies on the secondary storage of files gone from the primary storage would be removed." "warning" "$STALEREMOVED"
     elif [ "$STALEREMOVED" -gt 0 ]; then
-        mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were removed." "success" "$STALEREMOVED"
+        infoNotice "%s copies on the secondary storage of files gone from the primary storage were removed." "success" "$STALEREMOVED"
     fi
     if [ "$STALENOTREMOVED" -gt 0 ]; then
         mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why." "failure" "$STALENOTREMOVED"
     fi
     # here, with the run's moves counted, for Notify's Moved only
     [ "$OLDCOPIESLISTED" -eq 0 ] ||
-        mvlogger_t "%s files on the secondary storage have the size and modification time, to the second, of a file of their share at another name on a pool: they may be copies Synchronize left under old names. %s lists them, and Mover Tuning removes none of them." "warning" "$OLDCOPIESLISTED" "$(oldCopiesList)"
+        infoNotice "%s files on the secondary storage have the size and modification time, to the second, of a file of their share at another name on a pool: they may be copies Synchronize left under old names. %s lists them, and Mover Tuning removes none of them." "warning" "$OLDCOPIESLISTED" "$(oldCopiesList)"
+    [ "${1-}" != lines ] || flag=""
+    runNotice "$desc" "$flag"
+}
+
+# mvlogger_t for a line after the problems in the run's notice
+infoNotice() {
+    local template=$1 flag=$2
+    shift 2
+    mvlogger "$(fill_template "$template" "$@")"
+    NOTICE_INFO+=$flag$'\x1f'$(translate_text "$template" "$@")$'\x1e'
+}
+
+# runNotice DESCRIPTION [FLAG]: the run's one notice, DESCRIPTION and how many problems, then the lines Notify sends,
+# problems first, and where their details are; with no FLAG only when it sends a line
+runNotice() {
+    local desc=$1 flag=${2-} severity=normal kept="" problems info entry text queue footer msg="" part nl='\n'
+    local -a entries
+    local -A lines=() count=()
+    TOTALS_DUE=""
+    if [ -n "$flag" ] && noticeKept "$flag"; then
+        kept=1
+        [ "$flag" = success ] || severity=warning
+    fi
+    for queue in NOTICE_LINES NOTICE_INFO; do
+        mapfile -t -d $'\x1e' entries < <(printf '%s' "${!queue}")
+        for entry in "${entries[@]}"; do
+            noticeKept "${entry%%$'\x1f'*}" || continue
+            # a newline in a name would end the line, and break the JSON of Unraid's Discord agent
+            text=${entry#*$'\x1f'} && lines[$queue]+="• ${text//$'\n'/ }$nl"
+            count[$queue]=$((${count[$queue]-0} + 1))
+            [ "${entry%%$'\x1f'*}" = success ] || severity=warning
+        done
+    done
+    problems=${lines[NOTICE_LINES]-} info=${lines[NOTICE_INFO]-}
+    NOTICE_LINES="" NOTICE_INFO=""
+    [ -n "$kept$problems$info" ] || return 0
+    # Unraid's bell shows the description alone
+    case ${count[NOTICE_LINES]-0} in
+        0) ;;
+        1) desc+=" $(translate_text "1 problem.")" ;;
+        *) desc+=" $(translate_text "%s problems." "${count[NOTICE_LINES]}")" ;;
+    esac
+    if [ -z "$problems" ]; then
+        footer=""
+    elif [ "$LOGLEVEL" = 0 ]; then
+        footer=$(translate_text "Log Mover Tuning plugin actions is set to No, so the mover log has no details.")
+    else
+        footer=$(translate_text "The mover log has the details.")
+    fi
+    # Unraid's notify breaks a message's lines at \n, two characters
+    for part in "${problems%"$nl"}" "${info%"$nl"}" "$footer"; do
+        [ -z "$part" ] || msg+=${msg:+$nl$nl}$part
+    done
+    noticeSend "$severity" "$desc" "$msg"
 }
 
 reset() {

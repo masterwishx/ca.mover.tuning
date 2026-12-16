@@ -60,7 +60,7 @@ This fork merges all [pull requests](https://github.com/R3yn4ld/ca.mover.tuning/
 - **Pause** and **Resume** buttons on Main and next to "Move now" while a run moves files. An Rsync copy pauses at once; with Move, the run pauses once the current file is done. The per-share Move and the runs of the built-in mover that the plugin starts (forced move, "Move now" without the filters) pause once their current file is done; runs Unraid starts itself are left alone. The next scheduled run or a cache watchdog trigger resumes a paused run.
 - Detailed logs (file only, or file and syslog), configurable log folder and log age, a Log files row that views or downloads any run's log, and a "Run by" entry showing whether the run came from cron, the CLI or the web UI.
 - The log explains why a file did not move (for example "No space left on device") and warns when a share's minimum free space is smaller than the largest file to move.
-- Unraid notifications for failures and completion, with a "Moved Only" option. Notifications follow the GUI language.
+- One Unraid notification a run, as Unraid keeps one a second: what moved and how many problems, then a line for each problem, with "Errors Only" and "Moved Only" options. Notifications follow the GUI language.
 - Optional scripts to run **before** and **after** the mover.
 - Debug package (.zip) for the support thread, with file names hidden.
 - "Defaults" button that asks first and then **resets** all settings, including schedules.
@@ -79,7 +79,7 @@ First it checks if it's valid for this script run: there must be a cache disk pr
 Next, it checks each of the top-level directories (shares) on the cache disk.
 For all shares with the 'Use Cache' setting set to "prefer" or "yes", we use 'find' to create a filtered file list of that share directory.
 For all shares with the 'Use Cache' setting set to "only", we use 'du' or 'zfs list' to get the total size of that share directory.
-A share whose pool, or the array, is not mounted is skipped and none of its files move. A run sends one warning notice for each pool (or the array) it finds not mounted when **Notify** is set to **Yes**, or to **Moved Only** and the run moves something.
+A share whose pool, or the array, is not mounted is skipped and none of its files move. The run's notice has a warning line for each pool (or the array) it finds not mounted when **Notify** is set to **Yes**, or to **Moved Only** and the run moves something.
 
 The list is sorted by pool, "Use cache", newest file first, and file inode. This gives priority for space on the Primary pool to "cache only" shares, then to "cache prefer" shares, whose newest files move from Secondary to Primary up to the fill-up level, and last to "cache yes" shares, whose files move from Primary to Secondary in the Move order (oldest first by default).
 Please note that if the age setting is set to something other than "Auto (smart cache)", this script is actually dumb: it does not check for size and free space and relies on your own calculations.

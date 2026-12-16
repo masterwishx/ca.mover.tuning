@@ -140,8 +140,10 @@ for tool in rsync move; do
     counter SECONDARYCONFLICTFILES 1
     counter PRIMARYCONFLICTFILES 0
     counter MOVEDFILES 0
-    reportTotals
-    notices 'warning|1 files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
+    ELAPSED_TIME=' 1 sec' reportTotals
+    notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem.' \
+        '• 1 files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.' \
+        '' "$DETAILS")"
 
     begin "a misplaced link group whose copies on a Secondary pool are separate files stays ($tool)" movefilesTool "$tool"
     mk disk1 sh/l/a.txt

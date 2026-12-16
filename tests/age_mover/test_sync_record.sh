@@ -54,8 +54,9 @@ counter NOTMOVEDFILES 0
 counter SYNCFAILED 0
 counter REMAINING_CACHE_FILES 0
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(printf '%s\n' 'normal|No files were moved/synced by Mover Tuning plugin. Elapsed time:  1 sec' \
-    'warning|1 files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.')"
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem.' \
+    '• 1 files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.' \
+    '' "$DETAILS")"
 
 begin "a file that arrives in its place on the secondary storage while it is copied keeps that place" synchronizeCache yes
 mk cache sh/c.txt
@@ -571,8 +572,8 @@ notices ""
 LOGLEVEL=0 run_moves
 counter MOVEDFILES 1
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(printf '%s\n' "warning|Warning: cannot read or update the sync record \"$SYNC_RECORD\": this run does not use it to pick files, and records nothing" \
-    "normal|A total of 1 files and 0 folders representing $(bytes_to_human "$(stat -c %s /mnt/cache/sh/u.txt)") were successfully moved/synced by Mover Tuning plugin. Elapsed time:  1 sec")"
+notices "$(notice_text warning "1 files and 0 folders ($(bytes_to_human "$(stat -c %s /mnt/cache/sh/u.txt)")) moved or synchronized in 1 sec. 1 problem." \
+    "• Warning: cannot read or update the sync record \"$SYNC_RECORD\": this run does not use it to pick files, and records nothing" '' "$DETAILS")"
 
 begin "with Notify set to Moved Only, a record that cannot be read gives no notice in a run that moves nothing" \
     synchronizeCache yes notify movedOnly

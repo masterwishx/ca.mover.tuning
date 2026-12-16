@@ -279,7 +279,7 @@ moved_aside_not() {
     : >"$NOTIFY_LOG"
     # Errors only passes a failure alone
     NOTIFY=errorsOnly ELAPSED_TIME=' 1 sec' reportTotals >/dev/null
-    check "the notice, which Errors only sends" 1 "$(grep -cxF 'warning|1 files were not moved: something else is already in their place or on their way on the secondary storage, and is not their synchronized copy. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.' "$NOTIFY_LOG")"
+    check "the notice, which Errors only sends" 1 "$(grep -cxF '>• 1 files were not moved: something else is already in their place or on their way on the secondary storage, and is not their synchronized copy. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.' "$NOTIFY_LOG")"
     counter MOVECONFLICTFILES 1
     counter NOTMOVEDFILES 0
     counter SYNCFAILED 0

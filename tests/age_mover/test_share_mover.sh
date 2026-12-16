@@ -902,7 +902,7 @@ check 'lastCacheSync is still 1000' 1000 "$(cfg_read "$CFG" lastCacheSync)"
 check 'Resynchronize is still on Run once' run-once "$(cfg_read "$CFG" resynchronizeCache)"
 scripts_ran before after
 syslog_is "${SCRIPTS_LOG[@]}"
-check 'one notice: the files Mover Tuning moved' 'normal|A total of 3 files' "$(cut -d' ' -f1-5 "$NOTIFY_LOG" 2>&1)"
+check 'one notice: the files Mover Tuning moved' 'normal|3 files and 0 folders' "$(cut -d' ' -f1-5 "$NOTIFY_LOG" 2>&1)"
 
 synced 'with_scripts in Test Mode: neither Mover Tuning moving first nor the per-share Move moves a file' yes testmode yes
 WRAP=1 run 0
