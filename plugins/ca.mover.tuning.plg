@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "ca.mover.tuning">
 <!ENTITY author    "masterwishx">
-<!ENTITY version   "2026.12.16a">
-<!ENTITY md5       "2c320c9a6c6588aea03191ab4e974d06">
+<!ENTITY version   "2026.12.16b">
+<!ENTITY md5       "6732b3b00e84f1b7e612162752e026ae">
 <!ENTITY launch    "Settings/Scheduler">
 <!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
 <!ENTITY github    "masterwishx/&name;">
@@ -14,6 +14,12 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="wrench" min="6.9.0-rc2">
 
 <CHANGES>
+###2026.12.16b
+- fix: Folders that files move out of now keep their dates. (chodeus)
+- fix: With Move Size set, empty folders now move, by their age. (chodeus)
+- fix: A hardlinked file stays put while the age or Move Size of any of its shares keeps it, in every cache mode. (chodeus)
+- fix: Move Size also keeps smaller misplaced files of a cache:yes share below its moving threshold, as the age already did. (chodeus)
+
 ###2026.12.16a
 - feat: Synchronize records its copies, so a renamed file or one copied in with an old date syncs again. (chodeus)
 - feat: Remove stale copies on Secondary (on by default) removes a synced file's copy once it is deleted or renamed on the pool. (chodeus)

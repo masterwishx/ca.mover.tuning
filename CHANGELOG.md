@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.16b (beta)
 
 - fix: Folders that files move out of now keep their dates. (chodeus)
 - fix: With Move Size set, empty folders now move, by their age. (chodeus)
