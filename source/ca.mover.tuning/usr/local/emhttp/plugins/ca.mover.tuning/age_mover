@@ -3819,8 +3819,8 @@ copyFolders() {
     [ ${#dirs[@]} -eq 0 ] || logged rsync --archive --xattrs --relative --no-recursive --dirs "${dirs[@]}" "$DESTINATION/"
 }
 
-# reads the date of each folder of a row's names $@ ($SOURCE/./ paths), up to the share's, once per storage and before
-# the row's transfer: a move from a folder re-dates it. A folder read on several storages keeps its newest date
+# reads the date of each folder of names $@ ($SOURCE/./ paths), up to the share's, once per storage. A folder read on
+# several storages keeps its newest date
 folderDatesRead() {
     local f d p at
     local -a paths=()
@@ -3842,6 +3842,22 @@ folderDatesRead() {
         [ -z "${FOLDER_DATE[$d]}" ] || ((${at/./} > ${FOLDER_DATE[$d]/./})) || continue
         FOLDER_DATE[$d]=$at
     done < <(LC_ALL=C stat --printf '%n\0%.9Y\0' -- "${paths[@]}" 2>/dev/null)
+}
+
+# reads the folders of every row MOVE_ACTIONS lists, before the first transfer: a move from a folder re-dates it, and
+# an earlier pass can land files where a later one moves others from (unattended to secondary, then from secondary)
+folderDatesReadPlanned() {
+    local SOURCE FILETYPE p
+    while IFS= read -r SOURCE && IFS= read -r FILETYPE && IFS= read -r p; do
+        folderDatesRead "$SOURCE/./$p"
+    done < <(awk -F'|' -v acts="$(printf '%s\n' "${MOVE_ACTIONS[@]}")" '
+        BEGIN { n = split(acts, a, "\n"); for (i = 1; i <= n; i++) act[a[i]] = 1 }
+        NR > 1 && ($11 in act) {
+            p = $15; for (i = 16; i <= NF; i++) p = p "|" $i
+            d = p
+            if ($14 != "d") sub(/\/[^\/]*$/, "", d)
+            if (!seen[$12, d]++) print $12 "\n" $14 "\n" p
+        }' "$MOVER_ACTIONLIST")
 }
 
 # notes the folders of arrived names $@ (share-relative), up to the share's, on the storage each landed on (below
@@ -4644,6 +4660,7 @@ processTheMoves() {
     # "keep on primary", "keep on secondary" and "keep misplaced" are not actions, so they are absent
     local moves_held=0
     syncRecordUnsave || moves_held=1
+    [ "$TESTMODE" = "yes" ] || folderDatesReadPlanned
 
     for ACTION_PASS in "${MOVE_ACTIONS[@]}"; do
         while IFS= read -r ROW; do
@@ -4833,7 +4850,6 @@ processTheMoves() {
             for f in "${SYNCED_FILES_ARR[@]}"; do
                 if [ -e "${f//\/.\//\/}" ] || [ -n "${TEST_THERE[${f//\/.\//\/}]}" ]; then present+=("$f"); else GONE_BEFORE[$f]=1; fi
             done
-            [ "$TESTMODE" = "yes" ] || folderDatesRead "${present[@]}"
 
             rc=0
             MOVE_OUT=""

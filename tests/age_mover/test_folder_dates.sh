@@ -80,6 +80,23 @@ dated /mnt/user0/sh $D19
 dated /mnt/cache/sh/s $D20
 dated /mnt/cache/sh $D19
 
+# m1.txt's move re-dates other's sh/d, and m2.txt's copy gives that date to other2's sh/d before s.txt leaves it
+begin "the primary's folders take a Secondary pool's dates from before an earlier pass landed files there"
+mk other sh/d/m1.txt sh/d/m2.txt
+mk other2 sh/d/s.txt
+date_to $D19 /mnt/other/sh/d /mnt/other/sh
+date_to $D21 /mnt/other2/sh
+date_to $D25 /mnt/other2/sh/d
+{
+    for n in m1 m2; do ROW_FROM=/mnt/other ROW_TO=/mnt/other2 row 'move unattended to secondary' f "sh/d/$n.txt"; done
+    ROW_FROM=/mnt/other2 ROW_TO=/mnt/cache row 'move from secondary' f sh/d/s.txt
+} | list
+run_moves
+holds other2 sh sh/d sh/d/m1.txt sh/d/m2.txt
+cache_is sh sh/d sh/d/s.txt
+dated /mnt/cache/sh/d $D25
+dated /mnt/cache/sh $D21
+
 # g.txt is in use; h.txt's copy fails
 begin "a folder no file arrived in keeps its date"
 mk cache sh/a/f.txt sh/u/g.txt sh/v/h.txt
