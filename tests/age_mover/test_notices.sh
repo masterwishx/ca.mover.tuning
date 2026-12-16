@@ -1,8 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # the settings set here are read by age_mover's functions
 # A run's notices: Unraid drops a second notice in the same second, so a run sends one, at its end or as it stops: the
-# counts, then the problem lines in the run's order, the other lines, and where the details are. Notify keeps each line
-# by its own level. The real age_mover start, on Unraid's paths.
+# counts, the problem lines (those met during the run in their order, then the end's counts), the other lines, and where
+# the details are. Notify keeps each line by its own level. The real age_mover start, on Unraid's paths.
 . "$(dirname "$0")/lib.sh"
 unraid_paths
 cat >"$T/bin/logger" <<'EOF'
