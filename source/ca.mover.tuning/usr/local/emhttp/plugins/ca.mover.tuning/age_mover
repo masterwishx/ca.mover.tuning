@@ -3847,7 +3847,7 @@ folderDatesRead() {
 # notes the folders of arrived names $@ (share-relative), up to the share's, on the storage each landed on (below
 # /mnt/user0, the array disk that holds it), with the time of the run's last change to each
 folderDatesNote() {
-    local rel d at disk was now=${EPOCHREALTIME/,/.}
+    local rel d at disk now=${EPOCHREALTIME/,/.}
     for rel; do
         at=$DESTINATION
         if [ "$DESTINATION" = /mnt/user0 ]; then
@@ -3857,11 +3857,10 @@ folderDatesNote() {
         fi
         d=$rel
         [ "$FILETYPE" = d ] || d=${d%/*}
-        # the name's folder changed; so may have the one above each folder first seen there, which the move may make
+        # each copy may change every folder above the name: rsync gives each the source folder's date as it is then
         while :; do
-            was=${FOLDER_AT[$at/$d]}
             FOLDER_AT[$at/$d]=$d FOLDER_LAST[$at/$d]=$now
-            [ -z "$was" ] && [[ "$d" == */* ]] || break
+            [[ "$d" == */* ]] || break
             d=${d%/*}
         done
     done

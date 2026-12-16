@@ -104,6 +104,21 @@ dated /mnt/user0/sh/v $D25
 dated /mnt/user0/sh/a $D20
 dated /mnt/user0/sh $D19
 
+# Clean folders removes the emptied sh/a after a/2.txt, which re-dates the source sh; rsync gives that date to the array's sh
+# with b/2.txt, and the run must count that as its own change
+begin "the share's folder takes its source date after Clean folders re-dated the source between rows" cleanFolders yes
+mk cache sh/a/1.txt sh/a/2.txt sh/b/1.txt sh/b/2.txt
+date_to $D20 /mnt/cache/sh/a
+date_to $D21 /mnt/cache/sh/b
+date_to $D19 /mnt/cache/sh
+for n in a/1.txt b/1.txt a/2.txt b/2.txt; do row 'move from primary' f "sh/$n"; done | list
+run_moves
+array_is sh sh/a sh/a/1.txt sh/a/2.txt sh/b sh/b/1.txt sh/b/2.txt
+log_has 'Deleted empty folder: /mnt/cache/sh/a'
+dated /mnt/user0/sh $D19
+dated /mnt/user0/sh/a $D20
+dated /mnt/user0/sh/b $D21
+
 # before b.txt's copy, after a.txt arrived: a writer adds a file to sh/d
 begin "a folder something else changed after the run's last arrival in it keeps that change's date"
 mk cache sh/d/a.txt sh/e/b.txt
