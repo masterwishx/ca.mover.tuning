@@ -5,9 +5,10 @@
 . "$(dirname "$0")/lib.sh"
 
 yes1='shareUseCache="yes"\nshareCachePool="cache"'
-notice_of() { echo "warning|$1 is not mounted: Mover Tuning skips the shares that use it and moves none of their files."; }
+line_of() { echo "$1 is not mounted: its shares were skipped"; }
+notice_of() { echo "warning|$(line_of "$1")"; }
 skipped() {
-    plan_log_has "$1 is not mounted: Mover Tuning skips the shares that use it"
+    plan_log_has "$1 is not mounted: Mover Tuning skips the shares that use it and moves none of their files."
     plan_log_lacks 'Consider removing'
 }
 
@@ -64,7 +65,10 @@ skipped /mnt/user0
 holds cache sh sh/f.txt
 holds user0
 
-begin "three shares on two pools not mounted: one notice for each pool, and each share skipped" movingThreshold 0 freeingThreshold 0
+begin "three shares on two pools not mounted, in a run: one line for each pool in its notice, and each share skipped" \
+    movingThreshold 0 freeingThreshold 0
+# shellcheck disable=SC2034 # read by age_mover's unraid_notify, as in a run
+TOTALS_DUE=yes
 unmounted /mnt/cache /mnt/other
 mkdir -p "$T/shares"
 printf '%b\n' "$yes1" >"$T/shares/sh2.cfg"
@@ -73,7 +77,8 @@ mk cache sh/f.txt sh2/g.txt
 planned "$yes1" ""
 check "the planning log's lines on pools not mounted" "$(printf '%s\n' /mnt/cache /mnt/cache /mnt/other)" \
     "$(grep -o '/mnt/[a-z0-9]* is not mounted' "$T/plan.log" | cut -d' ' -f1)"
-notices "$(notice_of /mnt/cache)"$'\n'"$(notice_of /mnt/other)"
+ELAPSED_TIME=' 1 sec' reportTotals
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 2 problems.' "• $(line_of /mnt/cache)" "• $(line_of /mnt/other)" '' "$DETAILS")"
 holds cache sh sh/f.txt sh2 sh2/g.txt
 rm -f "$T/shares/sh2.cfg" "$T/shares/sh3.cfg"
 

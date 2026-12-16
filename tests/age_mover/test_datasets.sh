@@ -142,6 +142,22 @@ cache_is sh sh/new.txt
 no_private
 notices "$HIDDEN"
 
+# in a run the notice is a line of the run's one notice, sent with its totals
+begin "Clean ZFS datasets in a run, a file hidden under the dataset mounted back: a line of the run's notice" \
+    cleanFolders topFolder cleanDatasets yes notify errorsOnly
+# shellcheck disable=SC2034 # read by age_mover's unraid_notify, as in a run
+TOTALS_DUE=yes
+mk cache sh/only/f.txt
+printf '%s\n' /mnt/cache /mnt/cache/sh >"$T/zfs"
+echo 'echo x >/mnt/cache/sh/new.txt' >"$T/zfs.on_unmount"
+echo 'echo y >/mnt/cache/sh/late.txt' >"$T/zfs.on_mount"
+row 'move from primary' f sh/only/f.txt | list
+run_moves
+notices ''
+ELAPSED_TIME=' 1 sec' reportTotals
+notices "$(notice_text warning '1 files and 0 folders (2B) moved or synchronized in 1 sec. 1 problem.' "• ${HIDDEN#warning|}" '' "$DETAILS")"
+log_has "Clean empty ZFS datasets did not finish for ${HIDDEN#*: }."
+
 # a folder gone by the remount is made again before the mount and looked in; the run looks nowhere else
 begin "Clean ZFS datasets, a file lands in the dataset as zfs unmounts it, and its folder is gone by the remount" \
     cleanFolders topFolder cleanDatasets yes

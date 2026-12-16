@@ -85,8 +85,9 @@ origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 2
 log_has 'Removed "/mnt/user0/sh/a/b/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(printf '%s\n' 'normal|A total of 1 files and 0 folders representing 2B were successfully moved/synced by Mover Tuning plugin. Elapsed time:  1 sec' \
-    'normal|2 copies on the secondary storage of files gone from the primary storage were removed.')"
+notices "$(notice_text normal '1 files and 0 folders (2B) moved or synchronized in 1 sec.' \
+    '• 2 copies of files gone from Primary removed')"
+log_has '2 copies on the secondary storage of files gone from the primary storage were removed.'
 
 # unlike a move, the removal takes a file off what the share shows: a scanner that reads folder dates must see it
 begin "a folder a stale copy's removal changes takes the time of the removal" synchronizeCache yes
@@ -232,8 +233,9 @@ array_is sh sh/changed.txt sh/gone.txt sh/keep.txt
 recorded user0/sh/both.txt user0/sh/changed.txt user0/sh/gone.txt user0/sh/keep.txt
 log_has 'TEST MODE: Would remove "/mnt/user0/sh/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(printf '%s\n' 'warning|TEST MODE: No files would be moved/synced by Mover Tuning plugin. Elapsed time:  1 sec' \
-    'warning|TEST MODE: 1 copies on the secondary storage of files gone from the primary storage would be removed.')"
+notices "$(notice_text warning 'TEST MODE: no files would be moved or synchronized in 1 sec.' \
+    '• TEST MODE: 1 copies of files gone from Primary would be removed')"
+log_has 'TEST MODE: 1 copies on the secondary storage of files gone from the primary storage would be removed.'
 # a share with no line of its own gets none in Test Mode
 sed -i '/[|][|]user0[/]sh$/d' "$SYNC_RECORD"
 ORIGIN=none prune
@@ -249,7 +251,10 @@ recorded user0/sh/a.txt user0/sh/b.txt
 counter STALENOTREMOVED 2
 log_has 'Warning: [sh] none of the files recorded as synchronized is left in "/mnt/cache/sh", as on a pool not mounted or replaced: the 2 copies on user0 of its files are kept. If the files were deleted, delete them from the share too.'
 ELAPSED_TIME=' 1 sec' reportTotals
-notices 'warning|2 copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why.'
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem.' \
+    '• 2 copies of files gone from Primary not removed' \
+    '' "$DETAILS")"
+log_has '2 copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why.'
 
 begin "a share whose primary pool was replaced keeps the copies of the files left on the old one, though a new file synced that run" synchronizeCache yes
 mkdir -p "$T/record" /mnt/user0/sh
@@ -722,7 +727,9 @@ recorded user0/sh/gone.txt user0/sh/keep.txt user0/sh/nocopy.txt user0/sh2/chang
 counter STALENOTREMOVED 2
 log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": this run removes no stale copy, as a restart would bring back their records"
 ELAPSED_TIME=' 1 sec' reportTotals
-notices 'warning|2 copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why.'
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem.' \
+    '• 2 copies of files gone from Primary not removed' \
+    '' "$DETAILS")"
 
 begin "a share removes none when more than 100 of its recorded files, or more than 10 and over a tenth of them, are gone at once with a copy still on Secondary" synchronizeCache yes
 mkdir -p "$T/record"
@@ -841,7 +848,7 @@ counter RUN_ONCE_READ ""
 log_has 'Kept "/mnt/user0/sh/b/c.txt", the copy of a file gone from "/mnt/cache/sh": Remove stale copies on Secondary is No'
 log_lacks 'Also kept'
 ELAPSED_TIME=' 1 sec' reportTotals
-notices 'normal|No files were moved/synced by Mover Tuning plugin. Elapsed time:  1 sec'
+notices 'normal|No files moved or synchronized in 1 sec.'
 
 begin "No in Test Mode keeps the copies rather than saying it would remove them" synchronizeCache yes removeStaleCopies no testmode yes
 kept sh/keep.txt

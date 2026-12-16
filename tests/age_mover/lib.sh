@@ -63,13 +63,21 @@ EOF
     mkdir -p /usr/local/emhttp/webGui/scripts
     cat >/usr/local/emhttp/webGui/scripts/notify <<'EOF'
 #!/bin/bash
-# stand-in for Unraid's notify: each notice's importance and description, as one line in $NOTIFY_LOG, after the
-# $NOTIFY_LOG.hook a case puts there
+# stand-in for Unraid's notify: each notice's importance|description, then its message's lines after a >, in $NOTIFY_LOG,
+# after the $NOTIFY_LOG.hook a case puts there. As Unraid's, it breaks the message at \n (two characters; a newline shows as
+# <newline>) and drops a notice of an event and second already sent (since $NOTIFY_LOG was last empty)
 [ ! -f "${NOTIFY_LOG:?}.hook" ] || bash "$NOTIFY_LOG.hook"
-while getopts 's:d:i:l:' o; do
-    case $o in d) desc=$OPTARG ;; i) imp=$OPTARG ;; s | l) ;; *) exit 1 ;; esac
+event='Unraid Status' msg=""
+while getopts 'e:s:d:i:l:m:' o; do
+    case $o in e) event=$OPTARG ;; d) desc=$OPTARG ;; i) imp=$OPTARG ;; m) msg=$OPTARG ;; s | l) ;; *) exit 1 ;; esac
 done
-printf '%s|%s\n' "$imp" "$desc" >>"${NOTIFY_LOG:?}"
+[ -s "$NOTIFY_LOG" ] || rm -f "$NOTIFY_LOG.sent"
+name="$event-$(date +%s)"
+! grep -qxF -- "$name" "$NOTIFY_LOG.sent" 2>/dev/null || exit 0
+echo "$name" >>"$NOTIFY_LOG.sent"
+printf '%s|%s\n' "$imp" "$desc" >>"$NOTIFY_LOG"
+msg=${msg//$'\n'/<newline>}
+[ -z "$msg" ] || printf '%s\n' "${msg//'\n'/$'\n'}" | sed 's/^/>/' >>"$NOTIFY_LOG"
 EOF
     chmod 755 /usr/local/emhttp/webGui/scripts/notify
 fi
@@ -242,7 +250,7 @@ export NOTIFY_LOG=$T/notify
 LS='list -r -H -t filesystem,volume,snapshot -o name'
 DESTROYED=$(printf '%s\n' "zfs $LS cache/sh" 'zfs unmount cache/sh' 'mount -t zfs -o ro,zfsutil cache/sh PRIVATE' 'umount PRIVATE' \
     'zfs destroy cache/sh')
-notice_for() { echo "warning|Clean empty ZFS datasets did not finish for $1. The mover log has the details unless Log Mover Tuning plugin actions is set to No."; }
+notice_for() { echo "warning|Clean empty ZFS datasets did not finish: $1"; }
 NOTICE=$(notice_for '[cache/sh]')
 # the notice of a cache/sh left out of view: why, and how to mount it back
 BACK='move anything in /mnt/cache/sh aside, zfs mount cache/sh, then move it back into /mnt/cache/sh without replacing a file already there: keep both copies and compare them'
@@ -251,6 +259,9 @@ HIDDEN=$(notice_for "[cache/sh] (a file is hidden under it: stop writes to the s
 read_only_notice() { notice_for "[cache/sh] (mounted read-only at $1: stop writes to the share, umount $1, $BACK)"; }
 no_private() { check "no private mount folder left" "" "$(find "$TMPDIR" -maxdepth 1 -name 'ca.mover.tuning.*')"; }
 notices() { check "notices" "$1" "$(cat "$NOTIFY_LOG" 2>/dev/null)"; }
+# notice_text <importance> <description> [message line]...: a notice as the notify stand-in records it
+notice_text() { printf '%s|%s\n' "$1" "$2"; (($# < 3)) || printf '>%s\n' "${@:3}"; }
+DETAILS='The mover log has the details.'
 
 # age_mover runs its command on load, so only its functions and its top-level start values are taken
 awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) \{/,/^\}/' "$AM" >"$T/funcs.sh"
@@ -420,7 +431,8 @@ run_moves() {
 }
 
 # planned <share cfg lines> <actions>: the real share loop, holds and planner on share sh (others in $T/shares; pools cache and
-# other), then the moves with the record, sync settings, shares to prune and SYNCFAILED they left; SYNCFAILED in $T/syncfailed
+# other), then the moves with the record, sync settings, shares to prune, SYNCFAILED and a run's notice lines they left;
+# SYNCFAILED in $T/syncfailed
 planned() {
     rm -rf "$POOLCFG_DIR" "$T/filtered" "$MOVER_ACTIONLIST" "$T/planned.vars"
     mkdir -p "$T/shares" "$POOLCFG_DIR" && printf '%b\n' "$1" >"$T/shares/sh.cfg"
@@ -437,7 +449,7 @@ planned() {
         decideMoveActions
         echo "$SYNCFAILED" >"$T/syncfailed"
         printf '%s=%q\n' SYNC_RECORD_OK "$SYNC_RECORD_OK" SHARE_SYNC_SETTINGS "$SHARE_SYNC_SETTINGS" SYNCFAILED "$SYNCFAILED" \
-            PRUNE_SHARES "$PRUNE_SHARES" >"$T/planned.vars"
+            PRUNE_SHARES "$PRUNE_SHARES" NOTICE_LINES "$NOTICE_LINES" >"$T/planned.vars"
         # the record view start() leaves for processTheMoves, global as in a run
         declare -p VIEW_DROPPED TEST_SYNCED TEST_ORIGIN | sed 's/^declare -A /declare -gA /' >>"$T/planned.vars"
     ) >/dev/null 2>"$T/plan.err"

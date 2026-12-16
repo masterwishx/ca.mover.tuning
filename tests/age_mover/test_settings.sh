@@ -608,6 +608,15 @@ check "the pools" "cache"$'\n'"fast_2" "$(poolNames | LC_ALL=C sort)"
 rm -rf "$POOLCFG_DIR"
 ENDED=$((ENDED + 1))
 
+STARTED=$((STARTED + 1))
+begin "a config file gone before getMoverSettings reads it: the log names it, and a short line in the notice"
+getMoverSettings "$T/gone.cfg" >/dev/null 2>"$T/setting.err"
+check "it returns 1" 1 "$?"
+quiet
+log_has "Error: Config file '$T/gone.cfg' not found."
+notices "warning|Settings file $T/gone.cfg not found"
+ENDED=$((ENDED + 1))
+
 CASE=test_settings.sh
 check "every case ran to its end" "$STARTED" "$ENDED"
 rm -rf /boot/config

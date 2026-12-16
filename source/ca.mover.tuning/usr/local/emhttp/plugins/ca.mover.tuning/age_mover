@@ -151,10 +151,11 @@ REPLACEDFILES=0
 SYNCFAILED=0
 # 1 once a hardlink group is held at planning: by holdPartialHardlinks, or by decideMoveActions as its names go different ways
 LINKS_HELD=0
-# a run's warnings that Notify set to Moved Only holds for its totals, as it may yet move something; each ends in \x1e,
-# as a path can hold a newline
+# set while a run is open: its notices wait in NOTICE_LINES (problems) and NOTICE_INFO for runNotice, each
+# "flag\x1ftext\x1e", as a path can hold a newline
 TOTALS_DUE=""
-NOTICES_HELD=""
+NOTICE_LINES=""
+NOTICE_INFO=""
 # 1 once not_moved counts a sync row as failed: Resynchronize's Run once then stays set for one more run
 NOTSYNCED=0
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
@@ -294,57 +295,42 @@ detect_run_method() {
     esac
 }
 
-# This function is to send messages to Unraid gui etc.
+# unraid_notify TEXT FLAG (success, warning or failure): in a run, a line of its one notice (a text once a level); else a notice
 unraid_notify() {
-    local message="$1"
-    local flag="$2"
-    #
-    # Check the notification_type variable
-    if [[ "$NOTIFY" == "no" ]]; then
-        mvDebuglogger "No notify mode activated. Notifications are disabled." "Notify Mode"
-        return 0 # Exit the function if notification_type is set to 'none'
+    if [ -n "$TOTALS_DUE" ]; then
+        [[ $'\x1e'$NOTICE_LINES == *$'\x1e'"$2"$'\x1f'"$1"$'\x1e'* ]] || NOTICE_LINES+=$2$'\x1f'$1$'\x1e'
+        return 0
     fi
-    #
-    # In Errors Only mode, only send 'failure', exit the function
-    if [[ "$NOTIFY" == "errorsOnly" && "$flag" != "failure" ]]; then
-        mvDebuglogger "Errors Only notify mode activated. Success/Warning notifications are disabled." "Notify Mode"
-        return 0 # Do not process success messages
-    fi
-    #
-    # In Moved Only mode, suppress success/warning when nothing moved, exit the function
-    if [[ "$NOTIFY" == "movedOnly" ]] && [[ "$flag" == "success" || "$flag" == "warning" ]]; then
-        # what was moved, or in test mode what would be
-        local moved=$((MOVEDFILES + MOVEDFOLDERS))
-        if [[ "$moved" -eq 0 && "$flag" == "warning" && -n "$TOTALS_DUE" ]]; then
-            NOTICES_HELD+=$message$'\x1e'
-            mvDebuglogger "Moved Only notify mode activated. Nothing moved yet, so the notification waits for the run's totals." "Notify Mode"
-            return 0
-        elif [[ "$moved" -eq 0 ]]; then
-            mvDebuglogger "Moved Only notify mode activated. No files were moved, and notifications are disabled." "Notify Mode"
-            return 0 # Do not process success messages
-        else
-            mvDebuglogger "Moved Only notify mode activated. Files were moved, and notifications are enabled." "Notify Mode"
-        fi
-    else
-        mvDebuglogger "Yes notify mode activated. All notifications are enabled." "Notify Mode"
-    fi
-    #
-    # Determine the severity of the message based on the flag it received
-    local severity
-    if [[ "$flag" == "success" ]]; then
-        severity="normal"
-    else
-        severity="warning"
-    fi
-    # before 7.2 Unraid shows the description as raw HTML; from 7.2 its API sanitizes it (and from API 4.26 decodes
-    # entities first, undoing an escape). The quotes stop bash 5.2 reading & in the replacement as the matched text
+    noticeKept "$2" || return 0
+    noticeSend "$([ "$2" = success ] && echo normal || echo warning)" "$1"
+}
+
+# whether Notify sends a line of FLAG: Errors only a failure; Moved only a failure, else once something moved (in test
+# mode would move)
+noticeKept() {
+    case $NOTIFY in
+    no) return 1 ;;
+    errorsOnly) [ "$1" = failure ] ;;
+    movedOnly) [ "$1" = failure ] || [ $((MOVEDFILES + MOVEDFOLDERS)) -gt 0 ] ;;
+    *) return 0 ;;
+    esac
+}
+
+# noticeSend SEVERITY DESCRIPTION [MESSAGE]: Unraid drops a second notice in the same second, so a run sends one
+noticeSend() {
+    local desc=$2 msg=${3-}
+    # before 7.2 Unraid shows the text as raw HTML; from 7.2 its API sanitizes it (and from API 4.26 decodes entities
+    # first, undoing an escape). The quotes stop bash 5.2 reading & in the replacement as the matched text
     if ! version_ge "$UNRAID_VERSION" 7.2; then
-        message=${message//</"&lt;"}
-        message=${message//>/"&gt;"}
+        desc=${desc//</"&lt;"} desc=${desc//>/"&gt;"} msg=${msg//</"&lt;"} msg=${msg//>/"&gt;"}
     fi
-    #
-    # Call the Unraid notification script
-    /usr/local/emhttp/webGui/scripts/notify -s "$(translate_text "Mover Tuning Notification")" -d "$message" -i "$severity" -l "/Settings/Scheduler"
+    local args=(-s "$(translate_text "Mover Tuning Notification")" -d "$desc" -i "$1" -l "/Settings/Scheduler")
+    [ -z "$msg" ] || args+=(-m "$msg")
+    # a stop does not cut the notice short
+    (
+        trap '' TERM HUP INT
+        /usr/local/emhttp/webGui/scripts/notify "${args[@]}"
+    )
 }
 
 pool_fstype() {
@@ -513,11 +499,10 @@ translate_text() {
     fill_template "$text" "${@:2}"
 }
 
-# Logs the English message and sends its translation as a notification: mvlogger_t TEMPLATE FLAG [ARG ...]
-mvlogger_t() {
-    local template="$1" flag="$2"
+# noticeLine TEMPLATE FLAG [ARG ...]: the short line a notice gets, translated; the caller logs the long English one
+noticeLine() {
+    local template=$1 flag=$2
     shift 2
-    mvlogger "$(fill_template "$template" "$@")"
     unraid_notify "$(translate_text "$template" "$@")" "$flag"
 }
 
@@ -672,7 +657,8 @@ getMoverSettings() {
     timezone=$(grep "timeZone=" "/boot/config/ident.cfg" | cut -d '"' -f 2)
 
     if [[ ! -f "$config_file" ]]; then
-        mvlogger_t "Error: Config file '%s' not found." "failure" "$config_file"
+        mvlogger "Error: Config file '$config_file' not found."
+        noticeLine "Settings file %s not found" "failure" "$config_file"
         return 1
     fi
 
@@ -1499,7 +1485,8 @@ warnRamFolder() {
     [ -d /mnt/none ] && ! mountpoint -q /mnt/none || return 0
     # an error from find counts as found: only an empty folder stays quiet
     [ -n "$(find /mnt/none -mindepth 1 -maxdepth 1 -print -quit 2>&1)" ] || return 0
-    mvlogger_t "Mover Tuning found %s, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now." "failure" "/mnt/none"
+    mvlogger "Mover Tuning found /mnt/none, a folder in RAM, not a disk or pool: anything in it is lost at the next reboot. Earlier versions of Mover Tuning moved files of cache:no shares there when rebalancing: move them back to their shares now."
+    noticeLine "%s, a folder in RAM, is not empty: before a reboot, move its files back to their shares, keeping both copies of a file already there" "failure" "/mnt/none"
 }
 
 # makes share folder $1 on the primary for moves onto it, a dataset on a ZFS pool when its name allows, with the owner
@@ -1527,8 +1514,8 @@ makeShareFolder() {
         why=${out:-chown or chmod failed}
     fi
     if [ -n "$why" ]; then
-        mvlogger_t "Share %s was skipped: its folder %s on the primary storage was missing, and creating it failed (%s). Its files stay where they are." \
-            "warning" "$SHARENAME" "$folder" "$why"
+        mvlogger "Share $SHARENAME was skipped: its folder $folder on the primary storage was missing, and creating it failed ($why). Its files stay where they are."
+        noticeLine "Share %s skipped: its folder on Primary could not be set up" "warning" "$SHARENAME"
         return 1
     fi
     mvlogger "Created $(qp "$folder")${ds:+ as ZFS dataset [$ds/$SHARENAME]} for the files that come to it"
@@ -1569,13 +1556,12 @@ anySync() {
 # true when the share loop skips its share, with storage $1 or $2 not mounted: logged, noticed once a run for each; a cache:yes
 # share that synchronizes holds every last sync date, as its folders sync by date alone
 skipIfNotMounted() {
-    local store text="%s is not mounted: Mover Tuning skips the shares that use it and moves none of their files."
+    local store
     store=$(notMounted "$@") || return 1
-    if [[ "$UNMOUNTED_NOTICED " == *" $store "* ]]; then
-        mvlogger "$(fill_template "$text" "/mnt/$store")"
-    else
+    mvlogger "/mnt/$store is not mounted: Mover Tuning skips the shares that use it and moves none of their files."
+    if [[ "$UNMOUNTED_NOTICED " != *" $store "* ]]; then
         UNMOUNTED_NOTICED+=" $store"
-        mvlogger_t "$text" "warning" "/mnt/$store"
+        noticeLine "%s is not mounted: its shares were skipped" "warning" "/mnt/$store"
     fi
     mvlogger "=> Skipping"
     [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ] && SYNCFAILED=1
@@ -1995,7 +1981,8 @@ createFilteredFilelist() {
                 mvlogger "Warning: Windows-style CRLF line endings detected in ${SKIPFILESLIST}. Converting to LF..."
                 mvDebuglogger "Detected Windows CRLF endings in skip file ${SKIPFILESLIST}. Converting to LF..." "Prepare Skipped Path"
                 if ! sed -i 's/\r$//' "${SKIPFILESLIST}"; then
-                    mvlogger_t "Error: Failed to convert CRLF line endings in %s. Check file permissions." "failure" "${SKIPFILESLIST}"
+                    mvlogger "Error: Failed to convert CRLF line endings in ${SKIPFILESLIST}. Check file permissions."
+                    noticeLine "Ignore list %s: its Windows line endings could not be converted" "failure" "${SKIPFILESLIST}"
                 fi
             fi
 
@@ -2137,7 +2124,8 @@ createFilteredFilelist() {
     # one notification a run for the shares left out above, whose Errors are only in the log; a soft stop returns before it
     if [ ${#leftOut[@]} -gt 0 ]; then
         names=$(printf ', %s' "${leftOut[@]}")
-        mvlogger_t "Error: shares not moved, as their override cannot be read or holds no settings: %s" "failure" "${names:2}"
+        mvlogger "Error: shares not moved, as their override cannot be read or holds no settings: ${names:2}"
+        noticeLine "Shares not moved, their override unreadable or empty: %s" "failure" "${names:2}"
     fi
 
     sortFilelist
@@ -2290,8 +2278,8 @@ syncRecordLoad() {
     fi
     SYNC_RECORD_OK=no
     # a notice too, as the help asks for a Resynchronize after it, with logging off as well
-    mvlogger_t "Warning: cannot read or update the sync record %s: this run does not use it to pick files, and records nothing" \
-        "warning" "$(qp "$SYNC_RECORD")"
+    mvlogger "Warning: cannot read or update the sync record $(qp "$SYNC_RECORD"): this run does not use it to pick files, and records nothing"
+    noticeLine "Sync record cannot be read or updated: set Resynchronize all Primary files to Secondary to Run once" "warning"
 }
 
 # the record in RAM, with its copy on the flash drive after a restart and its changes applied; false when it cannot be read
@@ -2346,9 +2334,10 @@ syncRecordSave() {
     local tmp=$SYNC_RECORD_FLASH.tmp mtime
     [ "$TESTMODE" != yes ] && [ -f "$SYNC_RECORD" ] || return 0
     if [ ! -s "$SYNC_RECORD" ]; then
-        syncRecordDrop ||
-            mvlogger_t "Warning: cannot remove the sync record's copy %s: until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once" \
-                "warning" "$(qp "$SYNC_RECORD_FLASH")"
+        if ! syncRecordDrop; then
+            mvlogger "Warning: cannot remove the sync record's copy $(qp "$SYNC_RECORD_FLASH"): until a later run removes or renews it, a restart brings back the lines the record dropped since, so after a restart set Resynchronize all Primary files to Secondary to Run once"
+            noticeLine "Sync record's copy on the flash drive not removed: after a restart, set Resynchronize all Primary files to Secondary to Run once" "warning"
+        fi
         return 0
     fi
     if [ -f "$SYNC_RECORD_FLASH" ] && mtime=$(stat -c %Y -- "$SYNC_RECORD_FLASH" 2>/dev/null); then
@@ -2537,8 +2526,10 @@ syncRecordForget() {
     syncRecordRemove
     case $? in
     0) mvlogger "Warning: the sync record $(qp "$SYNC_RECORD") cannot note this run's moves: it is removed, and the next run starts as after a restart" ;;
-    1) mvlogger_t "Warning: cannot remove the sync record %s or its changes %s, which cannot note this run's moves: delete them before the next run" \
-        "warning" "$(qp "$SYNC_RECORD")" "$(qp "$SYNC_RECORD.changes")" ;;
+    1)
+        mvlogger "Warning: cannot remove the sync record $(qp "$SYNC_RECORD") or its changes $(qp "$SYNC_RECORD.changes"), which cannot note this run's moves: delete them before the next run"
+        noticeLine "Sync record %s not removed: delete it and %s before the next run" "warning" "$(qp "$SYNC_RECORD")" "$(qp "$SYNC_RECORD.changes")"
+        ;;
     esac
 }
 
@@ -4517,12 +4508,13 @@ dataset_out_of_view() {
     DATASET_PROBLEM[$dataset]="[$dataset] ($(finish_on_stop translate_text "$template" "$@"))"
 }
 
-# One notice naming the run's datasets with a problem: a problem that repeats notifies once a run
+# A line of the run's notice naming its datasets with a problem, once a run. Not inside $( ): the line would stay there
 dataset_problems_notice() {
     local ds names=""
     for ds in "${SHARE_DATASETS[@]}"; do [ -z "${DATASET_PROBLEM[$ds]}" ] || names+="${names:+ }${DATASET_PROBLEM[$ds]}"; done
-    [ -z "$names" ] || mvlogger_t "Clean empty ZFS datasets did not finish for %s. The mover log has the details unless Log Mover Tuning plugin actions is set to No." \
-        "$DATASET_PROBLEM_LEVEL" "$names"
+    [ -n "$names" ] || return 0
+    mvlogger "Clean empty ZFS datasets did not finish for $names."
+    noticeLine "Clean empty ZFS datasets did not finish: %s" "$DATASET_PROBLEM_LEVEL" "$names"
 }
 
 # Mounts dataset $1 at its folder $2 from inside the folder and prints the first entry the mount hides, seen through .;
@@ -4731,7 +4723,7 @@ processTheMoves() {
     local -a SHARE_DATASETS=()
     local -A DATASET_PROBLEM=()
     local DATASET_PROBLEM_LEVEL=""
-    local top ds notice_lines stopped=""
+    local top ds stopped=""
     # set by filesInUse the first time a file cannot be checked
     local FILE_IN_USE_FAILURE_LOGGED=no FILE_IN_USE_UNCHECKED=no
     local -a FILES_IN_USE_CMD=()
@@ -4994,7 +4986,8 @@ processTheMoves() {
                             fi
                         fi
                     else
-                        mvlogger_t "Error: No files found to move for %s" "failure" "$(qp "$SOURCE/$FILEPATH")"
+                        mvlogger "Error: No files found to move for $(qp "$SOURCE/$FILEPATH")"
+                        noticeLine "Error: No files found to move for %s" "failure" "$(qp "$SOURCE/$FILEPATH")"
                         rc=1
                     fi
                 fi
@@ -5318,9 +5311,7 @@ processTheMoves() {
         [ -z "$stopped" ] || break
         cleanShareDataset "${ds%%/*}" "${ds#*/}" "${DATASET_DEST[$ds]}"
     done
-    # the notice's log lines come back out of the $( )
-    notice_lines=$(finish_on_stop dataset_problems_notice)
-    [ -z "$notice_lines" ] || printf '%s\n' "$notice_lines"
+    dataset_problems_notice
     if [ -n "$stopped" ]; then
         # a second stop must not end the run, or its mdcmd, before the pid file goes
         trap '' TERM HUP INT
@@ -5418,11 +5409,12 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method put back while that is due, the after
-# script while it is due (after the write method: Unraid's stop KILLs a run 2 s after its TERM), then dropRunFiles
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the run's notice and the after script
+# while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, and a child started lives on), then dropRunFiles
 runExit() {
     trap '' HUP INT TERM
     restore_turbo
+    [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
     runAfterScript
     dropRunFiles
 }
@@ -5435,9 +5427,10 @@ warn_freeing_above_moving() {
     fi
 }
 
-# startRefused CODE: ends a start that a check refused, logged by the caller, without the pid file it wrote or a soft
-# stop sent to it; another run's are kept
+# startRefused CODE: ends a start that a check refused, logged by the caller, with its notice and without the pid file it
+# wrote or a soft stop sent to it; another run's are kept
 startRefused() {
+    runNotice "$(translate_text "Mover Tuning did not start.")"
     if [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ]; then
         rm -f "$PIDFILE" "$SOFTSTOPFILE"
     fi
@@ -5480,7 +5473,8 @@ openRun() {
             UNRAID_MOVER=1
         fi
     else
-        mvlogger_t "Fatal error: %s does not exist, check this." "failure" "$UNRAIDCFGFILE"
+        mvlogger "Fatal error: $UNRAIDCFGFILE does not exist, check this."
+        noticeLine "%s does not exist" "failure" "$UNRAIDCFGFILE"
         startRefused 2
     fi
 
@@ -5502,15 +5496,18 @@ openRun() {
 
     case $(cfg_state "$MOVERTUNINGCFGFILE") in
     missing)
-        mvlogger_t "Fatal error: %s does not exist, check this." "failure" "$MOVERTUNINGCFGFILE"
+        mvlogger "Fatal error: $MOVERTUNINGCFGFILE does not exist, check this."
+        noticeLine "%s does not exist" "failure" "$MOVERTUNINGCFGFILE"
         startRefused 3
         ;;
     unreadable)
-        mvlogger_t "Fatal error: %s cannot be read, so nothing is moved." "failure" "$MOVERTUNINGCFGFILE"
+        mvlogger "Fatal error: $MOVERTUNINGCFGFILE cannot be read, so nothing is moved."
+        noticeLine "%s cannot be read" "failure" "$MOVERTUNINGCFGFILE"
         startRefused 3
         ;;
     empty)
-        mvlogger_t "Fatal error: %s holds no settings, so nothing is moved." "failure" "$MOVERTUNINGCFGFILE"
+        mvlogger "Fatal error: $MOVERTUNINGCFGFILE holds no settings, so nothing is moved."
+        noticeLine "%s holds no settings" "failure" "$MOVERTUNINGCFGFILE"
         startRefused 3
         ;;
     esac
@@ -5528,11 +5525,13 @@ openRun() {
     local pools
     pools=$(poolNames | wc -l)
     if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ "$pools" -lt 2 ]; then
-        mvlogger_t "Fatal error: cache not enabled and less than 2 pools set up." "failure"
+        mvlogger "Fatal error: cache not enabled and less than 2 pools set up."
+        noticeLine "Cache not enabled and fewer than 2 pools set up" "failure"
         startRefused 4
     fi
     if ! mountpoint -q /mnt/user0 && [ "$pools" -lt 2 ]; then
-        mvlogger_t "Fatal error: cache not present, or only cache present, and less than 2 pools set up." "failure"
+        mvlogger "Fatal error: cache not present, or only cache present, and less than 2 pools set up."
+        noticeLine "Cache not present, or only cache present, and fewer than 2 pools set up" "failure"
         startRefused 5
     fi
 
@@ -5707,69 +5706,136 @@ movesynced() {
     planAndMove
     closeRun
     [ ! -e "$SOFTSTOPFILE" ] || soft=1
-    [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ] || reportTotals
+    # nothing planned: a notice only for a line, as Unraid's move follows
+    if [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ]; then reportTotals lines; else reportTotals; fi
     mvlogger "Mover tuning plugin done!"
     [ -z "$soft" ] || { logger -t move -- "Mover Tuning: the run before Unraid's move was soft stopped"; exit 1; }
 }
 
-# the run's totals, in the log and as notices
+# the run's totals, in the log and as its one notice; with "lines", a notice only for a line Notify sends
 reportTotals() {
-    local m held
-    TOTALS_DUE=""
-    mapfile -t -d $'\x1e' held < <(printf '%s' "$NOTICES_HELD")
-    NOTICES_HELD=""
-    for m in "${held[@]}"; do unraid_notify "$m" "warning"; done
+    local desc flag=success notmoved
+    TOTALS_DUE=yes
     if [ "$TESTMODE" = "yes" ]; then
+        flag=warning
         if [ $((MOVEDFILES + MOVEDFOLDERS)) -gt 0 ]; then
-            unraid_notify "$(translate_text "TEST MODE: A total of %s files and %s folders representing %s would be moved/synced by Mover Tuning plugin. Elapsed time: %s" "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "$ELAPSED_TIME")" "warning"
+            desc=$(translate_text "TEST MODE: %s files and %s folders (%s) would be moved or synchronized in %s." "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "${ELAPSED_TIME# }")
         else
-            unraid_notify "$(translate_text "TEST MODE: No files would be moved/synced by Mover Tuning plugin. Elapsed time: %s" "$ELAPSED_TIME")" "warning"
+            desc=$(translate_text "TEST MODE: no files would be moved or synchronized in %s." "${ELAPSED_TIME# }")
         fi
     else
-        # a name that had already gone is nothing to act on: it is counted apart and raises no notification
         if [ $((MOVEDFILES + MOVEDFOLDERS)) -gt 0 ]; then
-            unraid_notify "$(translate_text "A total of %s files and %s folders representing %s were successfully moved/synced by Mover Tuning plugin. Elapsed time: %s" "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "$ELAPSED_TIME")" "success"
-        elif [ $((NOTMOVEDFILES + NOTMOVEDFOLDERS)) -eq 0 ]; then
-            unraid_notify "$(translate_text "No files were moved/synced by Mover Tuning plugin. Elapsed time: %s" "$ELAPSED_TIME")" "success"
+            desc=$(translate_text "%s files and %s folders (%s) moved or synchronized in %s." "$MOVEDFILES" "$MOVEDFOLDERS" "$(bytes_to_human "$MOVEDSIZE")" "${ELAPSED_TIME# }")
+        else
+            desc=$(translate_text "No files moved or synchronized in %s." "${ELAPSED_TIME# }")
         fi
+        # a name that had already gone is nothing to act on: it is counted apart and raises no notification
         if [ $((VANISHEDFILES + VANISHEDFOLDERS)) -gt 0 ]; then
             mvlogger "$VANISHEDFILES files and $VANISHEDFOLDERS folders were gone from the source before or during their turn."
         fi
         if [ "$SYNCCONFLICTFILES" -gt 0 ]; then
-            mvlogger_t "%s files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "warning" "$SYNCCONFLICTFILES"
+            mvlogger "$SYNCCONFLICTFILES files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run."
+            noticeLine "%s files not synchronized: something else is in their place on Secondary" "warning" "$SYNCCONFLICTFILES"
         fi
         # a failure, as the file stays on the primary
         if [ "$MOVECONFLICTFILES" -gt 0 ]; then
-            mvlogger_t "%s files were not moved: something else is already in their place or on their way on the secondary storage, and is not their synchronized copy. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "failure" "$MOVECONFLICTFILES"
+            mvlogger "$MOVECONFLICTFILES files were not moved: something else is already in their place or on their way on the secondary storage, and is not their synchronized copy. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run."
+            noticeLine "%s files not moved: something else is in their place on Secondary" "failure" "$MOVECONFLICTFILES"
         fi
         # a failure: Notify errors only must still say a file stays where it is, hidden by another on the primary
         if [ "$PRIMARYCONFLICTFILES" -gt 0 ]; then
-            mvlogger_t "%s files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "failure" "$PRIMARYCONFLICTFILES"
+            mvlogger "$PRIMARYCONFLICTFILES files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run."
+            noticeLine "%s files not moved to Primary: something else is in their place there" "failure" "$PRIMARYCONFLICTFILES"
         fi
         if [ "$SECONDARYCONFLICTFILES" -gt 0 ]; then
-            mvlogger_t "%s files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run." "failure" "$SECONDARYCONFLICTFILES"
+            mvlogger "$SECONDARYCONFLICTFILES files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run."
+            noticeLine "%s files not moved to Secondary: something else is in their place there" "failure" "$SECONDARYCONFLICTFILES"
         fi
         if [ $((NOTMOVEDFILES + NOTMOVEDFOLDERS)) -gt 0 ]; then
             mvlogger "$NOTMOVEDFILES files and $NOTMOVEDFOLDERS folders representing $(bytes_to_human "$NOTMOVEDSIZE") could not be moved/synced."
-            unraid_notify "$(translate_text "%s files and %s folders representing %s could not be moved/synced by Mover Tuning plugin." "$NOTMOVEDFILES" "$NOTMOVEDFOLDERS" "$(bytes_to_human "$NOTMOVEDSIZE")")" "failure"
+            noticeLine "%s files and %s folders (%s) could not be moved or synchronized" "failure" "$NOTMOVEDFILES" "$NOTMOVEDFOLDERS" "$(bytes_to_human "$NOTMOVEDSIZE")"
         fi
         # files that arrived although rsync reported an error: not a failed move, but worth a look
         if [ $((TOOLERRORFILES + TOOLERRORFOLDERS)) -gt 0 ]; then
             mvlogger "$TOOLERRORFILES files and $TOOLERRORFOLDERS folders were moved/synced, but rsync reported errors for them (see the rsync lines above)."
-            unraid_notify "$(translate_text "%s files and %s folders were moved/synced, but rsync reported errors for them. If Mover Tuning logs its actions, its log has the errors." "$TOOLERRORFILES" "$TOOLERRORFOLDERS")" "failure"
+            noticeLine "%s files and %s folders moved or synchronized, but rsync reported errors" "failure" "$TOOLERRORFILES" "$TOOLERRORFOLDERS"
+        fi
+        notmoved=$((NOTMOVEDFILES + MOVECONFLICTFILES + PRIMARYCONFLICTFILES + SECONDARYCONFLICTFILES))
+        if [ "$NOTMOVEDFOLDERS" -gt 0 ]; then
+            desc+=" $(translate_text "%s files and %s folders not moved." "$notmoved" "$NOTMOVEDFOLDERS")"
+        elif [ "$notmoved" -gt 0 ]; then
+            desc+=" $(translate_text "%s files not moved." "$notmoved")"
         fi
     fi
     if [ "$STALEREMOVED" -gt 0 ] && [ "$TESTMODE" = yes ]; then
-        mvlogger_t "TEST MODE: %s copies on the secondary storage of files gone from the primary storage would be removed." "warning" "$STALEREMOVED"
+        mvlogger "TEST MODE: $STALEREMOVED copies on the secondary storage of files gone from the primary storage would be removed."
+        infoNotice "TEST MODE: %s copies of files gone from Primary would be removed" "warning" "$STALEREMOVED"
     elif [ "$STALEREMOVED" -gt 0 ]; then
-        mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were removed." "success" "$STALEREMOVED"
+        mvlogger "$STALEREMOVED copies on the secondary storage of files gone from the primary storage were removed."
+        infoNotice "%s copies of files gone from Primary removed" "success" "$STALEREMOVED"
     fi
     if [ "$STALENOTREMOVED" -gt 0 ]; then
-        mvlogger_t "%s copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why." "failure" "$STALENOTREMOVED"
+        mvlogger "$STALENOTREMOVED copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why."
+        noticeLine "%s copies of files gone from Primary not removed" "failure" "$STALENOTREMOVED"
     fi
     # here, with the run's moves counted, for Notify's Moved only
-    [ "$OLDCOPIESLISTED" -eq 0 ] ||
-        mvlogger_t "%s files on the secondary storage have the size and modification time, to the second, of a file of their share at another name on a pool: they may be copies Synchronize left under old names. %s lists them, and Mover Tuning removes none of them." "warning" "$OLDCOPIESLISTED" "$(oldCopiesList)"
+    if [ "$OLDCOPIESLISTED" -gt 0 ]; then
+        mvlogger "$OLDCOPIESLISTED files on the secondary storage have the size and modification time, to the second, of a file of their share at another name on a pool: they may be copies Synchronize left under old names. $(oldCopiesList) lists them, and Mover Tuning removes none of them."
+        infoNotice "%s files may be copies Synchronize left under old names: %s lists them" "warning" "$OLDCOPIESLISTED" "$(oldCopiesList)"
+    fi
+    [ "${1-}" != lines ] || flag=""
+    runNotice "$desc" "$flag"
+}
+
+# noticeLine for a line after the problems in the run's notice
+infoNotice() {
+    local template=$1 flag=$2
+    shift 2
+    NOTICE_INFO+=$flag$'\x1f'$(translate_text "$template" "$@")$'\x1e'
+}
+
+# runNotice DESCRIPTION [FLAG]: the run's one notice, DESCRIPTION and how many problems, then the lines Notify sends,
+# problems first, and where their details are; with no FLAG only when it sends a line
+runNotice() {
+    local desc=$1 flag=${2-} severity=normal kept="" problems info entry text queue footer msg="" part nl='\n'
+    local -a entries
+    local -A lines=() count=()
+    TOTALS_DUE=""
+    if [ -n "$flag" ] && noticeKept "$flag"; then
+        kept=1
+        [ "$flag" = success ] || severity=warning
+    fi
+    for queue in NOTICE_LINES NOTICE_INFO; do
+        mapfile -t -d $'\x1e' entries < <(printf '%s' "${!queue}")
+        for entry in "${entries[@]}"; do
+            noticeKept "${entry%%$'\x1f'*}" || continue
+            # a newline in a name would end the line, and break the JSON of Unraid's Discord agent
+            text=${entry#*$'\x1f'} && lines[$queue]+="• ${text//$'\n'/ }$nl"
+            count[$queue]=$((${count[$queue]-0} + 1))
+            [ "${entry%%$'\x1f'*}" = success ] || severity=warning
+        done
+    done
+    problems=${lines[NOTICE_LINES]-} info=${lines[NOTICE_INFO]-}
+    NOTICE_LINES="" NOTICE_INFO=""
+    [ -n "$kept$problems$info" ] || return 0
+    # Unraid's bell shows the description alone
+    case ${count[NOTICE_LINES]-0} in
+        0) ;;
+        1) desc+=" $(translate_text "1 problem.")" ;;
+        *) desc+=" $(translate_text "%s problems." "${count[NOTICE_LINES]}")" ;;
+    esac
+    if [ -z "$problems" ]; then
+        footer=""
+    elif [ "$LOGLEVEL" = 0 ]; then
+        footer=$(translate_text "Log Mover Tuning plugin actions is set to No, so the mover log has no details.")
+    else
+        footer=$(translate_text "The mover log has the details.")
+    fi
+    # Unraid's notify breaks a message's lines at \n, two characters
+    for part in "${problems%"$nl"}" "${info%"$nl"}" "$footer"; do
+        [ -z "$part" ] || msg+=${msg:+$nl$nl}$part
+    done
+    noticeSend "$severity" "$desc" "$msg"
 }
 
 reset() {

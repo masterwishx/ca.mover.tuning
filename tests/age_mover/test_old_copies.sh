@@ -10,8 +10,9 @@ LIST=$T/boot/ca.mover.tuning/old-copies.txt
 TITLE='Copies left before the sync record'
 yes='shareUseCache="yes"\nshareCachePool="cache"'
 REAL_FIND=$(PATH=${PATH#"$T/bin:"} command -v find)
-notice_of() {
-    echo "warning|$1 files on the secondary storage have the size and modification time, to the second, of a file of their share at another name on a pool: they may be copies Synchronize left under old names. $2 lists them, and Mover Tuning removes none of them."
+# line_of <count> <list>: the old copies' line in the run's notice
+line_of() {
+    echo ">• $1 files may be copies Synchronize left under old names: $2 lists them"
 }
 # synced_before: the global config holds a lastCacheSync, as after a sync by an earlier version
 synced_before() { cfg_set "$T/cfg" lastCacheSync 1700000000 && getMoverSettings "$T/cfg" >/dev/null 2>&1; }
@@ -642,7 +643,8 @@ twin cache sh/new.txt sh/old.txt
 started
 check "the list's lines" "$OLD" "$(grep -v '^#' "$FLASH/old-copies.txt" 2>&1)"
 gone /mnt/cache/sh/new.txt
-check "the run's notices hold the list's" 1 "$(grep -cxF -- "$(notice_of 1 "$FLASH/old-copies.txt")" "$NOTIFY_LOG")"
+check "the run's notice holds the list's line" 1 "$(grep -cxF -- "$(line_of 1 "$FLASH/old-copies.txt")" "$NOTIFY_LOG")"
+log_has "1 files on the secondary storage have the size and modification time, to the second, of a file of their share at another name on a pool: they may be copies Synchronize left under old names. $FLASH/old-copies.txt lists them, and Mover Tuning removes none of them."
 twin cache sh/n3.txt sh/o3.txt
 started
 check "the list's lines after the next run" "$OLD" "$(grep -v '^#' "$FLASH/old-copies.txt" 2>&1)"

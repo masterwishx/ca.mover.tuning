@@ -140,8 +140,11 @@ for tool in rsync move; do
     counter SECONDARYCONFLICTFILES 1
     counter PRIMARYCONFLICTFILES 0
     counter MOVEDFILES 0
-    reportTotals
-    notices 'warning|1 files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
+    ELAPSED_TIME=' 1 sec' reportTotals
+    notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem.' \
+        '• 1 files not moved to Secondary: something else is in their place there' \
+        '' "$DETAILS")"
+    log_has '1 files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
 
     begin "a misplaced link group whose copies on a Secondary pool are separate files stays ($tool)" movefilesTool "$tool"
     mk disk1 sh/l/a.txt
@@ -669,6 +672,24 @@ check "the cache:prefer share's override" 'lastCacheSync="5"' "$(grep 'lastCache
 check "the override with no share config" 'lastCacheSync="5"' "$(grep 'lastCacheSync' "$O/gone.cfg")"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O/sp.cfg" "$O/gone.cfg"
 
+begin "a skip list whose Windows line endings cannot be converted: the log says so, and a short line in the notice" \
+    movingThreshold 0 filelistf yes filelistv "$T/skip.txt"
+# shellcheck disable=SC2034 # read by createFilteredFilelist
+CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
+mkdir -p "$CFGPATH"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$CFGPATH/sh.cfg"
+mk cache sh/a.txt
+printf '/mnt/user/sh/b.txt\r\n' >"$T/skip.txt"
+# as on a flash drive gone read-only: the list cannot be rewritten in place
+# shellcheck disable=SC2016 # the stand-in expands its own $1
+standin sed '[ "$1" != -i ] || exit 1'
+createFilteredFilelist >/dev/null 2>"$T/loop.err"
+rm -f "$T/bin/sed" && hash -r
+check "nothing on stderr" "" "$(cat "$T/loop.err")"
+log_has "Error: Failed to convert CRLF line endings in $T/skip.txt. Check file permissions."
+notices "warning|Ignore list $T/skip.txt: its Windows line endings could not be converted"
+rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$T/skip.txt"
+
 begin "a share whose override cannot be read is left out of the share loop, beside one that is listed" movingThreshold 0
 # shellcheck disable=SC2034 # read by createFilteredFilelist
 CFGPATH=$T/shares FILTERED_FILELIST=$T/filtered overrideFlag=0
@@ -681,7 +702,8 @@ createFilteredFilelist >/dev/null 2>"$T/loop.err"
 check "nothing on stderr" "" "$(cat "$T/loop.err")"
 check "the listed files" /mnt/cache/sh/a.txt "$(awk -F'|' 'NR > 1 { print $NF }' "$T/filtered")"
 log_has "Error: \"$O/su.cfg\" cannot be read, so the share is not moved."
-notices "warning|Error: shares not moved, as their override cannot be read or holds no settings: su"
+notices "warning|Shares not moved, their override unreadable or empty: su"
+log_has "Error: shares not moved, as their override cannot be read or holds no settings: su"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O"
 
 begin "a share whose override holds no settings is left out of the share loop, as one that cannot be read" movingThreshold 0
@@ -697,7 +719,7 @@ createFilteredFilelist >/dev/null 2>"$T/loop.err"
 check "nothing on stderr" "" "$(cat "$T/loop.err")"
 check "the listed files" /mnt/cache/sh/a.txt "$(awk -F'|' 'NR > 1 { print $NF }' "$T/filtered")"
 log_has "Error: \"$O/su.cfg\" holds no settings, so the share is not moved."
-notices "warning|Error: shares not moved, as their override cannot be read or holds no settings: su, sv"
+notices "warning|Shares not moved, their override unreadable or empty: su, sv"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O"
 
 begin 'an override removed during the run: the log says its sync date could not be set' synchronizeCache yes
