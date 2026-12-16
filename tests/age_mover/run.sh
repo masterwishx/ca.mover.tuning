@@ -7,7 +7,7 @@ if [ "${AGE_MOVER_TEST:-}" != 1 ]; then
     # sleep's limit ends a container run.sh did not stop (run.sh killed, or interrupted inside docker run); --rm removes it
     c=
     trap '[ -z "$c" ] || docker kill "$c" >/dev/null' EXIT
-    c=$(docker run -d --rm -v "$(cd "$HERE/../.." && pwd):/src:ro" "${AGE_MOVER_IMAGE:-debian:bookworm-slim}" \
+    c=$(docker run -d --rm -v "$(cd "$HERE/../.." && pwd):/src:ro" "${AGE_MOVER_IMAGE:-public.ecr.aws/docker/library/debian:bookworm-slim}" \
         sleep 7200) || exit 2
     docker exec -e AGE_MOVER_TEST=1 -e AGE_MOVER_FILE_LIMIT "$c" bash /src/tests/age_mover/run.sh
     exit

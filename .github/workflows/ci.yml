@@ -107,7 +107,8 @@ jobs:
   age-mover:
     name: age_mover tests
     runs-on: ubuntu-latest
-    container: debian:bookworm-slim
+    # Docker's official image through ECR Public: Docker Hub refuses the shared runners' pulls at times
+    container: public.ecr.aws/docker/library/debian:bookworm-slim
     # the two logging passes take 16 to over 20 minutes together; this stops a hung suite
     timeout-minutes: 30
     steps:
