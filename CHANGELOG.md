@@ -2,21 +2,24 @@
 
 ## Unreleased
 
-- feat: Synchronize keeps a record of the copies it makes, so a renamed file, or one copied in with an old date, is copied again. The first run after updating checks every file once. (luuvasara, chodeus)
-- feat: Remove stale copies on Secondary, on unless you turn it off, removes the copy of a synchronized file once it is deleted or renamed on the pool. Copies made before this version are only listed, in /boot/ca.mover.tuning/old-copies.txt. (luuvasara, chodeus)
+- feat: Synchronize records its copies, so a renamed file or one copied in with an old date syncs again. (chodeus)
+- feat: Remove stale copies on Secondary (on by default) removes a synced file's copy once it is deleted or renamed on the pool. (chodeus)
+- feat: Copies made before this version are not removed, only listed in /boot/ca.mover.tuning/old-copies.txt. (chodeus)
 - fix: Synchronize no longer waits for the age filter: new and edited files are copied at the next run. (chodeus)
 - fix: Synchronized files now move off the pool with the Move tool, the forced move, Move Now without the filters and a share's Move. (chodeus)
-- fix: Rebalance shares is now called Move misplaced files. Its help says what it does: it moves a share's files from a disk or pool the share does not use to its Primary or Secondary storage. It does not spread files across disks. (chodeus)
+- fix: Rebalance shares is now Move misplaced files: it moves files off storage a share does not use, and never spreads them across disks. (chodeus)
 - fix: Move misplaced files sends cache:no shares to the array, and moves a cache:prefer share's files back from its secondary pool. (chodeus)
-- fix: Move misplaced files moves with Rsync whatever the Move files tool: with Move, a cache:no share's files on a pool stayed there and every run logged "Did not arrive". A misplaced file no longer replaces a different file on a Secondary pool. (chodeus)
-- fix: Moved folders keep their dates: a folder holding two or more moved files, or with the Move tool the share's folder, ended at the time of the move. (akzkak, chodeus)
-- fix: Hardlinked files in two ZFS datasets, or in shares with different settings, no longer fail every run with "Expected N files, got M". A group those shares would move different ways stays put, with one log line. (chodeus)
+- fix: Move misplaced files always uses Rsync, so a cache:no share's files no longer stay on a pool with "Did not arrive" every run. (chodeus)
+- fix: A misplaced file no longer replaces a different file on a Secondary pool. (chodeus)
+- fix: Folders that files move into now take their source folder's date, not the time of the move. (chodeus)
+- fix: Hardlinked files across two ZFS datasets, or shares with other settings, no longer fail each run with "Expected N files, got M". (chodeus)
+- fix: A hardlinked group that its shares would move different ways stays put, with one log line. (chodeus)
 - fix: A hardlinked file that gains or loses a name while it moves keeps its links, and no copy of the removed name is left behind. (chodeus)
-- fix: A share whose pool, or the array, is not mounted is skipped, and a warning notice names each one when Notify is Yes, or Moved Only and the run moves something. (chodeus)
+- fix: A share whose pool or array is not mounted is skipped, with a warning notice when Notify sends warnings. (chodeus)
 - fix: Runs leave ZFS snapshots out (the .zfs folder of a dataset with snapdir=visible). (chodeus)
-- fix: Stop and Soft Stop now also stop a forced move, Move Now without the filters or a share's Move, before script included, and the after script still runs. (chodeus)
+- fix: Stop and Soft Stop also stop a forced move, Move Now without the filters and a share's Move; the after script still runs. (chodeus)
 - fix: A mover.pid left by a killed run no longer counts as a running move until a reboot. (chodeus)
-- fix: A plugin config that cannot be read, or holds no settings, now moves nothing and sends an error notice, instead of running on the defaults. (chodeus)
+- fix: An unreadable or empty plugin config now moves nothing and sends an error notice, instead of running on the defaults. (chodeus)
 - fix: Apply and a running mover no longer overwrite each other's settings. (chodeus)
 
 ## 2026.12.07
