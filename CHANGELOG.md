@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.17a (beta)
 
 - feat: Problems a run finds before its moves, such as a pool not mounted, are sent before the moves start, and again at its end. (chodeus)
 - fix: A run now sends one notification at its end, as Unraid drops a second one in the same second: what moved, how many problems, then a short line for each. (chodeus)

@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "ca.mover.tuning">
 <!ENTITY author    "masterwishx">
-<!ENTITY version   "2026.12.16b">
-<!ENTITY md5       "6732b3b00e84f1b7e612162752e026ae">
+<!ENTITY version   "2026.12.17a">
+<!ENTITY md5       "830184f0203e503bb724d197a2fdcc33">
 <!ENTITY launch    "Settings/Scheduler">
 <!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
 <!ENTITY github    "masterwishx/&name;">
@@ -14,6 +14,13 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="wrench" min="6.9.0-rc2">
 
 <CHANGES>
+###2026.12.17a
+- feat: Problems a run finds before its moves, such as a pool not mounted, are sent before the moves start, and again at its end. (chodeus)
+- fix: A run now sends one notification at its end, as Unraid drops a second one in the same second: what moved, how many problems, then a short line for each. (chodeus)
+- fix: A run's notifications show "Mover Tuning" as their event (Discord's title), so the cache watchdog's and the run's no longer drop each other. (chodeus)
+- fix: Old copies are looked for per share, so a pool that is not mounted no longer stops the list for every share. (chodeus)
+- fix: old-copies.txt marks a pool file paired with more than one listed copy: compare before deleting. (chodeus)
+
 ###2026.12.16b
 - fix: Folders that files move out of now keep their dates. (chodeus)
 - fix: With Move Size set, empty folders now move, by their age. (chodeus)
