@@ -60,7 +60,7 @@ This fork merges all [pull requests](https://github.com/R3yn4ld/ca.mover.tuning/
 - **Pause** and **Resume** buttons on Main and next to "Move now" while a run moves files. An Rsync copy pauses at once; with Move, the run pauses once the current file is done. The per-share Move and the runs of the built-in mover that the plugin starts (forced move, "Move now" without the filters) pause once their current file is done; runs Unraid starts itself are left alone. The next scheduled run or a cache watchdog trigger resumes a paused run.
 - Detailed logs (file only, or file and syslog), configurable log folder and log age, a Log files row that views or downloads any run's log, and a "Run by" entry showing whether the run came from cron, the CLI or the web UI.
 - The log explains why a file did not move (for example "No space left on device") and warns when a share's minimum free space is smaller than the largest file to move.
-- One Unraid notification a run, as Unraid keeps one a second: what moved and how many problems, then a line for each problem, with "Errors Only" and "Moved Only" options. Notifications follow the GUI language.
+- Unraid notifications: problems a run finds before its moves, in one notice as it goes on; at its end, what moved and how many problems, then a line for each problem, with "Errors Only" and "Moved Only" options. Notifications follow the GUI language.
 - Optional scripts to run **before** and **after** the mover.
 - Debug package (.zip) for the support thread, with file names hidden.
 - "Defaults" button that asks first and then **resets** all settings, including schedules.
