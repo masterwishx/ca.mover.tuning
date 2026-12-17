@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- feat: Problems a run finds before its moves, such as a pool not mounted, are sent before the moves start, and again at its end. (chodeus)
+- fix: A run now sends one notification at its end, as Unraid drops a second one in the same second: what moved, how many problems, then a short line for each. (chodeus)
+- fix: A run's notifications show "Mover Tuning" as their event (Discord's title), so the cache watchdog's and the run's no longer drop each other. (chodeus)
+- fix: Old copies are looked for per share, so a pool that is not mounted no longer stops the list for every share. (chodeus)
+- fix: old-copies.txt marks a pool file paired with more than one listed copy: compare before deleting. (chodeus)
+
 ## 2026.12.16b (beta)
 
 - fix: Folders that files move out of now keep their dates. (chodeus)
