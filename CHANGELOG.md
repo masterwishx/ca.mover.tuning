@@ -2,12 +2,11 @@
 
 ## Unreleased
 
-- Look for old copies per share; mark a pool file paired with several copies (2d97915)
-- Say which notice lines keep the run's order: those met during it, then the end's counts (9883a72)
-- Give each line of a run's notice a short reason, as the log keeps the long one (371654f)
-- Send one notice a run, as Unraid keeps one notice a second (a7e2a28)
-- Pull the test container from ECR Public, as Docker Hub refuses the runners' pulls (8a298ad)
-- Send a run's problems before its moves, in a notice of their own (81b9771)
+- feat: Problems a run finds before its moves, such as a pool not mounted, are sent before the moves start, and again at its end. (chodeus)
+- fix: A run now sends one notification at its end, as Unraid drops a second one in the same second: what moved, how many problems, then a short line for each. (chodeus)
+- fix: A run's notifications show "Mover Tuning" as their event (Discord's title), so the cache watchdog's and the run's no longer drop each other. (chodeus)
+- fix: Old copies are looked for per share, so a pool that is not mounted no longer stops the list for every share. (chodeus)
+- fix: old-copies.txt marks a pool file paired with more than one listed copy: compare before deleting. (chodeus)
 
 ## 2026.12.16b (beta)
 
