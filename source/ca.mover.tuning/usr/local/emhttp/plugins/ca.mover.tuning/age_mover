@@ -156,6 +156,8 @@ LINKS_HELD=0
 TOTALS_DUE=""
 NOTICE_LINES=""
 NOTICE_INFO=""
+# the second this process's last notice went in (noticeSend)
+NOTICE_SECOND=0
 # 1 once not_moved counts a sync row as failed: Resynchronize's Run once then stays set for one more run
 NOTSYNCED=0
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
@@ -295,7 +297,7 @@ detect_run_method() {
     esac
 }
 
-# unraid_notify TEXT FLAG (success, warning or failure): in a run, a line of its one notice (a text once a level); else a notice
+# unraid_notify TEXT FLAG (success, warning or failure): in a run, a line of its notices (a text once a level); else a notice
 unraid_notify() {
     if [ -n "$TOTALS_DUE" ]; then
         [[ $'\x1e'$NOTICE_LINES == *$'\x1e'"$2"$'\x1f'"$1"$'\x1e'* ]] || NOTICE_LINES+=$2$'\x1f'$1$'\x1e'
@@ -316,9 +318,10 @@ noticeKept() {
     esac
 }
 
-# noticeSend SEVERITY DESCRIPTION [MESSAGE]: Unraid drops a second notice in the same second, so a run sends one
+# noticeSend SEVERITY DESCRIPTION [MESSAGE [EVENT]]: Unraid names a notice by its event and second and drops a second one
+# of both, so a notice waits for the second after this process's last one; EVENT unset: Unraid's "Unraid Status"
 noticeSend() {
-    local desc=$2 msg=${3-}
+    local desc=$2 msg=${3-} event=${4-} _
     # before 7.2 Unraid shows the text as raw HTML; from 7.2 its API sanitizes it (and from API 4.26 decodes entities
     # first, undoing an escape). The quotes stop bash 5.2 reading & in the replacement as the matched text
     if ! version_ge "$UNRAID_VERSION" 7.2; then
@@ -326,11 +329,18 @@ noticeSend() {
     fi
     local args=(-s "$(translate_text "Mover Tuning Notification")" -d "$desc" -i "$1" -l "/Settings/Scheduler")
     [ -z "$msg" ] || args+=(-m "$msg")
+    [ -z "$event" ] || args+=(-e "$event")
+    # at most about a second: a clock set back does not hold the notice
+    for _ in {1..12}; do
+        [ "$(date +%s)" -gt "${NOTICE_SECOND:-0}" ] && break
+        sleep 0.1
+    done
     # a stop does not cut the notice short
     (
         trap '' TERM HUP INT
         /usr/local/emhttp/webGui/scripts/notify "${args[@]}"
     )
+    NOTICE_SECOND=$(date +%s)
 }
 
 pool_fstype() {
@@ -4987,7 +4997,6 @@ processTheMoves() {
                         fi
                     else
                         mvlogger "Error: No files found to move for $(qp "$SOURCE/$FILEPATH")"
-                        noticeLine "Error: No files found to move for %s" "failure" "$(qp "$SOURCE/$FILEPATH")"
                         rc=1
                     fi
                 fi
@@ -5604,6 +5613,8 @@ planAndMove() {
     [ ! -e "$SOFTSTOPFILE" ] && [ "$MOVE_IN_USE" != "yes" ] && holdOpenFiles
     [ ! -e "$SOFTSTOPFILE" ] && holdPartialHardlinks
     [ ! -e "$SOFTSTOPFILE" ] && decideMoveActions
+    # with nothing planned, the run's last notice follows at once
+    [ ! -e "$SOFTSTOPFILE" ] && [ $((TOTALFILES + TOTALFOLDERS)) -gt 0 ] && startNotice
 
     # Get current time to start time counter
     START_TIME=$(date +"%s")
@@ -5712,7 +5723,7 @@ movesynced() {
     [ -z "$soft" ] || { logger -t move -- "Mover Tuning: the run before Unraid's move was soft stopped"; exit 1; }
 }
 
-# the run's totals, in the log and as its one notice; with "lines", a notice only for a line Notify sends
+# the run's totals, in the log and as its last notice; with "lines", a notice only for a line Notify sends
 reportTotals() {
     local desc flag=success notmoved
     TOTALS_DUE=yes
@@ -5794,18 +5805,29 @@ infoNotice() {
     NOTICE_INFO+=$flag$'\x1f'$(translate_text "$template" "$@")$'\x1e'
 }
 
-# runNotice DESCRIPTION [FLAG]: the run's one notice, DESCRIPTION and how many problems, then the lines Notify sends,
-# problems first, and where their details are; with no FLAG only when it sends a line
+# runNotice DESCRIPTION [FLAG]: the run's last notice, from all it queued
 runNotice() {
-    local desc=$1 flag=${2-} severity=normal kept="" problems info entry text queue footer msg="" part nl='\n'
+    TOTALS_DUE=""
+    queuedNotice "$1" "${2-}" NOTICE_LINES NOTICE_INFO
+    NOTICE_LINES="" NOTICE_INFO=""
+}
+
+# startNotice: before the moves, the problems found so far in a notice of their own; the run's last notice lists them again
+startNotice() {
+    queuedNotice "$(translate_text "Mover Tuning goes on with its run.")" "" NOTICE_LINES
+}
+
+# queuedNotice DESCRIPTION FLAG QUEUE...: a notice of DESCRIPTION and how many problems, then the lines of each QUEUE
+# that Notify sends, problems first, and where their details are; with no FLAG only when it sends a line
+queuedNotice() {
+    local desc=$1 flag=$2 severity=normal kept="" problems info entry text queue footer msg="" part nl='\n'
     local -a entries
     local -A lines=() count=()
-    TOTALS_DUE=""
     if [ -n "$flag" ] && noticeKept "$flag"; then
         kept=1
         [ "$flag" = success ] || severity=warning
     fi
-    for queue in NOTICE_LINES NOTICE_INFO; do
+    for queue in "${@:3}"; do
         mapfile -t -d $'\x1e' entries < <(printf '%s' "${!queue}")
         for entry in "${entries[@]}"; do
             noticeKept "${entry%%$'\x1f'*}" || continue
@@ -5816,7 +5838,6 @@ runNotice() {
         done
     done
     problems=${lines[NOTICE_LINES]-} info=${lines[NOTICE_INFO]-}
-    NOTICE_LINES="" NOTICE_INFO=""
     [ -n "$kept$problems$info" ] || return 0
     # Unraid's bell shows the description alone
     case ${count[NOTICE_LINES]-0} in
@@ -5835,7 +5856,7 @@ runNotice() {
     for part in "${problems%"$nl"}" "${info%"$nl"}" "$footer"; do
         [ -z "$part" ] || msg+=${msg:+$nl$nl}$part
     done
-    noticeSend "$severity" "$desc" "$msg"
+    noticeSend "$severity" "$desc" "$msg" "Mover Tuning"
 }
 
 reset() {
