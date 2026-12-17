@@ -318,16 +318,18 @@ noticeKept() {
     esac
 }
 
-# noticeSend SEVERITY DESCRIPTION [MESSAGE [EVENT]]: Unraid names a notice by its event and second and drops a second one
-# of both, so a notice waits for the second after this process's last one; EVENT unset: Unraid's "Unraid Status"
+# noticeSend SEVERITY DESCRIPTION [MESSAGE [EVENT [LINK]]]: Unraid names a notice by its event and second and drops
+# a second one of both, so a notice waits for the second after this process's last one; EVENT unset: "Unraid Status"
 noticeSend() {
-    local desc=$2 msg=${3-} event=${4-} _
+    local desc=$2 msg=${3-} event=${4-} link=${5-} _
     # before 7.2 Unraid shows the text as raw HTML; from 7.2 its API sanitizes it (and from API 4.26 decodes entities
     # first, undoing an escape). The quotes stop bash 5.2 reading & in the replacement as the matched text
     if ! version_ge "$UNRAID_VERSION" 7.2; then
         desc=${desc//</"&lt;"} desc=${desc//>/"&gt;"} msg=${msg//</"&lt;"} msg=${msg//>/"&gt;"}
+        # and its bell reads a link up to a second =
+        [[ $link != *=* ]] || link=""
     fi
-    local args=(-s "$(translate_text "Mover Tuning Notification")" -d "$desc" -i "$1" -l "/Settings/Scheduler")
+    local args=(-s "$(translate_text "Mover Tuning Notification")" -d "$desc" -i "$1" -l "${link:-/Settings/Scheduler}")
     [ -z "$msg" ] || args+=(-m "$msg")
     [ -z "$event" ] || args+=(-e "$event")
     # at most about a second: a clock set back does not hold the notice
@@ -5337,21 +5339,29 @@ processTheMoves() {
     fi
     syncRecordFinish
 
-    if [ "$TESTMODE" != "yes" ] && [ ! -e "$SOFTSTOPFILE" ] && [ "$SYNCFAILED" = 0 ] &&
+    if [ "$TESTMODE" != "yes" ] && [ ! -e "$SOFTSTOPFILE" ] &&
         awk -F'|' '$11 ~ /^sync / { found = 1; exit } END { exit !found }' "$MOVER_ACTIONLIST"; then
-        EPOCH=$(date --date="${NOW:0:4}-${NOW:5:2}-${NOW:8:2} ${NOW:11:2}:${NOW:13:2}:${NOW:15:2}" +%s)
-
-        local config_file err
-        while IFS= read -r config_file; do
-            if err=$(cfg_set "$config_file" lastCacheSync "$EPOCH" 2>&1); then
-                mvlogger "Set last sync date in $config_file: $EPOCH = $NOW"
-            else
-                mvlogger "Could not set last sync date in $config_file${err:+ (${err##*: })}"
-            fi
-        done < <(printf '%s' "$SYNC_MARK_READ" | sort -u)
+        if [ "$SYNCFAILED" = 0 ]; then
+            setSyncMarks
+        else
+            mvlogger "Last sync date not set: this run left a file or a share out (see above). Until a run sets it, each run synchronizes again the files changed since the last sync date logged at its start; rsync copies only those whose size or modification time differs."
+        fi
     fi
 
     restore_turbo
+}
+
+# the run's start as the last sync date in each config file the run read with Synchronize on
+setSyncMarks() {
+    local config_file err epoch
+    epoch=$(date --date="${NOW:0:4}-${NOW:5:2}-${NOW:8:2} ${NOW:11:2}:${NOW:13:2}:${NOW:15:2}" +%s)
+    while IFS= read -r config_file; do
+        if err=$(cfg_set "$config_file" lastCacheSync "$epoch" 2>&1); then
+            mvlogger "Set last sync date in $config_file: $epoch = $NOW"
+        else
+            mvlogger "Could not set last sync date in $config_file${err:+ (${err##*: })}"
+        fi
+    done < <(printf '%s' "$SYNC_MARK_READ" | sort -u)
 }
 
 # Prints the write method var.ini gives when it is one mdcmd can set back: 0, 1 or auto, as mover.php checks
@@ -5817,10 +5827,10 @@ startNotice() {
     queuedNotice "$(translate_text "Mover Tuning goes on with its run.")" "" NOTICE_LINES
 }
 
-# queuedNotice DESCRIPTION FLAG QUEUE...: a notice of DESCRIPTION and how many problems, then the lines of each QUEUE
-# that Notify sends, problems first, and where their details are; with no FLAG only when it sends a line
+# queuedNotice DESCRIPTION FLAG QUEUE...: a notice of DESCRIPTION and its one problem or how many, then the lines of
+# each QUEUE that Notify sends, problems first, and where their details are; with no FLAG only when it sends a line
 queuedNotice() {
-    local desc=$1 flag=$2 severity=normal kept="" problems info entry text queue footer msg="" part nl='\n'
+    local desc=$1 flag=$2 severity=normal kept="" problems info entry text queue footer msg="" part link="" problem="" nl='\n'
     local -a entries
     local -A lines=() count=()
     if [ -n "$flag" ] && noticeKept "$flag"; then
@@ -5832,17 +5842,18 @@ queuedNotice() {
         for entry in "${entries[@]}"; do
             noticeKept "${entry%%$'\x1f'*}" || continue
             # a newline in a name would end the line, and break the JSON of Unraid's Discord agent
-            text=${entry#*$'\x1f'} && lines[$queue]+="• ${text//$'\n'/ }$nl"
+            text=${entry#*$'\x1f'} && text=${text//$'\n'/ } && lines[$queue]+="• $text$nl"
+            [ "$queue" != NOTICE_LINES ] || problem=$text
             count[$queue]=$((${count[$queue]-0} + 1))
             [ "${entry%%$'\x1f'*}" = success ] || severity=warning
         done
     done
     problems=${lines[NOTICE_LINES]-} info=${lines[NOTICE_INFO]-}
     [ -n "$kept$problems$info" ] || return 0
-    # Unraid's bell shows the description alone
+    # Unraid's bell shows the description alone, so it names a lone problem
     case ${count[NOTICE_LINES]-0} in
         0) ;;
-        1) desc+=" $(translate_text "1 problem.")" ;;
+        1) desc+=" $(translate_text "1 problem: %s." "$problem")" ;;
         *) desc+=" $(translate_text "%s problems." "${count[NOTICE_LINES]}")" ;;
     esac
     if [ -z "$problems" ]; then
@@ -5852,11 +5863,14 @@ queuedNotice() {
     else
         footer=$(translate_text "The mover log has the details.")
     fi
+    # View in Unraid's bell opens the run's log through the Log files row's viewer, from 7.2 (see noticeSend); with no
+    # log, noticeSend's default
+    [ ! -s "$MOVER_LOG" ] || link="/plugins/ca.mover.tuning/viewLog.php?file=${MOVER_LOG##*/}"
     # Unraid's notify breaks a message's lines at \n, two characters
     for part in "${problems%"$nl"}" "${info%"$nl"}" "$footer"; do
         [ -z "$part" ] || msg+=${msg:+$nl$nl}$part
     done
-    noticeSend "$severity" "$desc" "$msg" "Mover Tuning"
+    noticeSend "$severity" "$desc" "$msg" "Mover Tuning" "$link"
 }
 
 reset() {

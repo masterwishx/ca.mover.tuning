@@ -244,6 +244,7 @@ content_is /mnt/cache/sh/a.txt synced
 log_has 'Still on the source after the move: "/mnt/cache/sh/a.txt"'
 counter SYNCFAILED 1
 log_lacks 'Set last sync date'
+log_has 'Last sync date not set: this run left a file or a share out (see above).'
 check "the record line of a.txt is the one its sync wrote" "$line" "$(record_line sh/a.txt)"
 rm -f "$T/bin/rsync" && hash -r
 again "${KEEP[@]}" age no

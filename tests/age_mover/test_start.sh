@@ -26,7 +26,7 @@ refused() {
     rc=$?
     check "exit status" "$2" "$rc"
     log_has "$3"
-    check "the notification" "$(notice_text warning 'Mover Tuning did not start. 1 problem.' "• $4" '' "$DETAILS")" "$(cat "$NOTIFY_LOG" 2>/dev/null)"
+    check "the notification" "$(notice_text warning "Mover Tuning did not start. 1 problem: $4." "• $4" '' "$DETAILS")" "$(cat "$NOTIFY_LOG" 2>/dev/null)"
     check "no pid file left" "" "$([ ! -e "$PIDFILE" ] || echo "it names $(cat "$PIDFILE")")"
 }
 

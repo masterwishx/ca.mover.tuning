@@ -46,7 +46,7 @@ counter MOVEDFILES 0
 counter NOTMOVEDFILES 0
 counter REMAINING_ARRAY_FILES 0
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 2 files not moved. 1 problem.' \
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 2 files not moved. 1 problem: 2 files not moved to Primary: something else is in their place there.' \
     '• 2 files not moved to Primary: something else is in their place there' \
     '' "$DETAILS")"
 log_has '2 files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
@@ -613,7 +613,7 @@ log_has 'rsync: [generator] rsync_xal_set: lsetxattr("/mnt/cache/sh/p","user.k")
 counter MOVEDFILES 1
 counter TOOLERRORFILES 1
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(notice_text warning '1 files and 0 folders (2B) moved or synchronized in 1 sec. 1 problem.' \
+notices "$(notice_text warning '1 files and 0 folders (2B) moved or synchronized in 1 sec. 1 problem: 1 files and 0 folders moved or synchronized, but rsync reported errors.' \
     '• 1 files and 0 folders moved or synchronized, but rsync reported errors' '' "$DETAILS")"
 
 start "a source that cannot be removed after its copy stays, with the error in the log and in a notice" notify errorsOnly
@@ -628,7 +628,7 @@ log_has 'Still on the source after the move: "/mnt/disk1/sh/p/f.txt"'
 counter MOVEDFILES 0
 counter NOTMOVEDFILES 1
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem.' \
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem: 1 files and 0 folders (2B) could not be moved or synchronized.' \
     '• 1 files and 0 folders (2B) could not be moved or synchronized' '' "$DETAILS")"
 
 start "a temporary name that cannot be removed is in the log"

@@ -24,7 +24,7 @@
 %s is not mounted its shares were skipped=%s n’est pas monté : ses partages ont été ignorés
 %s problems=%s problèmes.
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s, un dossier en RAM, n’est pas vide : avant un redémarrage, remettez ses fichiers dans leurs partages, en gardant les deux copies d’un fichier déjà présent
-1 problem=1 problème.
+1 problem %s=1 problème : %s.
 Cache not enabled and fewer than 2 pools set up=Cache non activé et moins de 2 pools configurés
 Cache not present, or only cache present, and fewer than 2 pools set up=Cache absent, ou seul le cache présent, et moins de 2 pools configurés
 Clean empty ZFS datasets did not finish %s=Nettoyer les datasets ZFS vides n'a pas abouti : %s

@@ -251,7 +251,7 @@ recorded user0/sh/a.txt user0/sh/b.txt
 counter STALENOTREMOVED 2
 log_has 'Warning: [sh] none of the files recorded as synchronized is left in "/mnt/cache/sh", as on a pool not mounted or replaced: the 2 copies on user0 of its files are kept. If the files were deleted, delete them from the share too.'
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem.' \
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem: 2 copies of files gone from Primary not removed.' \
     '• 2 copies of files gone from Primary not removed' \
     '' "$DETAILS")"
 log_has '2 copies on the secondary storage of files gone from the primary storage were not removed. If Mover Tuning logs its actions, its log says why.'
@@ -727,7 +727,7 @@ recorded user0/sh/gone.txt user0/sh/keep.txt user0/sh/nocopy.txt user0/sh2/chang
 counter STALENOTREMOVED 2
 log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": this run removes no stale copy, as a restart would bring back their records"
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem.' \
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem: 2 copies of files gone from Primary not removed.' \
     '• 2 copies of files gone from Primary not removed' \
     '' "$DETAILS")"
 

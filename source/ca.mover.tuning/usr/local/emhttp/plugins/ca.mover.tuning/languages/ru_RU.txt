@@ -24,7 +24,7 @@
 %s is not mounted its shares were skipped=%s не смонтирован: его общие ресурсы пропущены
 %s problems=Проблем: %s.
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s — папка в ОЗУ, и она не пуста: до перезагрузки верните её файлы в их общие ресурсы, сохранив обе копии файла, который там уже есть
-1 problem=1 проблема.
+1 problem %s=1 проблема: %s.
 Action=Действие
 a file is hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=под ним скрыт файл: остановите запись в общий ресурс, выполните zfs unmount %s, переместите всё из %s в другое место, выполните zfs mount %s, затем верните всё обратно в %s, не заменяя уже имеющийся там файл: сохраните обе копии и сравните их
 Cache not enabled and fewer than 2 pools set up=Кэш не включён, и настроено меньше 2 пулов
