@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Name a lone problem in a run's notice, open its log from View, and log a held sync date (e66d126)
+
 ## 2026.12.17a (beta)
 
 - feat: Problems a run finds before its moves, such as a pool not mounted, are sent before the moves start, and again at its end. (chodeus)
