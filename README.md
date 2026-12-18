@@ -41,7 +41,7 @@ This fork merges all [pull requests](https://github.com/R3yn4ld/ca.mover.tuning/
 
 - Per-share overrides of the global settings (Shares → click a share → Mover Tuning). Every override has a "Use global" choice.
 - Cache:prefer shares: array → cache moves up to a configurable fill-up level.
-- Rebalance, Resynchronize and Synchronize Primary files to Secondary (with an optional maximum file size). "Run once" options reset themselves after the run.
+- [Move misplaced files](#move-misplaced-files) (a share's files on a disk or pool it does not use), Resynchronize and Synchronize Primary files to Secondary (with an optional maximum file size), and Remove stale copies on Secondary. "Run once" options reset themselves after the run.
 - Moving between pools (Unraid 7+).
 - Ignore list and ignored file types (with wildcard support) also work for cache:prefer shares and `/mnt/user` paths.
 - Hardlinked files are moved and synced together.
@@ -60,7 +60,7 @@ This fork merges all [pull requests](https://github.com/R3yn4ld/ca.mover.tuning/
 - **Pause** and **Resume** buttons on Main and next to "Move now" while a run moves files. An Rsync copy pauses at once; with Move, the run pauses once the current file is done. The per-share Move and the runs of the built-in mover that the plugin starts (forced move, "Move now" without the filters) pause once their current file is done; runs Unraid starts itself are left alone. The next scheduled run or a cache watchdog trigger resumes a paused run.
 - Detailed logs (file only, or file and syslog), configurable log folder and log age, a Log files row that views or downloads any run's log, and a "Run by" entry showing whether the run came from cron, the CLI or the web UI.
 - The log explains why a file did not move (for example "No space left on device") and warns when a share's minimum free space is smaller than the largest file to move.
-- Unraid notifications for failures and completion, with a "Moved Only" option. Notifications follow the GUI language.
+- Unraid notifications: problems a run finds before its moves, in one notice as it goes on; at its end, what moved and how many problems, then a line for each problem, with "Errors Only" and "Moved Only" options. Notifications follow the GUI language.
 - Optional scripts to run **before** and **after** the mover.
 - Debug package (.zip) for the support thread, with file names hidden.
 - "Defaults" button that asks first and then **resets** all settings, including schedules.
@@ -79,14 +79,77 @@ First it checks if it's valid for this script run: there must be a cache disk pr
 Next, it checks each of the top-level directories (shares) on the cache disk.
 For all shares with the 'Use Cache' setting set to "prefer" or "yes", we use 'find' to create a filtered file list of that share directory.
 For all shares with the 'Use Cache' setting set to "only", we use 'du' or 'zfs list' to get the total size of that share directory.
+A share whose pool, or the array, is not mounted is skipped and none of its files move. The run's notice has a warning line for each pool (or the array) it finds not mounted when **Notify** is set to **Yes**, or to **Moved Only** and the run moves something.
 
 The list is sorted by pool, "Use cache", newest file first, and file inode. This gives priority for space on the Primary pool to "cache only" shares, then to "cache prefer" shares, whose newest files move from Secondary to Primary up to the fill-up level, and last to "cache yes" shares, whose files move from Primary to Secondary in the Move order (oldest first by default).
 Please note that if the age setting is set to something other than "Auto (smart cache)", this script is actually dumb: it does not check for size and free space and relies on your own calculations.
 Files at the top level of the cache or an array disk (i.e. not in a share) are never moved.
 
-The list is then processed with the chosen tool (Rsync by default, or Unraid's move utility).
-For each file, if the file is not "in use" by any process (as detected by an exclusive Linux file lease, with `fuser` as a compatibility fallback when leases or Perl are unavailable), then the file is moved and, upon success, deleted from the source disk. If the file already exists on the target, Unraid's move leaves both copies in place and the run counts the file as not moved; Rsync replaces the copy on the target with the source file. Moved files keep their permissions, ownership, extended attributes and modification time. Unraid's move also keeps the access time; with Rsync, it becomes the time of the copy.
+The list is then processed with the chosen tool (Rsync by default, or Unraid's move utility); misplaced files always move with Rsync.
+For each file, if the file is not "in use" by any process (as detected by an exclusive Linux file lease, with `fuser` as a compatibility fallback when leases or Perl are unavailable), then the file is moved and, upon success, deleted from the source disk. Neither tool replaces a different file already on the primary storage, nor, for a misplaced file, on a Secondary pool: both copies stay and a notice counts the file. Apart from that, Unraid's move never replaces a file already at the target: both copies stay and the run counts the file as not moved, unless the target is a primary pool that holds the same file, or the file leaves the primary storage of a share that synchronizes, as below. Rsync takes a file of the same size and modification time for the same file, as in its own quick check: it does not copy the file again (on the primary storage a move first gives it the source's owner, permissions and, on a pool that keeps them, extended attributes; on the secondary storage it gives that copy the source's permissions, owner and attributes), and a move removes the source. A move whose copy on the primary storage cannot take them leaves both copies, and when Mover Tuning logs its actions, its log has the error. Onto a primary pool, a file with such a copy already there moves as with Rsync whichever tool is chosen. So does a file of a share that synchronizes when something is already at its place on the secondary storage, which the move replaces when it is the file's synchronized copy (for anything else, see below). When a move of such a file fails, its copy stays recorded while it is still the one synchronized, and the run does not advance the last sync date. A file whose folder on the secondary storage leads back to its own folder, through a link on the way, stays where it is with either tool. Hardlinked files whose copies are already on one filesystem of the primary storage as separate files stay where they are with either tool: linking them would replace one of those copies. A file that gains a hardlink while Rsync moves it stays where it is, for a later run; Unraid's move moves it anyway, and the new name keeps a copy of its own where the file was. A different file on the secondary storage Rsync replaces with the source file, except on a Secondary pool for a misplaced file (above), for a sync made only because no copy is recorded, and, while the sync record can be read, a move of a file of a share that synchronizes whose synchronized copy it is not (a file such a sync left, or a copy changed by hand): that one is left, the file stays on the primary storage, and a notice counts it (for the sync, a warning, which Notify set to Errors Only does not send, nor Moved Only for a run that moves nothing). The file's copy is then no longer recorded, so once what is in the way is moved aside, a later run copies or moves the file. When Mover Tuning logs its actions, the log shows what is in the way, for up to 100 names a run. A hardlinked file with something in the way at one of its names stays whole: the notice counts each of its names, and the log shows only what is in the way. A file either tool copies keeps its permissions, ownership, extended attributes and modification time; Unraid's move also keeps the access time, while with Rsync it becomes the time of the copy. Once a run's moves and syncs are done, the folders its files arrived in, up to the share's own, take the modification time of their folders on the source, as when a whole folder is copied: files move one at a time, and each move changes the time of the folder it leaves and of the one it enters. The folders a run moves files or folders out of, or removes empty folders from, keep the time they had, which a later move of the rest hands on. A folder something else changed after the run's last change to it keeps the time of that change. With Unraid's move, which copies and removes in one call, a folder files leave keeps the time of the move if its count of entries changed during a copy, or if it holds over 10,000 entries.
 If an error occurs while copying a file, the partial file, if present, is deleted and the operation continues on to the next file.
+
+## Synchronize
+
+**Synchronize Primary files to Secondary** keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. Files are still read and changed on Primary. The copy is not a backup: when a file is deleted or renamed on Primary, a later run can remove its copy too (see [Stale copies](#stale-copies)).
+
+### What is copied
+
+- Only files that stay on Primary after the run. **Move files based on age** and **Move files based on minimum size** decide only what moves: the files they keep on Primary are copied too.
+- Files kept on Primary by the **File list path**, **Ignore file types**, **Ignore All hidden files and directories** or **Move files based on sparseness** are not copied. With **Sync files based on maximum size**, only files smaller than that size are.
+- Files of cache:prefer shares are never copied: the mover moves them back to Primary. If Primary already holds the same file, as one an earlier version copied, the mover removes the copy on Secondary when it moves that file.
+- A file is copied when it changed since the last sync, or, whatever its date, when no copy of it is recorded (a renamed file, or a new one copied in with an old date) or when it no longer matches its recorded copy (a file replaced by one with an old date). **Resynchronize all Primary files to Secondary** checks the files again, whatever their date, and replaces a copy on Secondary whose size or modification time differs. Its **Run once** stays set for one more run after a run in which a copy failed.
+- The names of a hardlinked file in several shares are copied together when any of those shares would copy it, even when another of them has a smaller **Sync files based on maximum size**. When some of its names are left out (by the ignore list, a filter, or a share the run does not list), the file is neither copied nor moved. Nor is a file whose names are in shares that would move or copy them different ways: to different storage, by different cache modes, or one from its share's Primary and one from storage its share does not use. When those shares differ only in thresholds, the file moves or stays whole, as one of them decides; it stays when the age or minimum size of any of them keeps it.
+- A run does not check whether the copy of an unchanged recorded file is still on Secondary: a copy removed another way comes back when its file changes, or with **Resynchronize**.
+- A file copied only because no copy of it is recorded never replaces something else already at its place on Secondary, or at the place of a folder on its way there. That is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to copy the file; until then, while the sync record can be read, a move of the file leaves it on Primary too.
+
+### The sync record
+
+- Mover Tuning records the copies it makes. The record is kept in RAM, with a copy on the flash drive. A run renews that copy when the record changed and the copy is about a day old, or when the run moves a synchronized file or stops tracking one; each array stop renews it too, unless a run is in progress. After a crash, the record goes back to that copy, so files synchronized since then can be synchronized again.
+- Without a record (on the first run, for example), every file is checked once; that run can take as long as a Resynchronize.
+- If the record cannot be read when a run starts, that run picks files by date only (or all of them, with Resynchronize) and records nothing. If it cannot be updated during a run, the run still copies what it picked but records no more. Either way, once a run then moves a file, the record is removed before any run reads it again, and that run starts as after a restart. Set Resynchronize to **Run once** if a run warns that it cannot read the record.
+- While the record's copy on the flash drive cannot be removed, a run removes no copy on Secondary, and a run that would move a synchronized file (any file, when the record cannot be read) moves no file, and still copies.
+- The forced move, the Move Now button when **Move Now button follows plug-in filters** is **No**, and a share's own Move Now button first drop from the record each synchronized file whose copy on Secondary is missing, so the next run checks those files again.
+- They run Unraid's mover, which leaves on Primary a file whose copy is already on Secondary. So, after the before script, Mover Tuning first moves the files of the cache:yes shares that synchronize (for a share's button, that share alone), as a run moves them but whatever the filters and thresholds; in Test Mode, it only logs them. It synchronizes nothing, moves no misplaced file, removes no stale copy and resets no Run once setting. When it is stopped or cannot start, or another move is running, Unraid's mover does not start, and the syslog says so.
+
+### Stale copies
+
+When a synchronized file is deleted or renamed on Primary, a later run removes its copy on Secondary (**Remove stale copies on Secondary**), as long as that copy has not changed since its sync and, where Secondary keeps file creation dates, was not made after it, as when it was moved to another disk. The folders on Secondary that this leaves empty go too, all but the share's own. Any other copy is kept and no longer tracked. These are kept too:
+
+- a copy whose file is still on another mounted pool, or on the array when Secondary is a pool;
+- a copy whose file cannot be checked, as on a failing pool, until a later run can check it;
+- every copy of a share none of whose synchronized files is left on Primary, as when another pool replaced its Primary;
+- every copy of a share when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still on Secondary;
+- every copy of a share whose Synchronize is turned off, until it is turned on again; nothing is logged for these.
+
+For the second, third and fourth, the log and a notice say so. Deleting those copies from the share removes them; for the fourth, so does setting **Remove stale copies on Secondary** to **Run once**. While a pool or the array a share uses is not mounted, or its folder on Primary is missing, no copy of that share is removed.
+
+**Run once** goes back to **Yes** after the run, even one that skipped some shares: set it again for those. Test Mode, a stop or a fatal error leaves it set, as does a run that cannot read the sync record, cannot update it before it has gone through the copies, or cannot remove its copy on the flash drive. If the setting cannot be written back, it stays set and the log says so.
+
+With **No**, no copy is removed. When Mover Tuning logs its actions, the log names the copies kept (at most 100 names a run, then how many more), with no notice. A copy whose file cannot be checked, or a share with none of its synchronized files left on Primary, still gets the warning and notice it gets with **Yes**.
+
+Copies made before Mover Tuning kept a sync record are in no record, so no run removes them. Once after the update, for the cache:yes shares that synchronized before, a run lists in `/boot/ca.mover.tuning/old-copies.txt` each non-empty file on Secondary with no file at its name on a pool but the size and modification time of a file of its share at another name there, as the copy of a renamed file has; a share whose storage is not mounted then is looked at by a later run. A warning notice says how many, when **Notify** sends warnings. It removes none: check each pair and delete the old copies yourself. A pool file paired with more than one listed file is marked on each of their lines: compare each with it before deleting. It looks for renamed files: a copy of a file deleted since is listed only when another file of its share has the same size and modification time.
+
+### Moving files another way
+
+A file moved from Primary to Secondary any other way, as with rsync or, from Unraid 7.2.1, Unraid's own Mover schedule and Move buttons, counts as deleted when its copy on Secondary is left as it was, or when that copy was lost before and Secondary keeps no file creation dates: the file, by then its only copy, is removed. Let Mover Tuning move the files of shares that synchronize.
+
+## Move misplaced files
+
+A share's file is misplaced when it is on a disk or pool that is neither the share's Primary nor its Secondary storage (Shares → click a share → Primary storage and Secondary storage). This happens when you change a share's Primary or Secondary storage after it holds files, or when an app or script writes to a disk or pool path, such as `/mnt/disk3/<share>`, instead of `/mnt/user/<share>`. The share still shows the file, but it takes space there, and from Unraid 7.0, Unraid's own mover does not move it.
+
+With **Move misplaced files** set to **Yes** or **Run once** (Settings → Scheduler → Mover Tuning), a run moves them with Rsync, whatever the **Move files tool**:
+
+- cache:yes shares: to Secondary.
+- cache:prefer shares: to Primary up to its fill-up level (**Fill up/prime up to this level of used Primary space**), then to Secondary.
+- cache:only and cache:no shares: to Primary.
+
+Some of the share's filters keep a misplaced file where it is:
+
+- Age and minimum size, for every share. Minimum size keeps files only: an empty folder goes by its age.
+- The ignore list, ignored file types and hidden files, for cache:yes and cache:prefer shares only.
+
+A cache:yes share above its **Move All** percentage moves them whatever the filters. Moving misplaced files does not spread files across disks: for a file that goes to the array, the share's allocation method picks the disk. The log calls the disks and pools it moves from "unattended storage".
 
 ## Changelog
 
@@ -120,7 +183,7 @@ You'll find the settings on the Mover Tuning page within Settings - [Scheduler](
 | --- | --- |
 | **Plugin Settings** | Disable the plugin's schedule, cache watchdog and its trigger level, Mover Tuning schedule, Test Mode (dry run), logging, debug logging and notifications, log folder, log files (view or download) and log retention, parity check behavior, mover and disk I/O priority, force move of all files on a schedule, before/after scripts. |
 | **Filters** | Whether "Move now" follows the plugin filters, thresholds (move above, free down, fill up), age, move order, CTIME/ATIME, minimum size, sync maximum size, sparseness, ignore list file, ignored file types, hidden files, and "Move All" for cache:yes shares above a pool percentage. |
-| **Options** | Force turbo write, move files tool, move files that are in use, move/clean empty folders, clean empty ZFS datasets, share size calculation, Synchronize, Rebalance and Resynchronize. Buttons: Apply, Done, Defaults and Move Now, and Pause or Resume while a run moves files. |
+| **Options** | Force turbo write, move files tool, move files that are in use, move/clean empty folders, clean empty ZFS datasets, share size calculation, Synchronize, Move misplaced files, Resynchronize and Remove stale copies on Secondary. Buttons: Apply, Done, Defaults and Move Now, and Pause or Resume while a run moves files. |
 | **Help** | Debug package (.zip), a link to the support thread, GitHub link and a collapsible "CLI help commands" panel. |
 
 Per-share overrides are on each share's own page (Shares → click a share → Mover Tuning).
@@ -150,18 +213,18 @@ Per-share overrides are on each share's own page (Shares → click a share → M
 
 ## Usage
 
-After installation, Test Mode is disabled by default. Enable Test Mode before reviewing `/tmp/ca.mover.tuning/Mover_actions_date.list` to confirm that the mover will move/keep/sync files as expected.
+After installation, Test Mode is disabled by default. Enable Test Mode before reviewing `/tmp/ca.mover.tuning/Mover_actions_date.list` to confirm that the mover will move/keep/sync files as expected. In Test Mode, the notice at the end of the run gives only how much would move or sync: what is in the way on Primary or Secondary shows only in the log, when logging is on.
 
 Commands that can be launched from a terminal or a script (`age_mover` is installed on your path; the full path is `/usr/local/emhttp/plugins/ca.mover.tuning/age_mover`):
 
 | Command | What it does |
 | --- | --- |
 | `age_mover start` | Starts the age_mover with the settings you set in the GUI. |
-| `age_mover stop` | Forced stop of the age_mover process tree. Not recommended: it can leave partial files and incomplete hardlink transfers. Use `softstop` instead. |
-| `age_mover softstop` | Soft stop (recommended) of a Mover Tuning run. Cleanly exits the loops (Filtering, Deciding, Moving); an ongoing file transfer is not interrupted, and the stop occurs after the current file operation. Turbo write is restored afterwards. Also works on Unraid before 7.2.1. |
+| `age_mover stop` | Forced stop of the age_mover process tree. Not recommended: it can leave partial files and incomplete hardlink transfers. Use `softstop` instead. It also stops a forced move, Move Now without the filters or a share's Move at any step, its before script included: no move starts after that, and once the before script has had its turn, an after script that has not started yet still runs. |
+| `age_mover softstop` | Soft stop (recommended) of a Mover Tuning run. Cleanly exits the loops (Filtering, Deciding, Moving); an ongoing file transfer is not interrupted, and the stop occurs after the current file operation. Turbo write is restored afterwards. Also works on Unraid before 7.2.1. Before the move of a forced move, Move Now without the filters or a share's Move starts, as during its before script, it keeps that move from starting; the after script still runs. |
 | `age_mover pause` | Pauses a run that is moving files, like the Pause button: an Rsync copy waits at once, a Move copy once its file is done. |
 | `age_mover resume` | Resumes a paused run. The next scheduled run or a cache watchdog trigger also resumes it. |
-| `age_mover status` | Checks if age_mover is running (also on Unraid before 7.2.1). |
+| `age_mover status` | Checks if age_mover is running (also on Unraid before 7.2.1), or a forced move, Move Now without the filters or a share's Move, from its first step to the end of its after script. |
 | `age_mover reset` | Resets the plugin config and schedules to default values and deletes the override config folder. |
 | `age_mover debug` | Creates a diagnostics ZIP at `/boot/logs/ca.mover.tuning-debug-<date-time>.zip`. |
 | `age_mover watchdog` | Starts a run when a cache:yes share's primary pool reaches the Cache watchdog trigger level. Run by cron, so you normally don't need to call it yourself. |
@@ -185,4 +248,12 @@ This was originally created by [Squid](https://github.com/Squidly271).
 
 @2025 – Updated by [masterwishx](https://github.com/masterwishx/ca.mover.tuning).
 
-@2026 – Updated by [masterwishx](https://github.com/masterwishx/ca.mover.tuning) and [chodeus](https://github.com/chodeus), with contributions by [Joly0](https://github.com/Joly0), [coppit](https://github.com/coppit).
+@2026 – Updated by [masterwishx](https://github.com/masterwishx/ca.mover.tuning) and [chodeus](https://github.com/chodeus), with contributions by [2026 commit contributors](https://github.com/masterwishx/ca.mover.tuning/graphs/contributors?from=2026-01-01&to=2026-12-31).
+
+### All contributors
+
+<!-- markdownlint-disable MD033 -->
+<a href="https://github.com/masterwishx/ca.mover.tuning/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=masterwishx/ca.mover.tuning&columns=15" width="600" alt="All contributors" />
+</a>
+<!-- markdownlint-enable MD033 -->

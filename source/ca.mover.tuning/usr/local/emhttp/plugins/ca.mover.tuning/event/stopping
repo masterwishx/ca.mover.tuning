@@ -1,0 +1,3 @@
+#!/bin/bash
+# Unraid runs this at the start of each array stop, a shutdown's too, and waits for it (sbin/emhttp_event)
+"${0%/*}/../age_mover" saverecord

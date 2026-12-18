@@ -8,17 +8,52 @@
 ; translation keeps the English text. Words every Unraid language pack already translates
 ; (Yes, No, Apply, Done, ...) are not repeated here.
 
-%s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=%s files and %s folders representing %s could not be moved/synced by Mover Tuning plugin.
-%s files and %s folders were movedsynced, but rsync reported errors for them Check the Mover Tuning log=%s files and %s folders were moved/synced, but rsync reported errors for them. Check the Mover Tuning log.
+%s cannot be read=%s cannot be read
+%s copies of files gone from Primary not removed=%s copies of files gone from Primary not removed
+%s copies of files gone from Primary removed=%s copies of files gone from Primary removed
+%s does not exist=%s does not exist
+%s files and %s folders %s could not be moved or synchronized=%s files and %s folders (%s) could not be moved or synchronized
+%s files and %s folders %s moved or synchronized in %s=%s files and %s folders (%s) moved or synchronized in %s.
+%s files and %s folders moved or synchronized, but rsync reported errors=%s files and %s folders moved or synchronized, but rsync reported errors
+%s files and %s folders not moved=%s files and %s folders not moved.
+%s files may be copies Synchronize left under old names %s lists them=%s files may be copies Synchronize left under old names: %s lists them
+%s files not moved=%s files not moved.
+%s files not moved something else is in their place on Secondary=%s files not moved: something else is in their place on Secondary
+%s files not moved to Primary something else is in their place there=%s files not moved to Primary: something else is in their place there
+%s files not moved to Secondary something else is in their place there=%s files not moved to Secondary: something else is in their place there
+%s files not synchronized something else is in their place on Secondary=%s files not synchronized: something else is in their place on Secondary
+%s holds no settings=%s holds no settings
+%s is not mounted its shares were skipped=%s is not mounted: its shares were skipped
+%s problems=%s problems.
+%s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s, a folder in RAM, is not empty: before a reboot, move its files back to their shares, keeping both copies of a file already there
+1 problem %s=1 problem: %s.
+Cache not enabled and fewer than 2 pools set up=Cache not enabled and fewer than 2 pools set up
+Cache not present, or only cache present, and fewer than 2 pools set up=Cache not present, or only cache present, and fewer than 2 pools set up
+Clean empty ZFS datasets did not finish %s=Clean empty ZFS datasets did not finish: %s
+Ignore list %s its Windows line endings could not be converted=Ignore list %s: its Windows line endings could not be converted
+Log Mover Tuning plugin actions is set to No, so the mover log has no details=Log Mover Tuning plugin actions is set to No, so the mover log has no details.
+Mover Tuning goes on with its run=Mover Tuning goes on with its run.
+Mover Tuning did not start=Mover Tuning did not start.
+Mover Tuning stopped before the end of its run=Mover Tuning stopped before the end of its run.
+No files moved or synchronized in %s=No files moved or synchronized in %s.
 Action=
 a file is hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=a file is hidden under it: stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there: keep both copies and compare them
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it: stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there: keep both copies and compare them
+Settings file %s not found=Settings file %s not found
+Share %s skipped its folder on Primary could not be set up=Share %s skipped: its folder on Primary could not be set up
+Shares not moved, their override unreadable or empty %s=Shares not moved, their override unreadable or empty: %s
+Sync record %s not removed delete it and %s before the next run=Sync record %s not removed: delete it and %s before the next run
+Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=Sync record cannot be read or updated: set Resynchronize all Primary files to Secondary to Run once
+Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=Sync record's copy on the flash drive not removed: after a restart, set Resynchronize all Primary files to Secondary to Run once
+TEST MODE %s copies of files gone from Primary would be removed=TEST MODE: %s copies of files gone from Primary would be removed
+TEST MODE %s files and %s folders %s would be moved or synchronized in %s=TEST MODE: %s files and %s folders (%s) would be moved or synchronized in %s.
+TEST MODE no files would be moved or synchronized in %s=TEST MODE: no files would be moved or synchronized in %s.
+The mover log has the details=The mover log has the details.
 the remount was cut short, so it may not be mounted or may hide a file stop writes to the share, if zfs mount lists it at %s run zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=the remount was cut short, so it may not be mounted or may hide a file: stop writes to the share, if zfs mount lists it at %s run zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there: keep both copies and compare them
 All community developers=
 Allow force mover schedule to run during a parity checkrebuild=Allow force mover schedule to run during a parity check/rebuild
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted.
 Array → Cache=
-A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=A total of %s files and %s folders representing %s were successfully moved/synced by Mover Tuning plugin. Elapsed time: %s
 Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=Backing off: %s still %s after last run. Next try %s, or from %s once it holds %s more.
 Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=Backing off: %s still %s after last run. Next try %s, or sooner once it holds %s more.
 Backing off %s still %s after last run Next try %s=Backing off: %s still %s after last run. Next try %s.
@@ -32,7 +67,6 @@ Cache → Array=
 Cancel=
 Clean empty folders=
 Clean empty ZFS datasets=
-Clean empty ZFS datasets did not finish for %s The mover log has the details unless Log Mover Tuning plugin actions is set to No=Clean empty ZFS datasets did not finish for %s. The mover log has the details unless Log Mover Tuning plugin actions is set to No.
 CLI help commands=
 Comma separated list of file types=
 Cron Schedule to force move all of files=
@@ -46,18 +80,20 @@ disables test mode=
 disables the plugins schedule=disables the plugin's schedule
 Download=
 enable smart caching=
+Error %s cannot be read, so Mover Tuning moves nothing=Error: %s cannot be read, so Mover Tuning moves nothing.
+Error %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults=Error: %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults.
+Error %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off=Error: %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off.
+Error %s does not exist, so Mover Tuning moves nothing=Error: %s does not exist, so Mover Tuning moves nothing.
+Error %s does not exist, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=Error: %s does not exist, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults.
+Error %s holds no settings, so Mover Tuning moves nothing=Error: %s holds no settings, so Mover Tuning moves nothing.
+Error %s holds no settings, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=Error: %s holds no settings, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults.
+Error %s holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off=Error: %s holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off.
 Error checking mover status Please refresh the page=Error checking mover status. Please refresh the page.
-Error Config file %s not found=Error: Config file '%s' not found.
-Error Failed to convert CRLF line endings in %s Check file permissions=Error: Failed to convert CRLF line endings in %s. Check file permissions.
-Error No files found to move for %s=Error: No files found to move for %s
 Errors Only=
 Estimated Completion=
 ETA=
 Failed to reset Mover Tuning Check the logs=Failed to reset Mover Tuning. Check the logs.
 Failed to start Mover Tuning Check the logs=Failed to start Mover Tuning. Check the logs.
-Fatal error %s does not exist, check this=Fatal error: %s does not exist, check this.
-Fatal error cache not enabled and less than 2 pools set up=Fatal error: cache not enabled and less than 2 pools set up.
-Fatal error cache not present, or only cache present, and less than 2 pools set up=Fatal error: cache not present, or only cache present, and less than 2 pools set up.
 File and Syslog=File (and Syslog)
 File being processed=
 File list path=
@@ -125,7 +161,6 @@ Mover Tuning schedule=
 Mover Tuning settings are available for existing shares only=Mover Tuning settings are available for existing shares only.
 Mover Tuning settings not available for this share=
 Mover Tuning thresholds=
-No files were movedsynced by Mover Tuning plugin Elapsed time %s=No files were moved/synced by Mover Tuning plugin. Elapsed time: %s
 No log files yet=
 Not Applicable Share Does Not Exist Yet=Not Applicable (Share Does Not Exist Yet)
 Not a valid cron schedule it is not applied=Not a valid cron schedule: it is not applied.
@@ -144,7 +179,8 @@ Plugin mover=
 Plugin thread @ Unraid community=
 Priority for disk IO=Priority for disk I/O
 Priority for mover process=
-Rebalance shares=
+Move misplaced files=
+Remove stale copies on Secondary=
 Reset Mover Tuning to defaults=Reset Mover Tuning to defaults?
 Resume=
 Resynchronize all Primary files to Secondary=
@@ -169,13 +205,12 @@ Sync files based on maximum size=
 Sync files that are smaller than this size In MiB=Sync files that are smaller than this size (In MiB)
 Synchronize Primary files to Secondary=
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Test Mode - no files will be moved/synced by Mover Tuning (the original Mover can still run, see help).
-TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=TEST MODE: A total of %s files and %s folders representing %s would be moved/synced by Mover Tuning plugin. Elapsed time: %s
 Test Mode dry run=Test Mode (dry run)
-TEST MODE No files would be movedsynced by Mover Tuning plugin Elapsed time %s=TEST MODE: No files would be moved/synced by Mover Tuning plugin. Elapsed time: %s
 Thank you for using this plugin=Thank you for using this plugin.
 The saved freeing threshold is %1, above the moving threshold of %2 The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them This page now shows %3, and saving will store that=The saved freeing threshold is %1, above the moving threshold of %2. The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them. This page now shows %3, and saving will store that.
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=The saved Move All threshold is %1, at or below the moving threshold of %2. Once the pool is above %1, everything on cache:yes shares moves, skip list and filters ignored. This page now shows %3, and saving will store that.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1.
+The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again.
 Top Folder=
 Transfer complete=
 Unknown=
@@ -312,7 +347,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :mover_tune_forceparity_plug:
 <p>Setting a cron schedule to force a move will run mover on that schedule.</p>
 <p>Example: In Mover Settings you would have a schedule of Hourly. During that schedule the rules above are followed.</p>
-<p>The cron schedule for a force move could be set to <strong>30 03 * * *</strong> which would force all files to be moved at <strong>3:30 AM</strong> every day regardless of the rules</p>
+<p>The cron schedule for a force move could be set to <strong>30 03 * * *</strong> which would force all files to be moved at <strong>3:30 AM</strong> every day regardless of the rules. As Unraid's mover leaves a file whose copy is already on Secondary, Mover Tuning first moves the files of the shares that synchronize (in Test Mode, it only logs them).</p>
 <p><strong>Allow force mover schedule to run during a parity check/rebuild</strong>: with <strong>No</strong>, a forced move that falls during a parity check or disk rebuild is skipped until its next scheduled time; with <strong>Yes</strong>, it runs anyway. A paused check or rebuild does not count.</p>
 <p>The schedule must be a valid cron entry: an invalid one is not applied, and the error is written to the syslog.</p>
 :end
@@ -326,7 +361,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_movenow_plug:
-> Select <strong>Yes</strong> to follow plugin filters, <strong>No</strong> to run original mover (ignores plugin filters) from the button.
+> Select <strong>Yes</strong> to follow plugin filters, <strong>No</strong> to run original mover (ignores plugin filters) from the button. With <strong>No</strong>, as Unraid's mover leaves a file whose copy is already on Secondary, Mover Tuning first moves the files of the shares that synchronize (in Test Mode, it only logs them).
 :end
 
 :mover_tune_movingthreshold_plug:
@@ -362,7 +397,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_atime_plug:
-> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter, the order files move in and the last-sync check, also when **Move files based on age** is off.
+> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter and the order files move in, also when **Move files based on age** is off. Unraid mounts disks and pools with noatime by default, so reading a file does not change its access time. The last-sync check takes the later of the access and modification times.
 :end
 
 :mover_tune_sizef_plug:
@@ -374,7 +409,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_sizefsync_plug:
-> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
+> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included.
 :end
 
 :mover_tune_sizeinmsync_plug:
@@ -429,7 +464,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 
 :mover_tune_movefilestool_plug:
 <p>This will change the tool used for moving files with <strong>plugin filters</strong>, allowing you to select between <strong>Rsync</strong> or <strong>Move</strong> Unraid's built-in file-moving utility.</p>
-<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files.</p>
+<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files, for <strong>Move misplaced files</strong>, for moving a file onto a Primary pool that already holds the same file, and off Primary when Secondary already holds a copy of a synchronized file: Unraid's tool would leave those in place.</p>
 <p><strong>Rsync</strong> - Use Rsync for both moving and syncing files.</p>
 <p><strong>Pause</strong> holds an <strong>Rsync</strong> copy at once; with <strong>Move</strong> it waits until the current file is done.</p>
 :end
@@ -458,13 +493,9 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_synchronizecache_plug:
-<p>This will synchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>Reading and modification will still occur on Primary. Sync files based on maximum size optionally can be used.</p>
-<p><u>Note:</u></p>
-<ul>
-  <li><strong>ONLY modified files</strong> since the last sync are <strong>synchronized</strong>.</li>
-  <li><strong>ONLY files</strong> that stay on the cache pool after the run are <strong>synchronized</strong>.</li>
-</ul>
+> Keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. A run copies those that changed since their last copy, or have none yet, within the sync size limit and the ignore and sparseness filters.
+>
+> The copy is not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). Move these files to Secondary only with Mover Tuning: moved another way, as by Unraid's own Mover from 7.2.1 or rsync, a file can be removed as a stale copy. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
 :end
 
 :mover_tune_advancedoptions_plug:
@@ -472,17 +503,19 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_rebalanceshares_plug:
-<p>Moves files from shares to their Primary and/or Secondary storage if they are spread across <strong><em>Unattended Storage</em></strong> (disks/pools not assigned as a share's Primary or Secondary).</p>
-<p>May move older files from <strong><em>Primary->Secondary</em></strong> or <strong><em>Secondary->Primary</em></strong> if allowed (cache:prefer, cache:yes, cache:only) to free up space.</p>
-<p>Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
+> Moves a share's files that are on a disk or pool the share does not use (as after you change its Primary or Secondary storage) to its Primary or Secondary storage. It does not spread files across disks. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
+>
+> <strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.
 :end
 
 :mover_tune_resynchronizecache_plug:
-<p>This will resynchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>All files will be synchronized again independently of modification time.</p>
-<p>It resynchronizes the shares that synchronize, through <strong>Synchronize Primary files to Secondary</strong> here or in a share's own Mover Tuning settings, and is greyed out while no share does.</p>
-<p>After lowering the number of days of the age filter, or setting it to No or Auto, set this to <strong>Run once</strong>: files the filter held back are not synchronized otherwise.</p>
-<p>This can be a long operation. Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
+<p>Synchronizes again the files that stay on Primary in the shares that synchronize, whatever their date: a copy on Secondary whose size or modification time differs is replaced (the filters and the sync size limit still apply). Set it to <strong>Run once</strong> if a run warns that it cannot read the sync record. This can take a long time.</p>
+<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set, and a failed copy for one more run.</p>
+:end
+
+:mover_tune_removestalecopies_plug:
+<p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its unchanged copy on Secondary.</p>
+<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a stop or a fatal error leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 
 :mover_tune_moveroverride_plug:
@@ -530,7 +563,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_share_moveshare_prefer_plug:
-> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Secondary->Primary_** storage space, disregarding the filters and thresholds. The priorities for the mover process and disk I/O and the before and after scripts still apply.
+> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Secondary->Primary_** storage space, disregarding the filters and thresholds. A file whose place on Primary is already taken stays on Secondary: a Mover Tuning run that moves the share's files to Primary removes it when Primary holds the same file. Test Mode, the priorities for the mover process and disk I/O and the before and after scripts still apply.
 :end
 
 :mover_tune_share_movingthreshold_plug:
@@ -546,5 +579,5 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_share_moveshare_yes_plug:
-> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Primary->Secondary_** storage space, disregarding the filters and thresholds. The priorities for the mover process and disk I/O and the before and after scripts still apply.
+> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Primary->Secondary_** storage space, disregarding the filters and thresholds. When the share synchronizes, Mover Tuning moves its files first, as the unraid mover leaves a file whose copy is already on Secondary. Test Mode, the priorities for the mover process and disk I/O and the before and after scripts still apply.
 :end

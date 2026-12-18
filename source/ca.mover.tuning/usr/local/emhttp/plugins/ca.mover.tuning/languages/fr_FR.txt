@@ -6,17 +6,52 @@
 ;
 ; PART 1: single line entries.
 
-%s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=%s fichiers et %s dossiers représentant %s n’ont pas pu être déplacés/synchronisés par le plugin Mover Tuning.
-%s files and %s folders were movedsynced, but rsync reported errors for them Check the Mover Tuning log=%s fichiers et %s dossiers ont été déplacés/synchronisés, mais rsync a signalé des erreurs les concernant. Consultez le journal de Mover Tuning.
+%s cannot be read=%s ne peut pas être lu
+%s copies of files gone from Primary not removed=%s copies de fichiers disparus du stockage primaire non supprimées
+%s copies of files gone from Primary removed=%s copies de fichiers disparus du stockage primaire supprimées
+%s does not exist=%s n’existe pas
+%s files and %s folders %s could not be moved or synchronized=%s fichiers et %s dossiers (%s) n’ont pas pu être déplacés ou synchronisés
+%s files and %s folders %s moved or synchronized in %s=%s fichiers et %s dossiers (%s) déplacés ou synchronisés en %s.
+%s files and %s folders moved or synchronized, but rsync reported errors=%s fichiers et %s dossiers déplacés ou synchronisés, mais rsync a signalé des erreurs
+%s files and %s folders not moved=%s fichiers et %s dossiers non déplacés.
+%s files may be copies Synchronize left under old names %s lists them=%s fichiers sont peut-être des copies que la synchronisation a laissées sous d'anciens noms : %s les liste
+%s files not moved=%s fichiers non déplacés.
+%s files not moved something else is in their place on Secondary=%s fichiers non déplacés : autre chose occupe leur place sur le stockage secondaire
+%s files not moved to Primary something else is in their place there=%s fichiers non déplacés vers le stockage primaire : autre chose y occupe leur place
+%s files not moved to Secondary something else is in their place there=%s fichiers non déplacés vers le stockage secondaire : autre chose y occupe leur place
+%s files not synchronized something else is in their place on Secondary=%s fichiers non synchronisés : autre chose occupe leur place sur le stockage secondaire
+%s holds no settings=%s ne contient aucun réglage
+%s is not mounted its shares were skipped=%s n’est pas monté : ses partages ont été ignorés
+%s problems=%s problèmes.
+%s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s, un dossier en RAM, n’est pas vide : avant un redémarrage, remettez ses fichiers dans leurs partages, en gardant les deux copies d’un fichier déjà présent
+1 problem %s=1 problème : %s.
+Cache not enabled and fewer than 2 pools set up=Cache non activé et moins de 2 pools configurés
+Cache not present, or only cache present, and fewer than 2 pools set up=Cache absent, ou seul le cache présent, et moins de 2 pools configurés
+Clean empty ZFS datasets did not finish %s=Nettoyer les datasets ZFS vides n'a pas abouti : %s
+Ignore list %s its Windows line endings could not be converted=Liste à ignorer %s : ses fins de ligne Windows n’ont pas pu être converties
+Log Mover Tuning plugin actions is set to No, so the mover log has no details=« Journaliser les actions du plugin Mover Tuning » est sur Non, donc le journal du mover ne donne aucun détail.
+Mover Tuning goes on with its run=Mover Tuning poursuit son exécution.
+Mover Tuning did not start=Mover Tuning n’a pas démarré.
+Mover Tuning stopped before the end of its run=Mover Tuning s’est arrêté avant la fin de son exécution.
+No files moved or synchronized in %s=Aucun fichier déplacé ou synchronisé en %s.
 Action=Action
 a file is hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=un fichier est masqué dessous : arrêtez les écritures sur le partage, lancez zfs unmount %s, mettez de côté tout ce qui est dans %s, lancez zfs mount %s, puis remettez le tout dans %s sans remplacer un fichier déjà présent : gardez les deux copies et comparez-les
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=monté à nouveau, mais la recherche de fichiers écrits dans %s pendant le montage a été interrompue, un fichier y est peut-être masqué : arrêtez les écritures sur le partage, lancez zfs unmount %s, mettez de côté tout ce qui est dans %s, lancez zfs mount %s, puis remettez le tout dans %s sans remplacer un fichier déjà présent : gardez les deux copies et comparez-les
+Settings file %s not found=Fichier de réglages %s introuvable
+Share %s skipped its folder on Primary could not be set up=Partage %s ignoré : son dossier sur le stockage primaire n’a pas pu être préparé
+Shares not moved, their override unreadable or empty %s=Partages non déplacés, leur remplacement illisible ou vide : %s
+Sync record %s not removed delete it and %s before the next run=Registre de synchronisation %s non supprimé : supprimez-le, ainsi que %s, avant la prochaine exécution
+Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=Registre de synchronisation illisible ou impossible à mettre à jour : réglez « Resynchroniser tous les fichiers du primaire vers le secondaire » sur « Exécuter une fois »
+Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=Copie du registre de synchronisation sur la clé USB non supprimée : après un redémarrage, réglez « Resynchroniser tous les fichiers du primaire vers le secondaire » sur « Exécuter une fois »
+TEST MODE %s copies of files gone from Primary would be removed=MODE TEST : %s copies de fichiers disparus du stockage primaire seraient supprimées
+TEST MODE %s files and %s folders %s would be moved or synchronized in %s=MODE TEST : %s fichiers et %s dossiers (%s) seraient déplacés ou synchronisés en %s.
+TEST MODE no files would be moved or synchronized in %s=MODE TEST : aucun fichier ne serait déplacé ou synchronisé en %s.
+The mover log has the details=Le journal du mover donne les détails.
 the remount was cut short, so it may not be mounted or may hide a file stop writes to the share, if zfs mount lists it at %s run zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=le remontage a été interrompu, il peut donc ne pas être monté ou masquer un fichier : arrêtez les écritures sur le partage, si zfs mount le montre sur %s lancez zfs unmount %s, mettez de côté tout ce qui est dans %s, lancez zfs mount %s, puis remettez le tout dans %s sans remplacer un fichier déjà présent : gardez les deux copies et comparez-les
 All community developers=Tous les développeurs de la communauté
 Allow force mover schedule to run during a parity checkrebuild=Autoriser l’exécution forcée du mover pendant une vérification/réparation de parité
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Tous les paramètres du plugin reviennent à leurs valeurs par défaut, y compris la planification Mover Tuning, l’horaire du déplacement forcé et la surveillance du cache, et les paramètres remplacés de chaque part sont supprimés.
 Array → Cache=Array → Cache
-A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Un total de %s fichiers et %s dossiers représentant %s ont été déplacés/synchronisés avec succès par le plugin Mover Tuning. Temps écoulé : %s
 Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou à partir de %s dès qu’il contient %s de plus.
 Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=En attente : %s encore à %s après la dernière exécution. Prochain essai %s, ou plus tôt dès qu’il contient %s de plus.
 Backing off %s still %s after last run Next try %s=En attente : %s encore à %s après la dernière exécution. Prochain essai %s.
@@ -30,7 +65,6 @@ Cache → Array=Cache → Array
 Cancel=Annuler
 Clean empty folders=Nettoyer les dossiers vides
 Clean empty ZFS datasets=Nettoyer les datasets ZFS vides
-Clean empty ZFS datasets did not finish for %s The mover log has the details unless Log Mover Tuning plugin actions is set to No=Nettoyer les datasets ZFS vides n'a pas abouti pour %s. Le journal donne les détails, sauf si « Journaliser les actions du plugin Mover Tuning » est sur Non.
 CLI help commands=Commandes d’aide CLI
 Comma separated list of file types=Liste de types de fichiers séparés par des virgules
 Cron Schedule to force move all of files=Cron pour forcer le déplacement de tous les fichiers
@@ -44,18 +78,20 @@ disables test mode=désactive le mode test
 disables the plugins schedule=désactive la planification du plugin
 Download=Télécharger
 enable smart caching=activer le cache intelligent
+Error %s cannot be read, so Mover Tuning moves nothing=Erreur : %s ne peut pas être lu, donc Mover Tuning ne déplace rien.
+Error %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults=Erreur : %s ne peut pas être lu, donc Mover Tuning ne déplace rien, et ces réglages ne peuvent pas être enregistrés ; ils affichent les valeurs par défaut.
+Error %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off=Erreur : %s ne peut pas être lu, donc les exécutions qui suivent les filtres du plugin ignorent cette part, et ces réglages ne peuvent pas être enregistrés ; le remplacement s’affiche comme désactivé.
+Error %s does not exist, so Mover Tuning moves nothing=Erreur : %s n’existe pas, donc Mover Tuning ne déplace rien.
+Error %s does not exist, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=Erreur : %s n’existe pas, donc Mover Tuning ne déplace rien tant que ces réglages ne sont pas enregistrés ; ils affichent les valeurs par défaut.
+Error %s holds no settings, so Mover Tuning moves nothing=Erreur : %s ne contient aucun réglage, donc Mover Tuning ne déplace rien.
+Error %s holds no settings, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=Erreur : %s ne contient aucun réglage, donc Mover Tuning ne déplace rien tant que ces réglages ne sont pas enregistrés ; ils affichent les valeurs par défaut.
+Error %s holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off=Erreur : %s ne contient aucun réglage, donc les exécutions qui suivent les filtres du plugin ignorent cette part tant que ces réglages ne sont pas enregistrés ; le remplacement s’affiche comme désactivé.
 Error checking mover status Please refresh the page=Erreur lors de la vérification du statut du mover. Veuillez rafraîchir la page.
-Error Config file %s not found=Erreur : fichier de configuration « %s » introuvable.
-Error Failed to convert CRLF line endings in %s Check file permissions=Erreur : impossible de convertir les fins de ligne CRLF dans %s. Vérifiez les permissions du fichier.
-Error No files found to move for %s=Erreur : aucun fichier trouvé à déplacer pour %s
 Errors Only=Erreurs uniquement
 Estimated Completion=Fin estimée
 ETA=Temps restant
 Failed to reset Mover Tuning Check the logs=Échec de la réinitialisation de Mover Tuning. Consultez les journaux.
 Failed to start Mover Tuning Check the logs=Échec du démarrage de Mover Tuning. Consultez les journaux.
-Fatal error %s does not exist, check this=Erreur fatale : %s n’existe pas, vérifiez cela.
-Fatal error cache not enabled and less than 2 pools set up=Erreur fatale : cache non activé et moins de deux pools configurés.
-Fatal error cache not present, or only cache present, and less than 2 pools set up=Erreur fatale : cache absent, ou uniquement cache présent, et moins de deux pools configurés.
 File and Syslog=Fichier et Syslog
 File being processed=Fichier en cours de traitement
 File list path=Chemin de la liste de fichiers
@@ -123,7 +159,6 @@ Mover Tuning schedule=Planification Mover Tuning
 Mover Tuning settings are available for existing shares only=Les paramètres Mover Tuning ne sont disponibles que pour une part existante.
 Mover Tuning settings not available for this share=Paramètres Mover Tuning non disponibles pour cette part
 Mover Tuning thresholds=Seuils Mover Tuning
-No files were movedsynced by Mover Tuning plugin Elapsed time %s=Aucun fichier n’a été déplacé/synchronisé par le plugin Mover Tuning. Temps écoulé : %s
 No log files yet=Aucun fichier journal pour le moment
 Not Applicable Share Does Not Exist Yet=Non applicable (la part n’existe pas encore)
 Not a valid cron schedule it is not applied=Planification cron invalide : elle n’est pas appliquée.
@@ -142,7 +177,8 @@ Plugin mover=Mover du plugin
 Plugin thread @ Unraid community=Fil du plugin sur la communauté Unraid
 Priority for disk IO=Priorité pour les E/S disque
 Priority for mover process=Priorité pour le processus du mover
-Rebalance shares=Rééquilibrer les parts
+Move misplaced files=Déplacer les fichiers mal placés
+Remove stale copies on Secondary=Supprimer les copies périmées sur le secondaire
 Reset Mover Tuning to defaults=Réinitialiser Mover Tuning aux valeurs par défaut ?
 Resume=Reprendre
 Resynchronize all Primary files to Secondary=Resynchroniser tous les fichiers du primaire vers le secondaire
@@ -167,13 +203,12 @@ Sync files based on maximum size=Synchroniser les fichiers selon une taille maxi
 Sync files that are smaller than this size In MiB=Synchroniser les fichiers plus petits que cette taille (en Mio)
 Synchronize Primary files to Secondary=Synchroniser les fichiers du primaire vers le secondaire
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Mode test — aucun fichier ne sera déplacé/synchronisé par Mover Tuning (le mover original peut quand même s’exécuter, voir l’aide).
-TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=MODE TEST : un total de %s fichiers et %s dossiers représentant %s seraient déplacés/synchronisés par le plugin Mover Tuning. Temps écoulé : %s
 Test Mode dry run=Mode test (simulation)
-TEST MODE No files would be movedsynced by Mover Tuning plugin Elapsed time %s=MODE TEST : aucun fichier ne serait déplacé/synchronisé par le plugin Mover Tuning. Temps écoulé : %s
 Thank you for using this plugin=Merci d’utiliser ce plugin.
 The saved freeing threshold is %1, above the moving threshold of %2 The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them This page now shows %3, and saving will store that=Le seuil de libération enregistré est %1, au-dessus du seuil de déplacement %2. Le mover démarre à %2 et s’arrête à %1, donc rien n’est déplacé tant que le pool reste entre ces valeurs. Cette page affiche maintenant %3, et l’enregistrement conservera cette valeur.
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=Le seuil « tout déplacer » enregistré est %1, au niveau ou en dessous du seuil de déplacement %2. Dès que le pool dépasse %1, tout sur les parts cache:yes est déplacé, la liste d’exclusion et les filtres sont ignorés. Cette page affiche maintenant %3, et l’enregistrement conservera cette valeur.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=Le seuil global « tout déplacer » de %1 est au niveau ou en dessous du seuil de déplacement de cette part (%2) : tout ce qui est sur cette part est déplacé dès %1.
+The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=Le déplacement n’a pas démarré : impossible de supprimer %s, et avec ce fichier une exécution ultérieure de Mover Tuning pourrait supprimer un fichier que le déplacement place sur le stockage secondaire. Supprimez-le, puis relancez le déplacement.
 Top Folder=Dossier principal
 Transfer complete=Transfert terminé
 Unknown=Inconnu
@@ -314,7 +349,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :mover_tune_forceparity_plug:
 <p>Définir un cron forcé exécutera le mover à l’heure programmée.</p>
 <p>Exemple : dans les paramètres du mover, vous avez un horaire « Hourly ». Les règles ci‑dessus s’appliquent.</p>
-<p>Un cron forcé comme <strong>30 03 * * *</strong> déplacera tous les fichiers à <strong>3:30</strong> chaque jour, peu importe les règles.</p>
+<p>Un cron forcé comme <strong>30 03 * * *</strong> déplacera tous les fichiers à <strong>3:30</strong> chaque jour, peu importe les règles. Comme le mover Unraid laisse un fichier dont la copie est déjà sur le stockage secondaire, Mover Tuning déplace d’abord les fichiers des parts qui se synchronisent (en mode test, il ne fait que les journaliser).</p>
 <p><strong>Autoriser l’exécution forcée du mover pendant une vérification/réparation de parité</strong> : avec <strong>Non</strong>, un déplacement forcé qui tombe pendant une vérification de parité ou une reconstruction de disque est ignoré jusqu’à sa prochaine heure programmée ; avec <strong>Oui</strong>, il s’exécute quand même. Une vérification ou une reconstruction en pause ne compte pas.</p>
 <p>La planification doit être une entrée cron valide : une entrée invalide n’est pas appliquée, et l’erreur est écrite dans le syslog.</p>
 :end
@@ -330,7 +365,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_movenow_plug:
-> Sélectionnez <strong>Oui</strong> pour suivre les filtres du plugin, <strong>Non</strong> pour exécuter le mover original (ignore les filtres).
+> Sélectionnez <strong>Oui</strong> pour suivre les filtres du plugin, <strong>Non</strong> pour exécuter le mover original (ignore les filtres). Avec <strong>Non</strong>, comme le mover Unraid laisse un fichier dont la copie est déjà sur le stockage secondaire, Mover Tuning déplace d’abord les fichiers des parts qui se synchronisent (en mode test, il ne fait que les journaliser).
 :end
 
 :mover_tune_movingthreshold_plug:
@@ -368,7 +403,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_atime_plug:
-> Utiliser <strong>ATIME</strong> (date d’accès) au lieu de <strong>MTIME</strong> (modification) comme date du fichier pour le filtre d’âge, l’ordre de déplacement et le contrôle depuis la dernière synchronisation, même quand **Déplacer les fichiers selon leur âge** est désactivé.
+> Utiliser <strong>ATIME</strong> (date d’accès) au lieu de <strong>MTIME</strong> (modification) comme date du fichier pour le filtre d’âge et l’ordre de déplacement, même quand **Déplacer les fichiers selon leur âge** est désactivé. Unraid monte par défaut les disques et les pools avec noatime : lire un fichier ne change donc pas sa date d’accès. Le contrôle depuis la dernière synchronisation prend la plus récente des dates d’accès et de modification.
 :end
 
 :mover_tune_sizef_plug:
@@ -381,7 +416,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 
 :mover_tune_sizefsync_plug:
 > Synchroniser uniquement les fichiers plus petits que la taille ci-dessous (en Mio), parmi les fichiers conservés sur le primaire des parts cache:yes.  
-> S’applique tant que <strong>Synchroniser les fichiers du primaire vers le secondaire</strong> est sur <strong>Oui</strong>, resynchronisations comprises. Les fichiers ramenés sur les parts cache:prefer et les fichiers rééquilibrés ne sont pas limités.
+> S’applique tant que <strong>Synchroniser les fichiers du primaire vers le secondaire</strong> est sur <strong>Oui</strong>, resynchronisations comprises.
 :end
 
 :mover_tune_sizeinmsync_plug:
@@ -436,7 +471,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 
 :mover_tune_movefilestool_plug:
 <p>Change l’outil utilisé pour déplacer les fichiers avec filtres.</p>
-<p><strong>Move</strong> — utilise l’outil interne Unraid pour déplacer, Rsync pour synchroniser.</p>
+<p><strong>Move</strong> — utilise l’outil interne Unraid pour déplacer, Rsync pour synchroniser, pour <strong>Déplacer les fichiers mal placés</strong>, pour déplacer un fichier vers un pool primaire qui contient déjà le même fichier, et pour déplacer depuis le Primaire quand le Secondaire contient déjà une copie d’un fichier synchronisé : l’outil Unraid les laisserait en place.</p>
 <p><strong>Rsync</strong> — utilise Rsync pour déplacer et synchroniser.</p>
 <p><strong>Pause</strong> suspend aussitôt une copie <strong>Rsync</strong> ; avec <strong>Move</strong>, la pause attend la fin du fichier en cours.</p>
 :end
@@ -465,13 +500,9 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_synchronizecache_plug:
-<p>Cela synchronisera les fichiers du stockage Primaire (cache) sur le Primaire et le Secondaire (array) afin qu’ils soient sauvegardés et protégés par la parité.</p>
-<p>La lecture et la modification continueront de s’effectuer sur le stockage Primaire. La synchronisation des fichiers basée sur une taille maximale peut être utilisée en option.</p>
-<p><u>Note:</u></p>
-<ul>
-  <li><strong>SEULS les fichiers modifiés</strong> depuis la dernière synchronisation sont <strong>synchronisés</strong>.</li>
-  <li><strong>SEULS les fichiers</strong> qui restent sur le pool de cache après l’exécution sont <strong>synchronisés</strong>.</li>
-</ul>
+> Garde sur le Secondaire une copie des fichiers qui restent sur le Primaire dans les parts cache:yes, protégée par la parité quand le Secondaire est l’array. Une exécution copie ceux qui ont changé depuis leur dernière copie ou qui n’en ont pas encore, dans la limite de taille de synchronisation et des filtres d’exclusion et de parcimonie.
+>
+> La copie n’est pas une sauvegarde : un fichier supprimé sur le Primaire peut aussi perdre sa copie (<strong>Supprimer les copies périmées sur le secondaire</strong>, dans la page des réglages de Mover Tuning). Ne déplacez ces fichiers vers le Secondaire qu’avec Mover Tuning : déplacé autrement, par exemple par le Mover propre à Unraid à partir de la 7.2.1 ou par rsync, un fichier peut être supprimé comme copie périmée. Plus de détails dans le <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
 :end
 
 :mover_tune_advancedoptions_plug:
@@ -479,17 +510,19 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_rebalanceshares_plug:
-<p>Déplace les fichiers vers leur stockage primaire/secondaire si dispersés sur des disques non assignés.</p>
-<p>Peut déplacer des fichiers anciens pour libérer de l’espace.</p>
-<p>Run-once revient à Non après exécution. Une exécution en mode test le laisse inchangé.</p>
+> Déplace les fichiers d’un partage qui se trouvent sur un disque ou un pool que le partage n’utilise pas (par exemple après un changement de son stockage primaire ou secondaire) vers son stockage primaire ou secondaire. Ne répartit pas les fichiers entre les disques. Plus de détails dans le <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
+>
+> <strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé.
 :end
 
 :mover_tune_resynchronizecache_plug:
-<p>Cela resynchronisera les fichiers du stockage Primaire (cache) sur le Primaire et le Secondaire (array) afin qu’ils soient sauvegardés et protégés par la parité.</p>
-<p>Tous les fichiers seront resynchronisés à nouveau, indépendamment de leur date de modification.</p>
-<p>S’applique aux parts qui se synchronisent, via <strong>Synchroniser les fichiers du primaire vers le secondaire</strong> ici ou dans les paramètres Mover Tuning propres à une part ; grisé tant qu’aucune part ne se synchronise.</p>
-<p>Après avoir réduit le nombre de jours du filtre d’âge, ou l’avoir réglé sur Non ou Auto, choisissez ici <strong>Exécuter une fois</strong>, sinon les fichiers retenus par ce filtre ne sont pas synchronisés.</p>
-<p>Cela peut être une opération longue. Le réglage « Run once » reviendra automatiquement à <strong>No</strong> après la prochaine exécution. Une exécution en mode test le laisse inchangé.</p>
+<p>Resynchronise les fichiers qui restent sur le Primaire dans les parts qui se synchronisent, quelle que soit leur date : une copie sur le Secondaire dont la taille ou la date de modification diffère est remplacée (les filtres et la taille maximale de synchronisation s’appliquent toujours). Choisissez ici <strong>Exécuter une fois</strong> si une exécution avertit qu’elle ne peut pas lire le registre de synchronisation. Cela peut prendre longtemps.</p>
+<p><strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé, et une copie échouée pour une exécution de plus.</p>
+:end
+
+:mover_tune_removestalecopies_plug:
+<p>Quand un fichier d’une part qui se synchronise est supprimé ou renommé sur le Primaire, une exécution suivante supprime sa copie inchangée sur le Secondaire.</p>
+<p><strong>Oui</strong> garde les copies d’une part, avec un avertissement, quand plus de 100 de ses fichiers synchronisés, ou plus de 10 et plus d’un dixième d’entre eux, ont disparu d’un coup. <strong>Exécuter une fois</strong> supprime aussi celles-ci, puis revient à <strong>Oui</strong>. Le mode test, un arrêt ou une erreur fatale le laisse inchangé, et un problème de registre de synchronisation, signalé par un avertissement dans le journal, peut aussi le laisser inchangé. <strong>Non</strong> n’en supprime aucune.</p>
 :end
 
 :mover_tune_moveroverride_plug:
@@ -538,7 +571,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_share_moveshare_prefer_plug:
-> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Secondaire→Primaire_**, en ignorant les filtres et les seuils. Les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
+> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Secondaire→Primaire_**, en ignorant les filtres et les seuils. Un fichier dont la place sur le stockage primaire est déjà prise reste sur le stockage secondaire : une exécution de Mover Tuning qui déplace les fichiers de la part vers le primaire le supprime quand le primaire contient le même fichier. Le mode test, les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
 :end
 
 :mover_tune_share_movingthreshold_plug:
@@ -554,5 +587,5 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_share_moveshare_yes_plug:
-> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Primary→Secondary_**, en ignorant les filtres et les seuils. Les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
+> En cliquant sur **Déplacer Maintenant**, le **mover Unraid** sera exécuté spécifiquement pour cette part. Il déplacera l’intégralité de la part vers l’espace de stockage **_Primary→Secondary_**, en ignorant les filtres et les seuils. Si la part se synchronise, Mover Tuning déplace d’abord ses fichiers, car le mover Unraid laisse un fichier dont la copie est déjà sur le stockage secondaire. Le mode test, les priorités du processus du mover et des E/S disque ainsi que les scripts avant et après le mover s’appliquent quand même.
 :end

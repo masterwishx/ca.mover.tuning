@@ -5,7 +5,6 @@
 read -r -d '' mt_argv0 </proc/$$/cmdline
 [ "$mt_argv0" = mover ] || exec -a mover /bin/bash "$0" "$@"
 
-PIDFILE="/var/run/mover.pid"
 UNRAIDCFGFILE="/boot/config/share.cfg"
 MOVERTUNINGCFGFILE="/boot/config/plugins/ca.mover.tuning/ca.mover.tuning.cfg"
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
@@ -40,23 +39,9 @@ function titleLine() {
 getMoverSettings() {
     #Use the config file instead of input variables (ease execution from command line)
     local config_file="$1"
-    cfg() {
-        local param="$1"
-        local value
-        while IFS='=' read -r key val; do
-            [ "$key" == "$param" ] && {
-                value="$val"
-                break
-            }
-        done <"$config_file"
-        echo "${value//\"/}" # Print value or empty string if not found, without quotes
-    }
-    # mirrors age_mover's cfg_default: one KEY="VALUE" line replaces every KEY line
-    cfg_default() {
-        sed -i "/^$1=/d" "$config_file"
-        [ -n "$(tail -c 1 "$config_file")" ] && echo >>"$config_file"
-        echo "$1=\"$2\"" >>"$config_file"
-    }
+    # as age_mover reads and writes its settings
+    cfg() { cfg_read "$config_file" "$1"; }
+    cfg_default() { cfg_set "$config_file" "$1" "$2"; }
 
     if [[ ! -f "$config_file" ]]; then
         mvlogger "Error: Config file '$config_file' not found."
@@ -111,12 +96,20 @@ else
     SHARECFG="/boot/config/shares/${SHARENAME}.cfg"
 fi
 
-pid=$(head -n 1 "$PIDFILE" 2>/dev/null | tr -cd '0-9')
-# shellcheck disable=SC2009 # pgrep -f would match any mover, not only this pid
-if [ -n "$pid" ] && ps h "$pid" | grep -q mover; then
+# true, and logged, while the pid file names a running mover
+running() {
+    moverRunning || return 1
+    # whatever the log write does: a full /var/log must not let a second move start
     mvlogger "already running"
-    exit 1
-fi
+    return 0
+}
+! running || exit 1
+
+# Remove the pid file only while it still names this run, so overlapping runs cannot delete each other's
+# shellcheck disable=SC2329 # the EXIT traps call it
+pid_cleanup() {
+    [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"
+}
 
 # Only start if config OK
 if [ -f $UNRAIDCFGFILE ]; then
@@ -127,32 +120,30 @@ else
     mvlogger "Fatal error: $UNRAIDCFGFILE does not exist, check this."
     exit 2
 fi
-if [ -f $MOVERTUNINGCFGFILE ]; then
-    #Get Mover Tuning Settings
-    mvlogger "$(titleLine "Global settings" '-')"
-    getMoverSettings $MOVERTUNINGCFGFILE
-else
+if [ ! -f $MOVERTUNINGCFGFILE ]; then
     mvlogger "Fatal error: $MOVERTUNINGCFGFILE does not exist, check this."
     exit 3
 fi
+why=$(cfg_why "$(cfg_state "$MOVERTUNINGCFGFILE")")
+if [ -n "$why" ]; then
+    mvlogger "Fatal error: $MOVERTUNINGCFGFILE $why, so nothing is moved."
+    exit 3
+fi
+#Get Mover Tuning Settings
+mvlogger "$(titleLine "Global settings" '-')"
+getMoverSettings $MOVERTUNINGCFGFILE
 
 shopt -s nullglob
-POOLCFGS=(/boot/config/pools/*.cfg)
+mapfile -t POOLS < <(poolNames)
 # Only start if cache enabled and present
-if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ ${#POOLCFGS[@]} -lt 2 ]; then
+if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ ${#POOLS[@]} -lt 2 ]; then
     mvlogger "Fatal error: cache not enabled and less than 2 pools set up."
     exit 4
 fi
-if ! mountpoint -q /mnt/user0 && [ ${#POOLCFGS[@]} -lt 2 ]; then
+if ! mountpoint -q /mnt/user0 && [ ${#POOLS[@]} -lt 2 ]; then
     mvlogger "Fatal error: cache not present, or only cache present, and less than 2 pools set up."
     exit 5
 fi
-
-# Remove the pid file only while it still names this run, so overlapping runs cannot delete each other's
-# shellcheck disable=SC2329 # the EXIT traps call it
-pid_cleanup() {
-    [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ] && rm -f "$PIDFILE"
-}
 
 # Prints the write method var.ini gives when it is one mdcmd can set back: 0, 1 or auto, as mover.php checks
 write_method() {
@@ -208,7 +199,15 @@ restore_turbo() {
 
 trap pid_cleanup EXIT
 trap 'exit 143' HUP INT TERM
-echo $$ >"$PIDFILE"
+# Unraid's move leaves the sync record as it is: the files it could put back where a recorded copy was lost go first (see
+# forgetRecord in age_mover), with this run's Test Mode; forgetrecord holds the pid file while it runs
+if [ "$TESTMODE" != yes ]; then
+    "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/age_mover" forgetrecord || exit 1
+fi
+if ! takePidFile; then
+    mvlogger "already running"
+    exit 1
+fi
 
 mvlogger "$(titleLine "Processing $SHARENAME share" '-')"
 if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
@@ -222,13 +221,6 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
     if [ -z "$PRIMARYSTORAGENAME" ]; then
         PRIMARYSTORAGENAME="user0"
     fi
-    # Check if the storage exists
-    if [ ! -d "/mnt/$PRIMARYSTORAGENAME" ]; then
-        # Do not process this pool if path does not exist
-        mvlogger "$(qp "/mnt/$PRIMARYSTORAGENAME") does not exist. Is the pool still used? Consider removing $SHARECFG if not."
-        mvlogger "=> Skipping"
-        exit
-    fi
 
     # Determine secondary storage
     SECONDARYSTORAGENAME=$(grep "shareCachePool2=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
@@ -238,6 +230,18 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         else
             SECONDARYSTORAGENAME="user0"
         fi
+    fi
+
+    # a pool removed from the server; one that failed to mount keeps its settings and is skipped below
+    if storageGone "$PRIMARYSTORAGENAME"; then
+        mvlogger "$(qp "/mnt/$PRIMARYSTORAGENAME") does not exist. Is the pool still used? Consider removing $SHARECFG if not."
+        mvlogger "=> Skipping"
+        exit
+    fi
+    if store=$(notMounted "$PRIMARYSTORAGENAME" "$SECONDARYSTORAGENAME"); then
+        mvlogger "$(qp "/mnt/$store") is not mounted: the share is skipped and none of its files are moved."
+        mvlogger "=> Skipping"
+        exit
     fi
 
     # Print pool info:
@@ -264,9 +268,7 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
             # "cache=prefer": the share's folder on each array disk and each other pool, never on a mount such as
             # Unassigned Devices' that only shares its name, for the move to the primary
             paths=()
-            for dir in /mnt/disk[0-9] /mnt/disk[1-9][0-9] "${POOLCFGS[@]}"; do
-                dir=/mnt/${dir##*/}
-                dir=${dir%.cfg}
+            for dir in /mnt/disk[0-9] /mnt/disk[1-9][0-9] "${POOLS[@]/#//mnt/}"; do
                 if [ -d "$dir/$SHARENAME" ] && [ "$dir/$SHARENAME" != "/mnt/$PRIMARYSTORAGENAME/$SHARENAME" ]; then
                     paths+=("$dir/$SHARENAME")
                 fi
@@ -276,7 +278,14 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         fi
         FINDSTR="find"
         for p in "${paths[@]}"; do FINDSTR+=" $(qp "$p")"; done
-        FINDSTR+=" -type f -depth"
+        snap=()
+        zfsSnapdirPrunes snap "${paths[@]}"
+        # walkDeepFirst's order; files and folders alone: a named pipe or socket can hang Unraid's move
+        if [ ${#snap[@]} -eq 0 ]; then
+            FINDSTR+=" -depth \\( -type f -o -type d \\)"
+        else
+            FINDSTR+=" (folders last, deepest first; a ZFS dataset's .zfs left out)"
+        fi
 
         # find given no folder would list the one it runs in
         if [ ${#paths[@]} -eq 0 ]; then
@@ -285,14 +294,14 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         elif [ "$TESTMODE" = "yes" ]; then
             force_turbo
             mvlogger "Running in Test Mode: $FINDSTR"
-            find "${paths[@]}" -type f -depth
+            walkDeepFirst snap -f "${paths[@]}"
             restore_turbo
         else
             MOVE=/usr/libexec/unraid/move
             [ -f "$MOVE" ] || MOVE=$(which move)
             force_turbo
             mvlogger "Complete Mover Command: $FINDSTR | $MOVE -d $LOGLEVEL"
-            find "${paths[@]}" -type f -depth | "$MOVE" -d "$LOGLEVEL"
+            walkDeepFirst snap -f "${paths[@]}" | "$MOVE" -d "$LOGLEVEL"
             st=("${PIPESTATUS[@]}")
             restore_turbo
             # move's own failure first: find's SIGPIPE follows from it
