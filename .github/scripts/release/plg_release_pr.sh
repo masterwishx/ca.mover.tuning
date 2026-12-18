@@ -56,7 +56,7 @@ if [ "$CHANNEL" = stable ] && [ -n "$BETA_BRANCH" ] && git cat-file -e "origin/$
       && ! git merge-base --is-ancestor "refs/tags/$beta_tag" HEAD; then
     promote="$beta_tag"
     . "$SCRIPTS/plg_release_merge.sh"
-    plg_merge "refs/tags/$beta_tag" stable
+    plg_merge "refs/tags/$beta_tag" stable "$OLD_SHA"
     git commit -q -m "chore(release): merge $beta_tag into $BASE for the next stable"
   fi
 fi

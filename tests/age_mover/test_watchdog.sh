@@ -290,6 +290,27 @@ check_watchdog
 check "a run at 75%" 1 "$(runs)"
 rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
 
+watchdog_case "a share whose override cannot be read does not count, as the run leaves it out"
+share_on cache
+mkdir -p "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+ln -sfn /proc/self/mem "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+pool_at cache 950
+check_watchdog
+check "no run at 95%" 0 "$(runs)"
+printf '%s\n' 'shareUseCache="yes"' 'shareCachePool="cache"' >"$T/shares/sh.cfg"
+check_watchdog
+check "a share beside it on the pool still counts: a run at 95%" 1 "$(runs)"
+rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+
+watchdog_case "a share whose override holds no settings does not count, as the run leaves it out"
+share_on cache
+mkdir -p "$MOVERTUNING_OVERRIDE_CFGFOLDER"
+: >"$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+pool_at cache 950
+check_watchdog
+check "no run at 95%" 0 "$(runs)"
+rm -f "$MOVERTUNING_OVERRIDE_CFGFOLDER/cache.cfg"
+
 watchdog_case 'a test-mode dry run with a spaced testmode = "yes" does not double the cooldown'
 sed -i 's/^testmode=.*/testmode = "yes"/' "$T/cfg"
 share_on cache
@@ -312,7 +333,7 @@ watchdog_case 'a spaced notify = "no" sends no notice for the paused run it resu
 sed -i 's/^notify=.*/notify = "no"/' "$T/cfg"
 share_on cache
 pool_at cache 950
-sleep 60 &
+bg age_mover sleep 60
 paused=$!
 echo "$paused" >"$PIDFILE"
 echo "$paused" >"$PAUSEFILE"
@@ -325,6 +346,62 @@ kill "$paused"
 wait "$paused" 2>/dev/null
 rm -f "$PIDFILE" "$PAUSEFILE" "$MOVINGFILE"
 
+watchdog_case "a pid file a killed run left, its pid now another program's: a run starts"
+share_on cache
+pool_at cache 950
+bg sleep sleep 60
+stale=$!
+echo "$stale" >"$PIDFILE"
+check_watchdog
+check "a run at 95%" 1 "$(runs)"
+syslog_has "Starting Mover Tuning."
+kill "$stale"
+wait "$stale" 2>/dev/null
+rm -f "$PIDFILE"
+
+# with_scripts holds the moves between its steps, where no pid file is there
+watchdog_case "with_scripts' hold, no pid file: no run, and the syslog says nothing"
+share_on cache
+pool_at cache 950
+bg with_scripts sleep 60
+holder=$!
+echo "$holder" >"$SCRIPTS_PIDFILE"
+check_watchdog
+check "no run" 0 "$(runs)"
+check "the syslog says nothing" "" "$(cat "$T/syslog" 2>/dev/null)"
+
+watchdog_case "with_scripts' hold and its paused run: the run is resumed"
+share_on cache
+pool_at cache 950
+bg age_mover sleep 60
+paused=$!
+echo "$paused" >"$PIDFILE"
+echo "$paused" >"$PAUSEFILE"
+echo "$paused 0" >"$MOVINGFILE"
+check_watchdog
+syslog_has "Resuming the paused Mover Tuning run."
+check "no new run" 0 "$(runs)"
+kill "$paused" "$holder"
+wait "$paused" "$holder" 2>/dev/null
+rm -f "$PIDFILE" "$PAUSEFILE" "$MOVINGFILE" "$SCRIPTS_PIDFILE"
+
+watchdog_case "with_scripts' hold beside a pid file a killed run left, its pid now another program's: no run, and the syslog says nothing"
+share_on cache
+pool_at cache 950
+bg with_scripts sleep 60
+holder=$!
+echo "$holder" >"$SCRIPTS_PIDFILE"
+bg sleep sleep 60
+stale=$!
+echo "$stale" >"$PIDFILE"
+check_watchdog
+check "no run" 0 "$(runs)"
+check "the syslog says nothing" "" "$(cat "$T/syslog" 2>/dev/null)"
+kill "$stale" "$holder"
+wait "$stale" "$holder" 2>/dev/null
+rm -f "$PIDFILE" "$SCRIPTS_PIDFILE"
+
 check "no temporary file is left beside the states" "" "$(leftovers "${WATCHDOGSTAMP%/*}")"
-rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini
+# run.sh keeps $T for the next test file: the share loop there would take these shares
+rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini "$T/shares"/*.cfg
 finish

@@ -3,13 +3,7 @@
 # getMoverSettings on a hand-edited config: a number it cannot use is logged and ignored. A threshold or log age then
 # reads as if left empty (on a share, the global value); a size limit, filter or Move All is off. Spaces around the quotes go.
 . "$(dirname "$0")/lib.sh"
-# getMoverSettings reads Unraid's /boot/config/ident.cfg: a mount at /boot (Unraid's flash drive) refuses
-if ! awk '$5 ~ "^/boot(/|$)" { exit 1 }' /proc/self/mountinfo; then
-    echo "test_settings.sh writes /boot/config and /boot is a mount here: start it with tests/age_mover/run.sh" >&2
-    exit 2
-fi
-mkdir -p /boot/config
-printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
+ident_cfg
 # as age_mover's start sets it from the logging setting, before getMoverSettings reads that setting
 LOGLEVEL=1
 # an arithmetic error makes bash drop the rest of the top-level command, here a whole case: each case counts its start and end
@@ -99,6 +93,25 @@ global logfilesDaysold 08 LOGFILESAGE 8 '^Log files' 'Log files delete age: 8 da
 global listfilesDaysold -5 LISTFILESAGE 10 '^List files' $'List files delete age "-5" is not a whole number from 0 to 9999999: '\
 $'ignored\nList files delete age: defaulting to 10 days'
 global listfilesDaysold "" LISTFILESAGE 10 '^List files' 'List files delete age: defaulting to 10 days'
+SC='[Ss]tale copies'
+global removeStaleCopies "" REMOVESTALECOPIES yes "$SC" 'No Remove stale copies argument provided, defaulting to yes'
+check "the config holds the default" 'removeStaleCopies="yes"' "$(grep '^removeStaleCopies=' "$T/cfg")"
+global removeStaleCopies yes REMOVESTALECOPIES yes "$SC" ''
+global removeStaleCopies no REMOVESTALECOPIES no "$SC" 'Remove stale copies on Secondary: no'
+global removeStaleCopies run-once REMOVESTALECOPIES run-once "$SC" 'Remove stale copies on Secondary: run-once'
+counter RUN_ONCE_READ ""
+global removeStaleCopies "y es" REMOVESTALECOPIES no "$SC" \
+    'Remove stale copies on Secondary "y es" is not yes, no or run-once: no copy is removed'
+check "the config keeps it" 'removeStaleCopies="y es"' "$(grep '^removeStaleCopies=' "$T/cfg")"
+STARTED=$((STARTED + 1))
+begin "removeStaleCopies in a share override" removeStaleCopies yes
+mkdir -p "$T/shareOverrideConfig"
+printf '%s\n' 'moverOverride="yes"' 'removeStaleCopies="no"' >"$T/shareOverrideConfig/sh.cfg"
+getMoverSettings "$T/shareOverrideConfig/sh.cfg" yes >/dev/null 2>"$T/setting.err"
+counter REMOVESTALECOPIES yes
+quiet
+rm -rf "$T/shareOverrideConfig"
+ENDED=$((ENDED + 1))
 
 # share <cache mode> <VAR> <VAR's value> <regex> <log lines> <key value>...: the global settings below, then a share in
 # that cache mode with its own keys as given; the log lines are the share's, those matching the regex
@@ -443,6 +456,165 @@ check "log lines naming run-once" "Reset rebalanceShares from 'run-once' to 'no'
     "$(log | grep -F 'run-once')"
 quiet
 rm -rf "$T/shareOverrideConfig"
+ENDED=$((ENDED + 1))
+STARTED=$((STARTED + 1))
+begin "run-once reset: each goes back to its default, in a config whose path holds a |"
+printf '%s\n' 'removeStaleCopies="run-once"' 'rebalanceShares="run-once"' >"$T/r|o.cfg"
+RUN_ONCE_READ="$T/r|o.cfg|removeStaleCopies"$'\n'"$T/r|o.cfg|rebalanceShares"$'\n'
+resetRunOnceMoverSettings >/dev/null 2>"$T/setting.err"
+check "the config after" "yes no" "$(cfg_read "$T/r|o.cfg" removeStaleCopies) $(cfg_read "$T/r|o.cfg" rebalanceShares)"
+check "log lines naming run-once" "Reset rebalanceShares from 'run-once' to 'no' in $T/r|o.cfg"$'\n'"Reset removeStaleCopies from 'run-once' to 'yes' in $T/r|o.cfg" \
+    "$(log | grep -F 'run-once')"
+quiet
+rm -f "$T/r|o.cfg"
+ENDED=$((ENDED + 1))
+
+# hold NAME: another process, HOLD_PID, takes the config lock and keeps it until $T/NAME.release is there
+hold() {
+    local i
+    (
+        exec 9>>"$MT_CFG_LOCK" && flock 9 && touch "$T/$1.held" || exit
+        for ((i = 0; i < 300; i++)); do
+            [ -e "$T/$1.release" ] && exit
+            sleep 0.1
+        done
+    ) &
+    HOLD_PID=$!
+    for ((i = 0; i < 100; i++)); do
+        [ -e "$T/$1.held" ] && return
+        sleep 0.1
+    done
+}
+STARTED=$((STARTED + 1))
+begin "run-once reset: the config lock taken for 10 seconds"
+printf '%s\n' 'rebalanceShares="run-once"' 'resynchronizeCache="yes"' >"$T/ro.cfg"
+cp "$T/ro.cfg" "$T/ro.want"
+hold ro
+# resynchronizeCache: Yes chosen during the run, so it was no longer Run once
+RUN_ONCE_READ="$T/ro.cfg|rebalanceShares"$'\n'"$T/ro.cfg|resynchronizeCache"$'\n'
+: >"$MOVER_LOG"
+resetRunOnceMoverSettings >/dev/null 2>>"$T/setting.err"
+touch "$T/ro.release"
+wait "$HOLD_PID"
+check "the config is unchanged" "" "$(cmp "$T/ro.want" "$T/ro.cfg" 2>&1)"
+check "log lines naming run-once" \
+    "Could not reset rebalanceShares from 'run-once' to 'no' $R (the config lock $MT_CFG_LOCK could not be taken within 10 seconds), so it runs again next time" \
+    "$(log | grep -F 'run-once')"
+quiet
+rm -f "$T"/ro.*
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
+begin "Defaults: waits for the config lock, then resets the config and the overrides"
+mkdir -p "$T/shareOverrideConfig"
+printf '%s\n' 'moverOverride="yes"' >"$T/shareOverrideConfig/sh.cfg"
+printf '%s\n' 'age="yes"' >"$T/cfg"
+# updateCron.php, which reset runs through php, writes the schedules: this php records its arguments
+printf '#!/bin/bash\necho "$*" >>%q\n' "$T/php.calls" >/usr/bin/php && chmod 755 /usr/bin/php
+hold reset
+(reset) >"$T/reset.out" 2>&1 &
+RESET=$!
+sleep 1
+check "while the lock is taken: the config and the override" "age=\"yes\" sh.cfg" "$(cat "$T/cfg") $(ls "$T/shareOverrideConfig")"
+touch "$T/reset.release"
+wait "$RESET"
+check "reset's status and output" "0 mover: Cleaning the configuration file to default values and removing any override configurations." \
+    "$? $(cat "$T/reset.out")"
+check "then: default.cfg's settings" "" "$(cmp "$PLUGIN/default.cfg" "$T/cfg" 2>&1)"
+check "then: no override folder, and the schedules written" "absent -q /usr/local/emhttp/plugins/ca.mover.tuning/updateCron.php apply" \
+    "$([ -e "$T/shareOverrideConfig" ] && echo present || echo absent) $(cat "$T/php.calls")"
+wait
+rm -f /usr/bin/php "$T"/reset.* "$T/php.calls"
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
+begin "Defaults: the config lock taken for 10 seconds"
+printf '%s\n' 'age="yes"' >"$T/cfg"
+# the copy another Defaults wrote while it holds the lock
+printf '%s\n' 'age="no"' >"$T/cfg.new"
+hold busy
+(reset) >"$T/reset.out" 2>&1
+RC=$?
+touch "$T/busy.release"
+wait
+check "reset's status and output" "1 mover: Cleaning the configuration file to default values and removing any override configurations.
+cfg_locked: the config lock $MT_CFG_LOCK could not be taken within 10 seconds
+mover: Error: The configuration could not be locked, so nothing was reset." "$RC $(cat "$T/reset.out")"
+check "the config, and the other Defaults' copy" "age=\"yes\" age=\"no\"" "$(cat "$T/cfg") $(cat "$T/cfg.new")"
+rm -f "$T/cfg.new" "$T"/reset.* "$T"/busy.*
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
+begin "Defaults: default.cfg cannot be copied"
+mkdir -p "$T/shareOverrideConfig"
+printf '%s\n' 'moverOverride="yes"' >"$T/shareOverrideConfig/sh.cfg"
+printf '%s\n' 'age="yes"' >"$T/cfg"
+(MOVERTUNING_DEFAULT_CFGFILE=$T/none.cfg reset) >"$T/reset.out" 2>&1
+check "reset's status and output" "1 mover: Cleaning the configuration file to default values and removing any override configurations.
+cp: cannot stat '$T/none.cfg': No such file or directory
+mover: Error: The default configuration could not be written, so nothing was reset." "$? $(cat "$T/reset.out")"
+check "the config, the override, and no copy left" "age=\"yes\" sh.cfg no copy" \
+    "$(cat "$T/cfg") $(ls "$T/shareOverrideConfig") $([ -e "$T/cfg.new" ] && echo copy || echo no copy)"
+rm -rf "$T/shareOverrideConfig" "$T"/reset.*
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
+begin "Defaults: the copy cannot be renamed over the config"
+printf '%s\n' 'age="yes"' >"$T/cfg"
+# mv, as on a flash that refuses: fails for the config alone
+# shellcheck disable=SC2016 # the stand-in expands its own arguments
+printf '#!/bin/bash\n[ "${*: -1}" != %q ] || { echo "mv: cannot move: Read-only file system" >&2; exit 1; }\nexec /bin/mv "$@"\n' \
+    "$T/cfg" >"$T/bin/mv" && chmod 755 "$T/bin/mv"
+hash -r
+(reset) >"$T/reset.out" 2>&1
+check "reset's status and output" "1 mover: Cleaning the configuration file to default values and removing any override configurations.
+mv: cannot move: Read-only file system
+mover: Error: The default configuration could not be written, so nothing was reset." "$? $(cat "$T/reset.out")"
+check "the config, and no copy left" "age=\"yes\" no copy" "$(cat "$T/cfg") $([ -e "$T/cfg.new" ] && echo copy || echo no copy)"
+rm -f "$T/bin/mv" "$T"/reset.*
+hash -r
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
+begin "Defaults: an override folder that cannot be removed"
+mkdir -p "$T/shareOverrideConfig"
+printf '%s\n' 'moverOverride="yes"' >"$T/shareOverrideConfig/sh.cfg"
+printf '%s\n' 'age="yes"' >"$T/cfg"
+printf '#!/bin/bash\necho "$*" >>%q\n' "$T/php.calls" >/usr/bin/php && chmod 755 /usr/bin/php
+# rm, as on a flash that refuses: fails for the override folder alone
+# shellcheck disable=SC2016 # the stand-in expands its own arguments
+printf '#!/bin/bash\n[ "${*: -1}" != %q ] || { echo "rm: cannot remove \047%s\047: Read-only file system" >&2; exit 1; }\nexec /bin/rm "$@"\n' \
+    "$T/shareOverrideConfig" "$T/shareOverrideConfig" >"$T/bin/rm" && chmod 755 "$T/bin/rm"
+hash -r
+(reset) >"$T/reset.out" 2>&1
+check "reset's status and output" "1 mover: Cleaning the configuration file to default values and removing any override configurations.
+rm: cannot remove '$T/shareOverrideConfig': Read-only file system
+mover: Error: The reset did not complete, see the lines above." "$? $(cat "$T/reset.out")"
+check "default.cfg's settings" "" "$(cmp "$PLUGIN/default.cfg" "$T/cfg" 2>&1)"
+check "the override is still there, and the schedules written" "sh.cfg -q /usr/local/emhttp/plugins/ca.mover.tuning/updateCron.php apply" \
+    "$(ls "$T/shareOverrideConfig") $(cat "$T/php.calls")"
+rm -rf "$T/bin/rm" /usr/bin/php "$T/shareOverrideConfig" "$T"/reset.* "$T/php.calls"
+hash -r
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
+begin "poolNames: the name of each pool config, and none without one"
+rm -rf "$POOLCFG_DIR"
+check "the pools with no pool folder" "" "$(poolNames)"
+mkdir -p "$POOLCFG_DIR"
+check "the pools with none configured" "" "$(poolNames)"
+touch "$POOLCFG_DIR/cache.cfg" "$POOLCFG_DIR/fast_2.cfg" "$POOLCFG_DIR/cache.cfg.bak" "$POOLCFG_DIR/notes.txt"
+check "the pools" "cache"$'\n'"fast_2" "$(poolNames | LC_ALL=C sort)"
+rm -rf "$POOLCFG_DIR"
+ENDED=$((ENDED + 1))
+
+STARTED=$((STARTED + 1))
+begin "a config file gone before getMoverSettings reads it: the log names it, and a short line in the notice"
+getMoverSettings "$T/gone.cfg" >/dev/null 2>"$T/setting.err"
+check "it returns 1" 1 "$?"
+quiet
+log_has "Error: Config file '$T/gone.cfg' not found."
+notices "warning|Settings file $T/gone.cfg not found"
 ENDED=$((ENDED + 1))
 
 CASE=test_settings.sh

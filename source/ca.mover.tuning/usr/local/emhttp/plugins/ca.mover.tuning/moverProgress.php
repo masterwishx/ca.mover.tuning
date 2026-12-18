@@ -3,8 +3,9 @@
 // mover.moving names its pid while files move), and its progress from the status file age_mover and Unraid 7.4's mover write.
 // A status file whose MoverPid is not the live pid in /var/run/mover.pid is left over from another run: no progress.
 header('Content-Type: application/json');
-$pid = trim((string)@file_get_contents('/var/run/mover.pid'));
-if (ctype_digit($pid) === false || is_dir("/proc/$pid") === false) {
+require_once '/usr/local/emhttp/plugins/ca.mover.tuning/perShareMover.php';
+$pid = mt_mover_pid();
+if ($pid === '') {
     echo 'null';
     exit;
 }
@@ -12,7 +13,9 @@ if (ctype_digit($pid) === false || is_dir("/proc/$pid") === false) {
 // over a pause), or a run the plugin started through with_scripts (Unraid's mover, the per-share Move), never one
 // Unraid started itself
 $parent = preg_match('/^PPid:\s+(\d+)/m', (string)@file_get_contents("/proc/$pid/status"), $match) === 1 ? $match[1] : '';
-$wrapped = $parent !== '' && strpos((string)@file_get_contents("/proc/$parent/cmdline"), '/ca.mover.tuning/with_scripts') !== false;
+// with_scripts' own Mover Tuning run (age_mover movesynced) is a Mover Tuning run
+$wrapped = $parent !== '' && strpos((string)@file_get_contents("/proc/$parent/cmdline"), '/ca.mover.tuning/with_scripts') !== false
+    && strpos((string)@file_get_contents("/proc/$pid/cmdline"), '/ca.mover.tuning/age_mover') === false;
 $moving = $wrapped === true || (strtok((string)@file_get_contents('/var/run/mover.moving'), ' ') === $pid && file_exists('/var/run/moversoft.stop') === false);
 $status = @parse_ini_file('/usr/local/emhttp/state/mover.ini');
 $progress = null;

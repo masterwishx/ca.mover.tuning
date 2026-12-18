@@ -8,8 +8,6 @@ DEFAULT_CONFIG="/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg"
 CRON="/boot/config/plugins/ca.mover.tuning/mover.cron"
 UNRAID_CRON="/boot/config/plugins/dynamix/mover.cron*"
 OVERRIDE_CFGFOLDER="/boot/config/plugins/ca.mover.tuning/shareOverrideConfig"
-PIDFILE="/var/run/mover.pid"
-SOFTSTOPFILE="/var/run/moversoft.stop"
 PAUSEFILE="/var/run/mover.pause"
 MOVINGFILE="/var/run/mover.moving"
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
@@ -19,8 +17,9 @@ MOVINGFILE="/var/run/mover.moving"
 LOGFOLDER=$(cfg_read "$CONFIG" loggingFolder)
 LOGFOLDER="${LOGFOLDER:-/tmp}/ca.mover.tuning"
 
-# Get the filelistv from config
+# Get the filelistv from config: one path, as age_mover reads it
 SKIPFILESLIST=$(cfg_read "$CONFIG" filelistv)
+trim SKIPFILESLIST
 
 # Budget, not a file count: a file count gives busy schedules the least history.
 MAXLOGBYTES=$((30 * 1024 * 1024))
@@ -57,15 +56,16 @@ function unescape(s,   out, i, c) {
     return out
 }
 
-function mangle_path(p,   parts, n, i, out, abs, keep) {
-    # Absolute paths are /mnt/<pool>/<share>/..., so the readable prefix is parts 1-4.
+function mangle_path(p,   parts, n, i, out, abs, keep, sh) {
+    # Absolute paths, /mnt/<pool>/<share>/... or rsync's /mnt/<pool>/./<share>/..., are readable up to the share.
     # Mover_action rows are share-relative, so there the share is part 1 and nothing else
     # is structural - a deeper folder named after a share is somebody's data, not a share.
     abs = (substr(p, 1, 1) == "/")
     n = split(p, parts, "/")
+    sh = (abs && parts[4] == ".") ? 5 : 4
     out = ""
     for (i = 1; i <= n; i++) {
-        if (abs) keep = (i <= 3 || (i == 4 && parts[i] in share))
+        if (abs) keep = (i < sh || (i == sh && parts[i] in share))
         else keep = (i == 1 && (parts[i] in share || parts[i] in pool))
         out = out (i > 1 ? "/" : "") (keep ? parts[i] : mangle_leaf(parts[i]))
     }
@@ -74,8 +74,8 @@ function mangle_path(p,   parts, n, i, out, abs, keep) {
 
 BEGIN {
     FS = OFS = "|"
-    split(POOLS, p, " ");  for (i in p) pool[p[i]] = 1
-    split(SHARES, s, " "); for (i in s) share[s[i]] = 1
+    split(POOLS, p, "\n");  for (i in p) pool[p[i]] = 1
+    split(SHARES, s, "\n"); for (i in s) share[s[i]] = 1
 }
 
 # A list row carries the path as its last field, so take it whole - a name with
@@ -103,8 +103,9 @@ LIST && NF > 1 { $NF = mangle_path($NF); print; next }
 }
 ANONEOF
 
-POOLNAMES="user user0 $(for f in /boot/config/pools/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done | tr '\n' ' ')"
-SHARENAMES="$(for f in /boot/config/shares/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done | tr '\n' ' ')"
+# one name a line: a share name can hold a space
+POOLNAMES="$(printf '%s\n' user user0 && for f in /boot/config/pools/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done)"
+SHARENAMES="$(for f in /boot/config/shares/*.cfg; do [ -f "$f" ] && basename "$f" .cfg; done)"
 
 # Fails closed: the caller must not package a file this could not rewrite.
 anonymize_tree() {
@@ -154,18 +155,11 @@ for file in $UNRAID_CRON; do
     fi
 done
 
-# get path from $SKIPFILESLIST and prepare packaging location
-if [ -n "$SKIPFILESLIST" ]; then
-    # get ignore paths from the skipfile list
-    skipfiles=$(echo "$SKIPFILESLIST" | tr ' ' '\n')
-    # save paths inside skipfiles path to variable
-    for skipfile in $skipfiles; do
-        if [ -f "$skipfile" ]; then
-            cat "$skipfile" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
-        else
-            echo "# Warning: Skip file not found: $skipfile" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
-        fi
-    done
+# the skip file list's lines
+if [ -f "$SKIPFILESLIST" ]; then
+    cat "$SKIPFILESLIST" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
+elif [ -n "$SKIPFILESLIST" ]; then
+    echo "# Warning: Skip file not found: $SKIPFILESLIST" >>$DEBUGROOT/PLUGIN/mover_ignore.txt 2>&1
 fi
 
 # copy all config files from "$OVERRIDE_CFGFOLDER"
@@ -227,19 +221,21 @@ mover_state() {
             printf 'pid=%s etime=%s cmdline=' "$pid" "$(ps -o etime= -p "$pid" | tr -d ' ')"
             tr '\0' ' ' <"/proc/$pid/cmdline"
             echo
-            # same test the mover itself uses to refuse a second run (age_mover, share_mover)
-            ps h "$pid" | grep -q mover || echo "pid=$pid is not a mover (reused pid, so the pid file is stale)"
+            # the test the mover itself uses to refuse a second run
+            isMoverPid "$pid" || echo "pid=$pid is not a mover (reused pid, so the pid file is stale)"
         else
             echo "pid=${pid:-?} not running (stale pid file)"
         fi
     else
         echo "absent"
     fi
+    # with_scripts' hold also refuses a run, with no pid file between its steps
+    [ -e "$SCRIPTS_PIDFILE" ] && echo "### $SCRIPTS_PIDFILE: $(cat "$SCRIPTS_PIDFILE")$(heldByScripts || echo ' (stale: no with_scripts runs with that pid)')"
     [ -e "$SOFTSTOPFILE" ] && echo "### $SOFTSTOPFILE present"
     [ -e "$PAUSEFILE" ] && echo "### $PAUSEFILE present"
     [ -e "$MOVINGFILE" ] && echo "### $MOVINGFILE: $(cat "$MOVINGFILE")"
     echo "### mover processes"
-    pgrep -af 'age_mover|share_mover|sbin/mover|unraid/move' || echo "none"
+    pgrep -af 'age_mover|share_mover|with_scripts|sbin/mover|unraid/move' || echo "none"
     echo "### emhttpd"
     grep -E '^shareMover(Active|Schedule|Progress)=' /var/local/emhttp/var.ini
     # Unraid's own mover reads Mover Progress from here, which can lack the line while var.ini has one

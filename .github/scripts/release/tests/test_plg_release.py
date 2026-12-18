@@ -1166,6 +1166,101 @@ def test_refresh_guard_leaves_out_the_promoted_beta_after_beta_is_rewritten(chan
     channels.run("plg_release_pr.sh", CHANNEL="stable", BASE="master")
 
 
+# kind: (path, master's version, beta's version, the resolution by hand); None = the file deleted
+_HAND_CONFLICTS = {
+    "edited": ("README.md", "README from master", "README from beta", "README resolved by hand"),
+    "deleted": ("f", "f edited on master", None, None),
+}
+
+
+def _set_file(channels, branch, path, content, subject):
+    channels.on(branch)
+    if content is None:
+        channels.sh(channels.user, "rm", "-q", path)
+    else:
+        (channels.user / path).write_text(content)
+        channels.sh(channels.user, "add", path)
+    channels.sh(channels.user, "commit", "-qm", subject)
+    channels.sh(channels.user, "push", "-q", "origin", branch)
+
+
+def _file_at(channels, ref, path):
+    channels.sh(channels.user, "fetch", "-q", "origin")
+    listed = channels.sh(channels.user, "ls-tree", "--name-only", f"origin/{ref}", "--", path)
+    return channels.show(ref, path) if listed else None
+
+
+def _promotion_resolved_by_hand(channels, kind="edited"):
+    """RELEASING.md's steps after a promotion conflict, on a stable PR whose notes were already edited."""
+    path, on_master, on_beta, by_hand = _HAND_CONFLICTS[kind]
+    _set_file(channels, "master", path, on_master, f"docs: {path} on master")
+    _set_file(channels, "beta", path, on_beta, f"docs: {path} on beta")
+    channels.commit("master", "fix: urgent data-loss fix")
+    channels.run("plg_release_pr.sh", CHANNEL="stable", BASE="master")
+    channels.commit("release/stable", "Update CHANGELOG.md", "CHANGELOG.md",
+                    lambda t: t.replace("- fix: urgent data-loss fix\n", "- A data-loss bug is fixed\n"))
+    channels.release("beta", "2026.09.21a", "- Beta notes", "beta")
+    r = channels.run("plg_release_pr.sh", ok=False, CHANNEL="stable", BASE="master")
+    assert r.returncode == 1 and f"merge conflict in {path} " in r.stdout, r.stdout + r.stderr
+    _merge_by_hand(channels, "2026.09.21a", path, by_hand)
+    return path, by_hand
+
+
+def _merge_by_hand(channels, tag, path, by_hand):
+    """RELEASING.md's steps after a promotion conflict: master, then the tag, merged into release/stable by hand."""
+    channels.on("release/stable")
+    for ref in ("origin/master", tag):
+        merge = subprocess.run(["git", "merge", "--no-ff", "-m", f"Merge {ref} by hand", ref], cwd=channels.user,
+                               env=channels.env, capture_output=True, text=True)
+        if merge.returncode == 0:
+            continue
+        assert "CONFLICT" in merge.stdout, merge.stdout + merge.stderr
+        if by_hand is None:
+            channels.sh(channels.user, "rm", "-q", path)
+        else:
+            (channels.user / path).write_text(by_hand)
+        channels.sh(channels.user, "checkout", "HEAD", "--", "CHANGELOG.md", Channels.PLG)
+        channels.sh(channels.user, "add", "-A")
+        channels.sh(channels.user, "commit", "-q", "--no-edit")
+    channels.sh(channels.user, "push", "-q", "origin", "release/stable")
+
+
+@pytest.mark.parametrize("kind", sorted(_HAND_CONFLICTS))
+def test_a_promotion_conflict_resolved_by_hand_stays_resolved_on_later_refreshes(channels, kind):
+    path, by_hand = _promotion_resolved_by_hand(channels, kind)
+    channels.run("plg_release_pr.sh", CHANNEL="stable", BASE="master")
+    assert _file_at(channels, "release/stable", path) == by_hand
+    assert channels.unreleased("release/stable") == ["- A data-loss bug is fixed", "- Beta notes"]
+    channels.commit("master", "fix: second urgent fix")
+    channels.run("plg_release_pr.sh", CHANNEL="stable", BASE="master")
+    assert _file_at(channels, "release/stable", path) == by_hand
+    channels.release("beta", "2026.09.22a", "- Beta notes two", "beta")
+    channels.run("plg_release_pr.sh", CHANNEL="stable", BASE="master")
+    assert _file_at(channels, "release/stable", path) == by_hand
+    assert channels.unreleased("release/stable") == [
+        "- A data-loss bug is fixed", "- Beta notes", "- fix: second urgent fix", "- Beta notes two"]
+    assert channels.check("release/stable", "stable", "master") == 0
+
+
+@pytest.mark.parametrize("side", ["master", "beta"])
+def test_a_new_version_of_a_file_resolved_by_hand_stops_the_refresh_until_merged_by_hand_again(channels, side):
+    """A resolution holds for the versions it merged; the recovery merges master and the tag into the PR again."""
+    _promotion_resolved_by_hand(channels)
+    channels.run("plg_release_pr.sh", CHANNEL="stable", BASE="master")
+    _set_file(channels, side, "README.md", f"README from {side}, changed again", f"docs: README.md on {side} again")
+    tag = "2026.09.21a"
+    if side == "beta":
+        tag = "2026.09.22a"
+        channels.release("beta", tag, "- Beta notes two", "beta")
+    r = channels.run("plg_release_pr.sh", ok=False, CHANNEL="stable", BASE="master")
+    assert r.returncode == 1 and "merge conflict in README.md " in r.stdout, r.stdout + r.stderr
+    assert channels.show("release/stable", "README.md") == "README resolved by hand", "the failed refresh pushed nothing"
+    _merge_by_hand(channels, tag, "README.md", "README resolved by hand again")
+    channels.run("plg_release_pr.sh", CHANNEL="stable", BASE="master")
+    assert channels.show("release/stable", "README.md") == "README resolved by hand again"
+    assert channels.check("release/stable", "stable", "master") == 0
+
+
 def test_release_scripts_leave_no_temporary_files(channels):
     """Each script keeps its files in one scratch directory and removes it when it exits."""
     scratch = channels.tmp / "scratch"

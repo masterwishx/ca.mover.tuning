@@ -12,10 +12,16 @@ $vars = @parse_ini_file("/var/local/emhttp/var.ini") ?: [];
 $plugin = 'ca.mover.tuning';
 $config_file = '/boot/config/plugins/' . $plugin . '/' . $plugin . '.cfg';
 $config_default_file = '/usr/local/emhttp/plugins/' . $plugin . '/default.cfg';
-$cfg = parse_plugin_cfg($plugin);
+require_once '/usr/local/emhttp/plugins/ca.mover.tuning/cfg.php';
+$cfg = mt_cfg(MT_DEFAULT_CFG, MT_SAVED_CFG, $savedCfg);
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/logFiles.php';
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/cronSchedule.php';
 require_once '/usr/local/emhttp/plugins/ca.mover.tuning/perShareMover.php';
+echo mt_cfg_notice($savedCfg, $config_file, [
+  'unreadable' => _('Error: %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults.'),
+  'missing' => _('Error: %s does not exist, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults.'),
+  'empty' => _('Error: %s holds no settings, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults.'),
+]);
 $moverLogFiles = array_keys(moverLogFiles($cfg));
 $advancedSettings =  ($cfg['advancedSettings'] != "yes") ? "no" : "yes";
 $advancedFilters =  ($cfg['advancedFilters'] != "yes") ? "no" : "yes";
@@ -60,7 +66,7 @@ $sizefDisabled = ($cfg['sizef'] != "yes") ? "disabled" : "";
 $sizefSyncDisabled = ($cfg['sizefSync'] != "yes") ? "disabled" : "";
 $sparsnessfDisabled = ($cfg['sparsnessf'] != "yes") ? "disabled" : "";
 $version = ($cfg['version']);
-$moverRunning = file_exists('/var/run/mover.pid');
+$moverRunning = mt_move_running();
 $showMoverButton = version_compare($vars['version'] ?? '0.0.0', '7.2.1', '>=');
 // a cache:yes share syncs by its active override's own Synchronize, else by this page's; mirrors age_mover's getMoverSettings
 $syncOwnYes = false;
@@ -111,7 +117,8 @@ function toggleAge(val) {
   $('.myage').prop('disabled', val !== 'yes');
 }
 
-// Resynchronize does nothing unless a cache:yes share synchronizes: by its own override, or by following this setting
+// Resynchronize and Remove stale copies do nothing unless a cache:yes share synchronizes: by its own override, or by
+// following this setting
 var mtSyncOwnYes = <?=$syncOwnYes === true ? 'true' : 'false'?>;
 var mtSyncFollowsGlobal = <?=$syncFollowsGlobal === true ? 'true' : 'false'?>;
 function toggleResync() {
@@ -119,6 +126,8 @@ function toggleResync() {
   $('select[name="resynchronizeCache"]').prop('disabled', off);
   // update.php keeps a key the form does not post, and a disabled select is not posted: post No instead
   $('input[name="resynchronizeCache"]').prop('disabled', !off);
+  // not posted while greyed out, so it keeps its saved value
+  $('select[name="removeStaleCopies"]').prop('disabled', off);
 }
 
 // the View and Download links follow the file picked in the Log files row
@@ -568,6 +577,7 @@ if (localStorage.getItem(newYearSeasonKey) === 'yes') {
 <div class='moverUpdate'></div>
 <form markdown="1" method="POST" action="/update.php" target="progressFrame" onsubmit="mtDefaultLogFolder(this);mtEscapeQuotes(this);">
 <input type="hidden" name="#file" value="<?=$plugin?>/<?=$plugin?>.cfg">
+<input type="hidden" name="#include" value="plugins/ca.mover.tuning/cfgKeys.php">
 <!-- update.php runs this once it has saved the settings, so updateCron.php reads the saved values -->
 <input type="hidden" name="#command" value="/plugins/<?=$plugin?>/updateCron.php">
 <input type="hidden" name="#arg[1]" value="apply">
@@ -883,7 +893,7 @@ _(Allow force mover schedule to run during a parity check/rebuild)_:
 :mover_tune_forceparity_plug:
 <p>Setting a cron schedule to force a move will run mover on that schedule.</p>
 <p>Example: In Mover Settings you would have a schedule of Hourly. During that schedule the rules above are followed.</p>
-<p>The cron schedule for a force move could be set to <strong>30 03 * * *</strong> which would force all files to be moved at <strong>3:30 AM</strong> every day regardless of the rules</p>
+<p>The cron schedule for a force move could be set to <strong>30 03 * * *</strong> which would force all files to be moved at <strong>3:30 AM</strong> every day regardless of the rules. As Unraid's mover leaves a file whose copy is already on Secondary, Mover Tuning first moves the files of the shares that synchronize (in Test Mode, it only logs them).</p>
 <p><strong>Allow force mover schedule to run during a parity check/rebuild</strong>: with <strong>No</strong>, a forced move that falls during a parity check or disk rebuild is skipped until its next scheduled time; with <strong>Yes</strong>, it runs anyway. A paused check or rebuild does not count.</p>
 <p>The schedule must be a valid cron entry: an invalid one is not applied, and the error is written to the syslog.</p>
 :end
@@ -920,7 +930,7 @@ _(Move Now button follows plug-in filters)_:
 
 :mover_tune_movenow_plug:
 
-> Select <strong>Yes</strong> to follow plugin filters, <strong>No</strong> to run original mover (ignores plugin filters) from the button.
+> Select <strong>Yes</strong> to follow plugin filters, <strong>No</strong> to run original mover (ignores plugin filters) from the button. With <strong>No</strong>, as Unraid's mover leaves a file whose copy is already on Secondary, Mover Tuning first moves the files of the shares that synchronize (in Test Mode, it only logs them).
 
 :end
 </div>
@@ -1052,7 +1062,7 @@ _(Use ATIME)_:
 
 :mover_tune_atime_plug:
 
-> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter, the order files move in and the last-sync check, also when **Move files based on age** is off.
+> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter and the order files move in, also when **Move files based on age** is off. Unraid mounts disks and pools with noatime by default, so reading a file does not change its access time. The last-sync check takes the later of the access and modification times.
 
 :end
 
@@ -1100,7 +1110,7 @@ _(Sync files based on maximum size)_?
 
 :mover_tune_sizefsync_plug:
 
-> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
+> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included.
 
 :end
 
@@ -1269,7 +1279,7 @@ _(Move files tool)_:
 <blockquote class="inline_help">
 :mover_tune_movefilestool_plug:
 <p>This will change the tool used for moving files with <strong>plugin filters</strong>, allowing you to select between <strong>Rsync</strong> or <strong>Move</strong> Unraid's built-in file-moving utility.</p>
-<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files.</p>
+<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files, for <strong>Move misplaced files</strong>, for moving a file onto a Primary pool that already holds the same file, and off Primary when Secondary already holds a copy of a synchronized file: Unraid's tool would leave those in place.</p>
 <p><strong>Rsync</strong> - Use Rsync for both moving and syncing files.</p>
 <p><strong>Pause</strong> holds an <strong>Rsync</strong> copy at once; with <strong>Move</strong> it waits until the current file is done.</p>
 :end
@@ -1358,17 +1368,13 @@ _(Synchronize Primary files to Secondary)_:
 <?=mk_option($cfg['synchronizeCache'],"yes",_('Yes'))?>
 </select>
 
-<blockquote class="inline_help">
 :mover_tune_synchronizecache_plug:
-<p>This will synchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>Reading and modification will still occur on Primary. Sync files based on maximum size optionally can be used.</p>
-<p><u>Note:</u></p>
-<ul>
-  <li><strong>ONLY modified files</strong> since the last sync are <strong>synchronized</strong>.</li>
-  <li><strong>ONLY files</strong> that stay on the cache pool after the run are <strong>synchronized</strong>.</li>
-</ul>
+
+> Keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. A run copies those that changed since their last copy, or have none yet, within the sync size limit and the ignore and sparseness filters.
+>
+> The copy is not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). Move these files to Secondary only with Mover Tuning: moved another way, as by Unraid's own Mover from 7.2.1 or rsync, a file can be removed as a stale copy. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+
 :end
-</blockquote>
 
 _(Show advanced options)_:
 : <select name='advancedOptions' size='1' onchange="updateScreenMoverAdvancedOptions(this.value, 'slow')">
@@ -1384,20 +1390,21 @@ _(Show advanced options)_:
 
 <div markdown="1" id="moverAdvancedOptions">
 
-_(Rebalance shares)_:
+_(Move misplaced files)_:
 : <select name='rebalanceShares' size='1'>
 <?=mk_option($cfg['rebalanceShares'],"no",_('No'))?>
 <?=mk_option($cfg['rebalanceShares'],"run-once",_('Run once'))?>
 <?=mk_option($cfg['rebalanceShares'],"yes",_('Yes'))?>
 </select>
+<input type='hidden' name='#loaded[rebalanceShares]' value='<?=htmlspecialchars($cfg['rebalanceShares'] ?? '', ENT_QUOTES)?>'>
 
-<blockquote class="inline_help">
 :mover_tune_rebalanceshares_plug:
-<p>Moves files from shares to their Primary and/or Secondary storage if they are spread across <strong><em>Unattended Storage</em></strong> (disks/pools not assigned as a share's Primary or Secondary).</p>
-<p>May move older files from <strong><em>Primary->Secondary</em></strong> or <strong><em>Secondary->Primary</em></strong> if allowed (cache:prefer, cache:yes, cache:only) to free up space.</p>
-<p>Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
+
+> Moves a share's files that are on a disk or pool the share does not use (as after you change its Primary or Secondary storage) to its Primary or Secondary storage. It does not spread files across disks. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
+>
+> <strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.
+
 :end
-</blockquote>
 
 _(Resynchronize all Primary files to Secondary)_:
 : <select name='resynchronizeCache' size='1'>
@@ -1406,14 +1413,27 @@ _(Resynchronize all Primary files to Secondary)_:
 <?=mk_option($cfg['resynchronizeCache'],"yes",_('Yes'))?>
 </select>
 <input type='hidden' name='resynchronizeCache' value='no' disabled>
+<input type='hidden' name='#loaded[resynchronizeCache]' value='<?=htmlspecialchars($cfg['resynchronizeCache'] ?? '', ENT_QUOTES)?>'>
 
 <blockquote class="inline_help">
 :mover_tune_resynchronizecache_plug:
-<p>This will resynchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>All files will be synchronized again independently of modification time.</p>
-<p>It resynchronizes the shares that synchronize, through <strong>Synchronize Primary files to Secondary</strong> here or in a share's own Mover Tuning settings, and is greyed out while no share does.</p>
-<p>After lowering the number of days of the age filter, or setting it to No or Auto, set this to <strong>Run once</strong>: files the filter held back are not synchronized otherwise.</p>
-<p>This can be a long operation. Run-once setting will reset back to <strong>No</strong> after next run. A run in Test Mode leaves it set.</p>
+<p>Synchronizes again the files that stay on Primary in the shares that synchronize, whatever their date: a copy on Secondary whose size or modification time differs is replaced (the filters and the sync size limit still apply). Set it to <strong>Run once</strong> if a run warns that it cannot read the sync record. This can take a long time.</p>
+<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set, and a failed copy for one more run.</p>
+:end
+</blockquote>
+
+_(Remove stale copies on Secondary)_:
+: <select name='removeStaleCopies' size='1'>
+<?=mk_option($cfg['removeStaleCopies'],"no",_('No'))?>
+<?=mk_option($cfg['removeStaleCopies'],"run-once",_('Run once'))?>
+<?=mk_option($cfg['removeStaleCopies'],"yes",_('Yes'))?>
+</select>
+<input type='hidden' name='#loaded[removeStaleCopies]' value='<?=htmlspecialchars($cfg['removeStaleCopies'] ?? '', ENT_QUOTES)?>'>
+
+<blockquote class="inline_help">
+:mover_tune_removestalecopies_plug:
+<p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its unchanged copy on Secondary.</p>
+<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a stop or a fatal error leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 </blockquote>
 
@@ -1422,7 +1442,7 @@ _(Resynchronize all Primary files to Secondary)_:
 
 &nbsp;
 : <span class="buttons-spaced">
-    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'>
+    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'<?=mt_apply_lock($savedCfg)?>>
     <input type="button" id="DONE" value="_(Done)_" onclick="done()">
     <input type="button" id="Defaults" value="_(Defaults)_" onclick="resetDefaults()">
 <?if ($showMoverButton):?>

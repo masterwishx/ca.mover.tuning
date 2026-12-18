@@ -27,7 +27,17 @@ if (mt_share_exists($shareName) === false) {
 }
 $shareCfgText = is_file("/boot/config/shares/$shareName.cfg") ? (string)file_get_contents("/boot/config/shares/$shareName.cfg") : '';
 $shareCFG = "/boot/config/plugins/$plugin/shareOverrideConfig/$shareName.cfg";
-$cfg = parse_share_cfg($plugin, $shareName);
+$cfg = parse_share_cfg($plugin, $shareName, $shareRead);
+$globalCfg = mt_cfg(MT_DEFAULT_CFG, MT_SAVED_CFG, $savedCfg);
+echo mt_cfg_notice($savedCfg, MT_SAVED_CFG, [
+  'unreadable' => _('Error: %s cannot be read, so Mover Tuning moves nothing.'),
+  'missing' => _('Error: %s does not exist, so Mover Tuning moves nothing.'),
+  'empty' => _('Error: %s holds no settings, so Mover Tuning moves nothing.'),
+]);
+echo mt_cfg_notice($shareRead, $shareCFG, [
+  'unreadable' => _('Error: %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off.'),
+  'empty' => _('Error: %s holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off.'),
+]);
 $overrideEnabled = ($cfg['moverOverride'] != "yes") ? "no" : "yes";
 $ageDisabled  = ($cfg['age']  != "yes") ? "disabled" : "";
 $lockAtime = ($cfg['ctime'] == "yes") ? "disabled" : "";
@@ -38,7 +48,6 @@ $sparsnessfDisabled = ($cfg['sparsnessf'] != "yes") ? "disabled" : "";
 $filetypesfDisabled = ($cfg['filetypesf'] != "yes") ? "disabled" : "";
 $filelistfDisabled = ($cfg['filelistf'] != "yes") ? "disabled" : "";
 $omoverthreshDisabled = ($cfg['omovercfg'] != "yes") ? "disabled" : "";
-$globalCfg = parse_plugin_cfg($plugin);
 // on Use global (empty) the moving threshold in effect is the global one; the ranges below start from it
 $movingSaved = strlen((string)($cfg['movingThreshold'] ?? '')) > 0 ? (int)$cfg['movingThreshold'] : (int)($globalCfg['movingThreshold'] ?? 0);
 $om = $movingSaved + 5;
@@ -215,6 +224,7 @@ function mtEscapeQuotes(form) {
 
 <form markdown="1" method="POST" action="/update.php" target="progressFrame" onsubmit="mtEscapeQuotes(this);">
 <input type="hidden" name="#file" value="<?=htmlspecialchars($shareCFG, ENT_QUOTES | ENT_SUBSTITUTE)?>">
+<input type="hidden" name="#include" value="plugins/ca.mover.tuning/cfgKeys.php">
 
 <? if ($shareName != ""): ?>
 
@@ -313,7 +323,7 @@ _(Use ATIME)_:
 
 :mover_tune_atime_plug:
 
-> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter, the order files move in and the last-sync check, also when **Move files based on age** is off.
+> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter and the order files move in, also when **Move files based on age** is off. Unraid mounts disks and pools with noatime by default, so reading a file does not change its access time. The last-sync check takes the later of the access and modification times.
 
 :end
 
@@ -450,7 +460,7 @@ _(Ignore All hidden files and directories)_:
 
 &nbsp;
 : <span class="buttons-spaced">
-    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'>
+    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'<?=mt_apply_lock($shareRead)?>>
     <input type="button" id="DONE" value="_(Done)_" onclick="done()">
   </span>
 
@@ -460,7 +470,7 @@ _(Move **ALL** files to current pool (ignores filters and thresholds))_:
 
 :mover_tune_share_moveshare_prefer_plug:
 
-> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Secondary->Primary_** storage space, disregarding the filters and thresholds. The priorities for the mover process and disk I/O and the before and after scripts still apply.
+> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Secondary->Primary_** storage space, disregarding the filters and thresholds. A file whose place on Primary is already taken stays on Secondary: a Mover Tuning run that moves the share's files to Primary removes it when Primary holds the same file. Test Mode, the priorities for the mover process and disk I/O and the before and after scripts still apply.
 
 :end
 </div>
@@ -569,7 +579,7 @@ _(Use ATIME)_:
 
 :mover_tune_atime_plug:
 
-> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter, the order files move in and the last-sync check, also when **Move files based on age** is off.
+> Use <strong>ATIME</strong> <em>( access time )</em> instead of <strong>MTIME</strong> <em>( modification time )</em> as the file time for the age filter and the order files move in, also when **Move files based on age** is off. Unraid mounts disks and pools with noatime by default, so reading a file does not change its access time. The last-sync check takes the later of the access and modification times.
 
 :end
 
@@ -620,7 +630,7 @@ _(Sync files based on maximum size)_?
 
 :mover_tune_sizefsync_plug:
 
-> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included. Files brought back to cache:prefer shares and rebalanced files are not limited.
+> Select <strong>yes</strong> to copy only files smaller than the size below (in <strong>MiB</strong>) when files kept on the Primary of cache:yes shares are synchronized to the Secondary. It applies while <strong>Synchronize Primary files to Secondary</strong> is <strong>Yes</strong>, Resynchronize runs included.
 
 :end
 
@@ -776,24 +786,20 @@ _(Synchronize Primary files to Secondary)_:
 <?=mk_option($cfg['synchronizeCache'],"yes",_('Yes'))?>
 </select>
 
-<blockquote class="inline_help">
 :mover_tune_synchronizecache_plug:
-<p>This will synchronize the Primary (cached) files on both Primary and Secondary (array) so they are backed up and parity protected.</p>
-<p>Reading and modification will still occur on Primary. Sync files based on maximum size optionally can be used.</p>
-<p><u>Note:</u></p>
-<ul>
-  <li><strong>ONLY modified files</strong> since the last sync are <strong>synchronized</strong>.</li>
-  <li><strong>ONLY files</strong> that stay on the cache pool after the run are <strong>synchronized</strong>.</li>
-</ul>
+
+> Keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. A run copies those that changed since their last copy, or have none yet, within the sync size limit and the ignore and sparseness filters.
+>
+> The copy is not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). Move these files to Secondary only with Mover Tuning: moved another way, as by Unraid's own Mover from 7.2.1 or rsync, a file can be removed as a stale copy. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+
 :end
-</blockquote>
 
 </div>
 </div>
 
 &nbsp;
 : <span class="buttons-spaced">
-    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'>
+    <input type="submit" name="#apply" value="_(Apply)_" id='Apply'<?=mt_apply_lock($shareRead)?>>
     <input type="button" id="DONE" value="_(Done)_" onclick="done()">
   </span>
 
@@ -803,7 +809,7 @@ _(Move **ALL** files from current pool (ignores filters and thresholds))_:
 
 :mover_tune_share_moveshare_yes_plug:
 
-> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Primary->Secondary_** storage space, disregarding the filters and thresholds. The priorities for the mover process and disk I/O and the before and after scripts still apply.
+> Clicking the **Move Now** button will invoke the **unraid mover** specifically for this share. It will move the entire share **_Primary->Secondary_** storage space, disregarding the filters and thresholds. When the share synchronizes, Mover Tuning moves its files first, as the unraid mover leaves a file whose copy is already on Secondary. Test Mode, the priorities for the mover process and disk I/O and the before and after scripts still apply.
 
 :end
 </div>

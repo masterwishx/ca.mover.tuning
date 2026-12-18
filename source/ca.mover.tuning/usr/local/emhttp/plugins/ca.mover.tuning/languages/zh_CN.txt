@@ -5,17 +5,52 @@
 ; PART 1: single line entries, PART 2: multi-line sections. Inside a section, a line that contains an
 ; equal sign must start with the > character.
 
-%s files and %s folders representing %s could not be movedsynced by Mover Tuning plugin=Mover Tuning 插件未能移动/同步 %s 个文件和 %s 个文件夹，共 %s。
-%s files and %s folders were movedsynced, but rsync reported errors for them Check the Mover Tuning log=%s 个文件和 %s 个文件夹已移动/同步，但 rsync 报告了错误。请查看 Mover Tuning 日志。
+%s cannot be read=%s 无法读取
+%s copies of files gone from Primary not removed=%s 个已不在主存储上的文件的副本未删除
+%s copies of files gone from Primary removed=已删除 %s 个已不在主存储上的文件的副本
+%s does not exist=%s 不存在
+%s files and %s folders %s could not be moved or synchronized=%s 个文件和 %s 个文件夹（%s）无法移动或同步
+%s files and %s folders %s moved or synchronized in %s=%s 个文件和 %s 个文件夹（%s）已移动或同步，耗时 %s。
+%s files and %s folders moved or synchronized, but rsync reported errors=%s 个文件和 %s 个文件夹已移动或同步，但 rsync 报告了错误
+%s files and %s folders not moved=%s 个文件和 %s 个文件夹未移动。
+%s files may be copies Synchronize left under old names %s lists them=%s 个文件可能是同步以旧名称留下的副本：列表见 %s
+%s files not moved=%s 个文件未移动。
+%s files not moved something else is in their place on Secondary=%s 个文件未移动：次存储上它们的位置已有其他内容
+%s files not moved to Primary something else is in their place there=%s 个文件未移动到主存储：那里它们的位置已有其他内容
+%s files not moved to Secondary something else is in their place there=%s 个文件未移动到次存储：那里它们的位置已有其他内容
+%s files not synchronized something else is in their place on Secondary=%s 个文件未同步：次存储上它们的位置已有其他内容
+%s holds no settings=%s 不包含任何设置
+%s is not mounted its shares were skipped=%s 未挂载：已跳过使用它的共享
+%s problems=%s 个问题。
+%s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s 是内存中的文件夹且不为空：请在重启前将其中的文件移回各自的共享，若共享中已有同名文件，请保留两份副本
+1 problem %s=1 个问题：%s。
+Cache not enabled and fewer than 2 pools set up=未启用缓存，且设置的池少于 2 个
+Cache not present, or only cache present, and fewer than 2 pools set up=缓存不存在或仅有缓存，且设置的池少于 2 个
+Clean empty ZFS datasets did not finish %s=清理空的 ZFS 数据集未能完成：%s
+Ignore list %s its Windows line endings could not be converted=忽略列表 %s：无法转换其 Windows 换行符
+Log Mover Tuning plugin actions is set to No, so the mover log has no details=“记录 Mover Tuning 插件日志”设为“否”，因此 mover 日志中没有详情。
+Mover Tuning goes on with its run=Mover Tuning 继续运行。
+Mover Tuning did not start=Mover Tuning 未启动。
+Mover Tuning stopped before the end of its run=Mover Tuning 在运行结束前停止。
+No files moved or synchronized in %s=没有移动或同步任何文件，耗时 %s。
 Action=操作
 a file is hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=其下有文件被遮盖：停止向该共享写入，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=已重新挂载，但对挂载期间写入 %s 的文件的检查被中断，其下可能有文件被遮盖：停止向该共享写入，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
+Settings file %s not found=未找到设置文件 %s
+Share %s skipped its folder on Primary could not be set up=共享 %s 已跳过：无法在主存储上设置其文件夹
+Shares not moved, their override unreadable or empty %s=共享未移动，其覆盖设置无法读取或为空：%s
+Sync record %s not removed delete it and %s before the next run=同步记录 %s 未删除：请在下次运行前删除它和 %s
+Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=同步记录无法读取或更新：请将“重新同步所有主存储文件到次存储”设为“运行一次”
+Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=U 盘上的同步记录副本未删除：重启后请将“重新同步所有主存储文件到次存储”设为“运行一次”
+TEST MODE %s copies of files gone from Primary would be removed=测试模式：将删除 %s 个已不在主存储上的文件的副本
+TEST MODE %s files and %s folders %s would be moved or synchronized in %s=测试模式：将移动或同步 %s 个文件和 %s 个文件夹（%s），耗时 %s。
+TEST MODE no files would be moved or synchronized in %s=测试模式：不会移动或同步任何文件，耗时 %s。
+The mover log has the details=详情见 mover 日志。
 the remount was cut short, so it may not be mounted or may hide a file stop writes to the share, if zfs mount lists it at %s run zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=重新挂载被中断，因此它可能未挂载，或其下有文件被遮盖：停止向该共享写入，如果 zfs mount 列出它挂载在 %s，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
 All community developers=所有社区开发者
 Allow force mover schedule to run during a parity checkrebuild=允许强制移动计划在奇偶校验/重建期间运行
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=所有插件设置都将恢复为默认值，包括 Mover Tuning 计划、强制移动计划和缓存看门狗，并且所有共享的覆盖设置都将被删除。
 Array → Cache=阵列 → 缓存
-A total of %s files and %s folders representing %s were successfully movedsynced by Mover Tuning plugin Elapsed time %s=Mover Tuning 插件已成功移动/同步 %s 个文件和 %s 个文件夹，共 %s。耗时：%s
 Backing off %s still %s after last run Next try %s, or from %s once it holds %s more=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s，或自 %s 起在其再增加 %s 时尝试。
 Backing off %s still %s after last run Next try %s, or sooner once it holds %s more=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s，或在其再增加 %s 时提前尝试。
 Backing off %s still %s after last run Next try %s=暂缓：上次运行后 %s 仍为 %s。下次尝试 %s。
@@ -29,7 +64,6 @@ Cache → Array=缓存 → 阵列
 Cancel=取消
 Clean empty folders=清理空文件夹
 Clean empty ZFS datasets=清理空的 ZFS 数据集
-Clean empty ZFS datasets did not finish for %s The mover log has the details unless Log Mover Tuning plugin actions is set to No=清理空的 ZFS 数据集未能完成：%s。详情见日志，除非“记录 Mover Tuning 插件日志”设为“否”。
 CLI help commands=命令行帮助
 Comma separated list of file types=以逗号分隔的文件扩展名列表
 Cron Schedule to force move all of files=强制移动所有文件的 Cron 计划
@@ -43,18 +77,20 @@ disables test mode=禁用测试模式
 disables the plugins schedule=禁用插件的计划
 Download=下载
 enable smart caching=启用智能缓存
+Error %s cannot be read, so Mover Tuning moves nothing=错误：无法读取 %s，因此 Mover Tuning 不会移动任何文件。
+Error %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults=错误：无法读取 %s，因此 Mover Tuning 不会移动任何文件，这些设置也无法保存，下方显示的是默认值。
+Error %s cannot be read, so runs that follow the plug-in filters leave this share out, and Apply cannot save these settings, which show the override as off=错误：无法读取 %s，因此遵循过滤器的运行会跳过此共享，这些设置也无法保存，覆盖显示为关闭。
+Error %s does not exist, so Mover Tuning moves nothing=错误：%s 不存在，因此 Mover Tuning 不会移动任何文件。
+Error %s does not exist, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=错误：%s 不存在，因此在保存这些设置之前 Mover Tuning 不会移动任何文件，下方显示的是默认值。
+Error %s holds no settings, so Mover Tuning moves nothing=错误：%s 不包含任何设置，因此 Mover Tuning 不会移动任何文件。
+Error %s holds no settings, so Mover Tuning moves nothing until Apply saves these settings, which show the defaults=错误：%s 不包含任何设置，因此在保存这些设置之前 Mover Tuning 不会移动任何文件，下方显示的是默认值。
+Error %s holds no settings, so runs that follow the plug-in filters leave this share out until Apply saves these settings, which show the override as off=错误：%s 不包含任何设置，因此在保存这些设置之前，遵循过滤器的运行会跳过此共享，覆盖显示为关闭。
 Error checking mover status Please refresh the page=检查 Mover 状态时出错，请刷新页面。
-Error Config file %s not found=错误：找不到配置文件“%s”。
-Error Failed to convert CRLF line endings in %s Check file permissions=错误：无法转换 %s 中的 CRLF 换行符，请检查文件权限。
-Error No files found to move for %s=错误：未找到 %s 中需要移动的文件
 Errors Only=仅错误
 Estimated Completion=预计完成
 ETA=剩余时间
 Failed to reset Mover Tuning Check the logs=重置 Mover Tuning 失败，请查看日志。
 Failed to start Mover Tuning Check the logs=启动 Mover Tuning 失败，请查看日志。
-Fatal error %s does not exist, check this=严重错误：%s 不存在，请检查。
-Fatal error cache not enabled and less than 2 pools set up=严重错误：未启用缓存，且设置的存储池少于 2 个。
-Fatal error cache not present, or only cache present, and less than 2 pools set up=严重错误：缓存不存在或只有缓存，且设置的存储池少于 2 个。
 File and Syslog=文件（及系统日志）
 File being processed=正在处理的文件
 File list path=忽略列表文件路径
@@ -122,7 +158,6 @@ Mover Tuning schedule=Mover Tuning 计划
 Mover Tuning settings are available for existing shares only=Mover Tuning 设置仅适用于已存在的共享。
 Mover Tuning settings not available for this share=此共享不可使用 Mover Tuning 设置
 Mover Tuning thresholds=Mover Tuning 阈值
-No files were movedsynced by Mover Tuning plugin Elapsed time %s=Mover Tuning 插件没有移动/同步任何文件。耗时：%s
 No log files yet=暂无日志文件
 Not Applicable Share Does Not Exist Yet=不适用（共享尚不存在）
 Not a valid cron schedule it is not applied=无效的 cron 计划：不会生效。
@@ -141,7 +176,8 @@ Plugin mover=插件 Mover
 Plugin thread @ Unraid community=插件讨论 @ Unraid 社区
 Priority for disk IO=磁盘 I/O 优先级
 Priority for mover process=Mover 进程优先级
-Rebalance shares=重新平衡共享
+Move misplaced files=移动放错位置的文件
+Remove stale copies on Secondary=删除次存储上的过期副本
 Reset Mover Tuning to defaults=将 Mover Tuning 重置为默认值？
 Resume=继续
 Resynchronize all Primary files to Secondary=重新同步所有主存储文件到次存储
@@ -166,13 +202,12 @@ Sync files based on maximum size=按最大大小同步文件
 Sync files that are smaller than this size In MiB=同步小于此大小的文件（MiB）
 Synchronize Primary files to Secondary=主存储文件同步到次存储
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=测试模式 - Mover Tuning 不会移动/同步任何文件（原始 Mover 仍可能运行，请参阅帮助）。
-TEST MODE A total of %s files and %s folders representing %s would be movedsynced by Mover Tuning plugin Elapsed time %s=测试模式：Mover Tuning 插件将移动/同步 %s 个文件和 %s 个文件夹，共 %s。耗时：%s
 Test Mode dry run=测试模式（演练）
-TEST MODE No files would be movedsynced by Mover Tuning plugin Elapsed time %s=测试模式：Mover Tuning 插件不会移动/同步任何文件。耗时：%s
 Thank you for using this plugin=感谢使用本插件。
 The saved freeing threshold is %1, above the moving threshold of %2 The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them This page now shows %3, and saving will store that=已保存的释放阈值为 %1，高于移动阈值 %2。Mover 在 %2 时开始、在 %1 时停止，因此存储池使用率介于两者之间时不会移动任何文件。此页面现在显示 %3，保存后将使用该值。
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=已保存的全部移动阈值为 %1，不高于移动阈值 %2。一旦池使用率超过 %1，cache:yes 共享上的所有文件都会被移动，并忽略跳过列表和过滤器。此页面现在显示 %3，保存后将使用该值。
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=全局全部移动阈值 %1 不高于此共享的移动阈值 %2，因此此共享上的所有文件从 %1 起都会被移动。
+The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=移动未启动：无法删除 %s，有此文件时，之后的 Mover Tuning 运行可能会删除此次移动放到次存储上的文件。请删除它，然后重新开始移动。
 Top Folder=顶层文件夹
 Transfer complete=传输完成
 Unknown=未知
@@ -309,7 +344,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :mover_tune_forceparity_plug:
 <p>设置强制移动的 cron 计划后，Mover 会按该计划运行。</p>
 <p>例如：在 Mover 设置中将计划设为每小时，在该计划下会遵循上面的规则。</p>
-<p>强制移动的 cron 计划可以设为 <strong>30 03 * * *</strong>，这样每天<strong>凌晨 3:30</strong> 会无视规则强制移动所有文件。</p>
+<p>强制移动的 cron 计划可以设为 <strong>30 03 * * *</strong>，这样每天<strong>凌晨 3:30</strong> 会无视规则强制移动所有文件。由于 Unraid Mover 会跳过次存储上已有副本的文件，Mover Tuning 会先移动启用同步的共享中的文件（测试模式下只记录日志）。</p>
 <p><strong>允许强制移动计划在奇偶校验/重建期间运行</strong>：设为<strong>否</strong>时，遇到奇偶校验或磁盘重建的强制移动会被跳过，直到下一次计划时间；设为<strong>是</strong>时，照常运行。已暂停的校验或重建不计在内。</p>
 <p>计划必须是有效的 cron 条目：无效的计划不会生效，错误会写入系统日志。</p>
 :end
@@ -323,7 +358,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_movenow_plug:
-> 选择<strong>是</strong>，按钮将遵循插件过滤器；选择<strong>否</strong>，按钮将运行原始 Mover（忽略插件过滤器）。
+> 选择<strong>是</strong>，按钮将遵循插件过滤器；选择<strong>否</strong>，按钮将运行原始 Mover（忽略插件过滤器）。选择<strong>否</strong>时，由于 Unraid Mover 会跳过次存储上已有副本的文件，Mover Tuning 会先移动启用同步的共享中的文件（测试模式下只记录日志）。
 :end
 
 :mover_tune_movingthreshold_plug:
@@ -359,7 +394,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_atime_plug:
-> 使用 <strong>ATIME</strong><em>（访问时间）</em>而不是 <strong>MTIME</strong><em>（修改时间）</em>作为文件时间，用于年龄过滤、移动顺序和自上次同步后的变化判断；即使 **按文件年龄移动** 关闭也生效。
+> 使用 <strong>ATIME</strong><em>（访问时间）</em>而不是 <strong>MTIME</strong><em>（修改时间）</em>作为文件时间，用于年龄过滤和移动顺序；即使 **按文件年龄移动** 关闭也生效。Unraid 默认以 noatime 挂载磁盘和存储池，因此读取文件不会改变其访问时间。自上次同步后的变化判断取访问时间和修改时间中较晚的一个。
 :end
 
 :mover_tune_sizef_plug:
@@ -371,7 +406,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_sizefsync_plug:
-> 选择<strong>是</strong>后，cache:yes 共享中保留在主存储上的文件同步到次存储时，只复制小于下方大小（<strong>MiB</strong>）的文件。仅在<strong>主存储文件同步到次存储</strong>设为<strong>是</strong>时有效，重新同步时同样适用。移回 cache:prefer 共享的文件和重新平衡的文件不受限制。
+> 选择<strong>是</strong>后，cache:yes 共享中保留在主存储上的文件同步到次存储时，只复制小于下方大小（<strong>MiB</strong>）的文件。仅在<strong>主存储文件同步到次存储</strong>设为<strong>是</strong>时有效，重新同步时同样适用。
 :end
 
 :mover_tune_sizeinmsync_plug:
@@ -426,7 +461,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 
 :mover_tune_movefilestool_plug:
 <p>选择应用<strong>插件过滤器</strong>时用于移动文件的工具，可以在 <strong>Rsync</strong> 和 Unraid 内置的文件移动工具<strong>移动</strong>之间选择。</p>
-<p><strong>移动</strong> - 使用 Unraid 内置的文件移动工具移动文件，但文件同步仍使用 <strong>Rsync</strong>。</p>
+<p><strong>移动</strong> - 使用 Unraid 内置的文件移动工具移动文件，但文件同步和<strong>移动放错位置的文件</strong>仍使用 <strong>Rsync</strong>；将文件移到已有相同文件的主存储池时，以及次存储已有同步文件的副本而从主存储移出该文件时，也使用 <strong>Rsync</strong>，因为 Unraid 的工具会将其留在原处。</p>
 <p><strong>Rsync</strong> - 文件移动和同步都使用 Rsync。</p>
 <p><strong>暂停</strong>会立即暂停 <strong>Rsync</strong> 复制；使用 <strong>Move</strong> 时，会等当前文件完成后再暂停。</p>
 :end
@@ -455,13 +490,9 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_synchronizecache_plug:
-<p>将主存储（缓存）上的文件同步到主存储和次存储（阵列），使其得到备份并受奇偶校验保护。</p>
-<p>读取和修改仍在主存储上进行。可以选择按最大大小同步文件。</p>
-<p><u>注意：</u></p>
-<ul>
-  <li><strong>仅同步</strong>自上次同步以来<strong>修改过的文件</strong>。</li>
-  <li><strong>仅</strong>运行后仍留在缓存池中的<strong>文件</strong>会被<strong>同步</strong>。</li>
-</ul>
+> 在次存储上保留 cache:yes 共享中留在主存储上的文件的副本；次存储为阵列时，副本受奇偶校验保护。运行时会在同步最大大小以及忽略和稀疏度过滤条件的范围内，复制自上次复制后有变化或尚无副本的文件。
+>
+> 副本不是备份：在主存储上删除的文件，其副本也可能被删除（Mover Tuning 设置页面上的<strong>删除次存储上的过期副本</strong>）。只用 Mover Tuning 把这些文件移到次存储：若用其他方式移动，例如 Unraid 7.2.1 起自带的 Mover 或 rsync，文件可能被当作过期副本删除。详见 <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>。
 :end
 
 :mover_tune_advancedoptions_plug:
@@ -469,17 +500,19 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_rebalanceshares_plug:
-<p>如果共享的文件分散在<strong><em>非指定存储</em></strong>（未分配为该共享主存储或次存储的磁盘/存储池）上，则将其移到共享的主存储和/或次存储。</p>
-<p>在允许的情况下（cache:prefer、cache:yes、cache:only），可能会把较旧的文件从<strong><em>主存储->次存储</em></strong>或<strong><em>次存储->主存储</em></strong>移动以释放空间。</p>
-<p>“运行一次”设置会在下次运行后重置为<strong>否</strong>。测试模式下的运行不会重置它。</p>
+> 将共享中位于该共享未使用的磁盘或存储池上的文件（例如在更改其主存储或次存储之后）移到其主存储或次存储。它不会在磁盘之间分散文件。详见 <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>。
+>
+> <strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、停止或致命错误不会重置它。
 :end
 
 :mover_tune_resynchronizecache_plug:
-<p>将主存储（缓存）上的文件重新同步到主存储和次存储（阵列），使其得到备份并受奇偶校验保护。</p>
-<p>所有文件都会重新同步，不考虑修改时间。</p>
-<p>作用于进行同步的共享：通过此处或共享自身 Mover Tuning 设置中的<strong>主存储文件同步到次存储</strong>启用。没有任何共享同步时显示为灰色。</p>
-<p>减少年龄过滤天数，或将其设为否或自动后，请在此选择<strong>运行一次</strong>，否则被该过滤条件暂缓的文件不会同步。</p>
-<p>这可能需要很长时间。“运行一次”设置会在下次运行后重置为<strong>否</strong>。测试模式下的运行不会重置它。</p>
+<p>不论日期，重新同步进行同步的共享中留在主存储上的文件：次存储上大小或修改时间不同的副本会被替换（过滤条件和同步最大大小仍然适用）。如果某次运行警告无法读取同步记录，请在此选择<strong>运行一次</strong>。这可能需要很长时间。</p>
+<p><strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、停止或致命错误不会重置它；复制失败时它会再保留一次运行。</p>
+:end
+
+:mover_tune_removestalecopies_plug:
+<p>当进行同步的共享中的文件在主存储上被删除或重命名时，之后的运行会删除其在次存储上未变化的副本。</p>
+<p><strong>是</strong>：当共享一次有超过 100 个、或超过 10 个且超过十分之一的已同步文件不见时，保留该共享的副本并发出警告。<strong>运行一次</strong>：也删除这些副本，然后恢复为<strong>是</strong>。测试模式、停止或致命错误不会重置它；同步记录出现问题（日志会发出警告）时也可能不会重置。<strong>否</strong>：不删除任何副本。</p>
 :end
 
 :mover_tune_moveroverride_plug:
@@ -527,7 +560,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_share_moveshare_prefer_plug:
-> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_次存储->主存储_** 移动，无视过滤条件和阈值。Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
+> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_次存储->主存储_** 移动，无视过滤条件和阈值。主存储上对应位置已被占用的文件会留在次存储上：当 Mover Tuning 运行把该共享的文件移到主存储、且主存储上是同一个文件时，它会删除该文件。测试模式、Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
 :end
 
 :mover_tune_share_movingthreshold_plug:
@@ -543,5 +576,5 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_share_moveshare_yes_plug:
-> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_主存储->次存储_** 移动，无视过滤条件和阈值。Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
+> 点击 **立即移动** 按钮将专门为此共享调用 **Unraid Mover**。它会把整个共享从 **_主存储->次存储_** 移动，无视过滤条件和阈值。若该共享启用了同步，Mover Tuning 会先移动它的文件，因为 Unraid Mover 会跳过次存储上已有副本的文件。测试模式、Mover 进程优先级、磁盘 I/O 优先级以及前置和后置脚本仍然生效。
 :end
