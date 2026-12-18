@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Name a lone problem in a run's notice, open its log from View, and log a held sync date (e66d126)
+- feat: A notification with one problem names it ("1 problem: /mnt/fast is not mounted: its shares were skipped."), as Unraid's bell shows only that line. (chodeus)
+- feat: From Unraid 7.2, View in a run's notification opens the log that run wrote; once the log is deleted, it says why. (chodeus)
+- fix: When a run leaves the last sync date as it was (a pool not mounted, a file not synchronized), the log now says so, and why later runs synchronize the same files again. (chodeus)
 
 ## 2026.12.17a (beta)
 
