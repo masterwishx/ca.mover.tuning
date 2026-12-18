@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.18
 
 - feat: Synchronize records its copies, so a renamed file or one copied in with an old date syncs again. (chodeus)
 - feat: Remove stale copies on Secondary (on by default) removes a synced copy once its pool file is deleted or renamed. (chodeus)
