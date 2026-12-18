@@ -141,7 +141,7 @@ for tool in rsync move; do
     counter PRIMARYCONFLICTFILES 0
     counter MOVEDFILES 0
     ELAPSED_TIME=' 1 sec' reportTotals
-    notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem.' \
+    notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem: 1 files not moved to Secondary: something else is in their place there.' \
         '• 1 files not moved to Secondary: something else is in their place there' \
         '' "$DETAILS")"
     log_has '1 files were not moved to the secondary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'

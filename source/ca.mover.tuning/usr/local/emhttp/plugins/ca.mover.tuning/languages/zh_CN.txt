@@ -23,7 +23,7 @@
 %s is not mounted its shares were skipped=%s 未挂载：已跳过使用它的共享
 %s problems=%s 个问题。
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s 是内存中的文件夹且不为空：请在重启前将其中的文件移回各自的共享，若共享中已有同名文件，请保留两份副本
-1 problem=1 个问题。
+1 problem %s=1 个问题：%s。
 Cache not enabled and fewer than 2 pools set up=未启用缓存，且设置的池少于 2 个
 Cache not present, or only cache present, and fewer than 2 pools set up=缓存不存在或仅有缓存，且设置的池少于 2 个
 Clean empty ZFS datasets did not finish %s=清理空的 ZFS 数据集未能完成：%s

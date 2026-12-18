@@ -1,9 +1,10 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # the settings set here are read by age_mover's functions
-# A run's notices: Unraid drops a second notice of an event in the same second. Before its moves a run sends the problems
-# found so far in one notice; at its end or as it stops, one more: the counts, the problem lines (those met during the run
-# in their order, then the end's counts), the other lines, and where the details are. Notify keeps each line by its own
-# level. The real age_mover start, on Unraid's paths.
+# A run's notices: Unraid drops a second notice of an event in the same second. Before its moves a run sends the
+# problems found so far in one notice; at its end or as it stops, one more: the counts, the problem lines (those met
+# during the run in their order, then the end's counts), the other lines, and where the details are. Unraid's bell shows
+# the description alone: it names a lone problem, and View opens the run's log when it has one. Notify keeps each line
+# by its own level. The real age_mover start, on Unraid's paths.
 . "$(dirname "$0")/lib.sh"
 unraid_paths
 cat >"$T/bin/logger" <<'EOF'
@@ -20,11 +21,13 @@ FAST='/mnt/fast is not mounted: its shares were skipped'
 FAST_LOG='/mnt/fast is not mounted: Mover Tuning skips the shares that use it and moves none of their files.'
 MOVED='1 files and 0 folders (2B) moved or synchronized in N sec.'
 GOES_ON='Mover Tuning goes on with its run.'
+# View's link to a log on Mover Tuning's tab, less the log's name
+VIEW='/plugins/ca.mover.tuning/viewLog.php?file='
 
 # case <case> [key value]...: share sh, cache:yes, with a.txt on its pool and moved whatever its pool's use
 case_of() {
     share "$1" yes movingThreshold 0 freeingThreshold 0 loggingFolder "$T/logs" "${@:2}"
-    rm -rf /mnt/none /mnt/fast "$T/logs" "$NOTIFY_LOG" "$T/bin/rsync"
+    rm -rf /mnt/none /mnt/fast "$T/logs" "$NOTIFY_LOG" "$NOTIFY_LOG.links" "$T/bin/rsync"
     hash -r
     mk cache sh/a.txt
 }
@@ -41,6 +44,16 @@ started() {
 }
 # sent <notice>: the notices sent, the run's time as N
 sent() { check "notices" "$1" "$(sed -E 's/ in [0-9]+ sec\./ in N sec./' "$NOTIFY_LOG" 2>/dev/null)"; }
+# links <link>...: the link of each notice sent, in order
+links() { check "the notices' links" "$(printf '%s\n' "$@")" "$(cat "$NOTIFY_LOG.links" 2>/dev/null)"; }
+# view <name>: the page View opens for the log <name>, by the real viewLog.php (the plugin linked at Unraid's path)
+view() {
+    local installed=/usr/local/emhttp/plugins/ca.mover.tuning
+    rm -rf "$installed" && mkdir -p "${installed%/*}" && ln -s "$(cd "$PLUGIN" && pwd)" "$installed" || return 1
+    # shellcheck disable=SC2016 # php expands its own $_GET and $argv
+    "${MT_PHP:-php}" -r '$_GET = ["file" => $argv[1]]; include "/usr/local/emhttp/plugins/ca.mover.tuning/viewLog.php";' -- "$1"
+    rm -f "$installed"
+}
 
 case_of "a run with problems at its start and a file moved: they go before the moves, and again in the notice at its end"
 problems
@@ -54,6 +67,13 @@ sent "$(notice_text warning "$GOES_ON 2 problems." "• $RAM" "• $FAST" '' "$D
     notice_text warning "$MOVED 2 problems." "• $RAM" "• $FAST" '' "$DETAILS")"
 log_has "$RAM_LOG"
 log_has "$FAST_LOG"
+run_log=$(cd "$T/logs/ca.mover.tuning" 2>/dev/null && echo Mover_tuning_*.log)
+links "$VIEW$run_log" "$VIEW$run_log"
+check "View's page: the run's log" yes "$(view "$(sed -n '1s/.*?file=//p' "$NOTIFY_LOG.links")" | grep -qF "$RAM_LOG" && echo yes)"
+rm "$T/logs/ca.mover.tuning/$run_log"
+check "View's page once the log is deleted: why it is not there" \
+    "This log is not among Mover Tuning's logs: it deletes them after the days set in Delete Mover Log files over than this days old, and those in /tmp go at a reboot. The Log files row on its tab (Settings > Scheduler) lists the logs it has." \
+    "$(view "$run_log")"
 
 case_of "a run with problems and nothing to move: one notice, at its end"
 rm /mnt/cache/sh/a.txt
@@ -68,8 +88,8 @@ sent "normal|$MOVED"
 case_of "Notify errors only: the failure line alone, before the moves and with the counts" notify errorsOnly
 problems
 started
-sent "$(notice_text warning "$GOES_ON 1 problem." "• $RAM" '' "$DETAILS"
-    notice_text warning "$MOVED 1 problem." "• $RAM" '' "$DETAILS")"
+sent "$(notice_text warning "$GOES_ON 1 problem: $RAM." "• $RAM" '' "$DETAILS"
+    notice_text warning "$MOVED 1 problem: $RAM." "• $RAM" '' "$DETAILS")"
 
 case_of "Notify errors only with nothing wrong: no notice" notify errorsOnly
 started
@@ -79,7 +99,7 @@ case_of "Notify moved only, nothing moved: the failure line alone" notify movedO
 rm /mnt/cache/sh/a.txt
 problems
 started
-sent "$(notice_text warning 'No files moved or synchronized in N sec. 1 problem.' "• $RAM" '' "$DETAILS")"
+sent "$(notice_text warning "No files moved or synchronized in N sec. 1 problem: $RAM." "• $RAM" '' "$DETAILS")"
 
 case_of "Notify moved only, nothing moved and a warning alone: no notice" notify movedOnly
 rm /mnt/cache/sh/a.txt
@@ -91,7 +111,7 @@ case_of "Notify moved only, a file moved: the failure line before the moves, as 
     notify movedOnly
 problems
 started
-sent "$(notice_text warning "$GOES_ON 1 problem." "• $RAM" '' "$DETAILS"
+sent "$(notice_text warning "$GOES_ON 1 problem: $RAM." "• $RAM" '' "$DETAILS"
     notice_text warning "$MOVED 2 problems." "• $RAM" "• $FAST" '' "$DETAILS")"
 
 case_of "Notify no: no notice, a failure included" notify no
@@ -99,12 +119,13 @@ problems
 started
 sent ''
 
-case_of "logging off: the notice says the mover log has no details" logging no
+case_of "logging off: the notice says the mover log has no details, and View opens Mover Tuning's tab" logging no
 problems
 started
 NO_LOG='Log Mover Tuning plugin actions is set to No, so the mover log has no details.'
 sent "$(notice_text warning "$GOES_ON 2 problems." "• $RAM" "• $FAST" '' "$NO_LOG"
     notice_text warning "$MOVED 2 problems." "• $RAM" "• $FAST" '' "$NO_LOG")"
+links /Settings/Scheduler /Settings/Scheduler
 
 case_of "a stop of the run during its moves: its lines so far, as it ends"
 problems
@@ -156,17 +177,30 @@ unraid_notify 'a <b> file' failure
 runNotice 'x <y>' success
 notices "$(notice_text warning 'x &lt;y&gt; 2 problems.' '• a &lt;b&gt; file' '• a &lt;b&gt; file' '' "$DETAILS")"
 
-begin "a name with a newline in a line of the notice: the newline is a space, as it would end the line"
+begin "a lone problem: the description names it, escaped before Unraid 7.2 as the message is"
+TOTALS_DUE=yes UNRAID_VERSION=7.1.0
+unraid_notify 'a <b> file' failure
+runNotice 'x' success
+notices "$(notice_text warning 'x 1 problem: a &lt;b&gt; file.' '• a &lt;b&gt; file' '' "$DETAILS")"
+
+begin "a lone problem and a line after it: the description names the problem, not the other line"
+TOTALS_DUE=yes
+unraid_notify 'a problem' failure
+infoNotice 'look at %s' success 'the list' >/dev/null
+runNotice 'counts' success
+notices "$(notice_text warning 'counts 1 problem: a problem.' '• a problem' '' '• look at the list' '' "$DETAILS")"
+
+begin "a name with a newline in a line of the notice: the newline is a space, in the line and the description, as it would end them"
 TOTALS_DUE=yes
 unraid_notify $'Ignore list /boot/a\nb.txt: its Windows line endings could not be converted' failure
 runNotice 'counts' success
-notices "$(notice_text warning 'counts 1 problem.' '• Ignore list /boot/a b.txt: its Windows line endings could not be converted' '' \
+notices "$(notice_text warning 'counts 1 problem: Ignore list /boot/a b.txt: its Windows line endings could not be converted.' '• Ignore list /boot/a b.txt: its Windows line endings could not be converted' '' \
     "$DETAILS")"
 
 begin "a folder not moved: the counts name the files and folders not moved"
 MOVEDFILES=0 NOTMOVEDFILES=1 NOTMOVEDFOLDERS=1 NOTMOVEDSIZE=2
 ELAPSED_TIME=' 1 sec' reportTotals >/dev/null
-notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files and 1 folders not moved. 1 problem.' \
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files and 1 folders not moved. 1 problem: 1 files and 1 folders (2B) could not be moved or synchronized.' \
     '• 1 files and 1 folders (2B) could not be moved or synchronized' '' "$DETAILS")"
 
 begin "a warning among the lines after the problems: the notice is a warning, with no word of details"
@@ -201,8 +235,8 @@ unraid_notify 'a problem' warning
 startNotice
 runNotice 'counts' success
 rm -f "$T/bin/date" "$T/bin/sleep" "$T/tick" && hash -r
-notices "$(notice_text warning "$GOES_ON 1 problem." '• a problem' '' "$DETAILS"
-    notice_text warning 'counts 1 problem.' '• a problem' '' "$DETAILS")"
+notices "$(notice_text warning "$GOES_ON 1 problem: a problem." '• a problem' '' "$DETAILS"
+    notice_text warning 'counts 1 problem: a problem.' '• a problem' '' "$DETAILS")"
 
 begin "the watchdog's notice and a run's in one second: both kept, as the run's carry their own event"
 printf '#!/bin/bash\necho 1700000000\n' >"$T/bin/date" && chmod 755 "$T/bin/date" && hash -r
@@ -213,6 +247,26 @@ unraid_notify 'Settings file /boot/x.cfg not found' failure
 runNotice 'Mover Tuning did not start.'
 rm -f "$T/bin/date" && hash -r
 notices "$(echo 'warning|Cache watchdog: cache is at 91%, at or above the trigger level of 90%. Starting Mover Tuning.'
-    notice_text warning 'Mover Tuning did not start. 1 problem.' '• Settings file /boot/x.cfg not found' '' "$DETAILS")"
+    notice_text warning 'Mover Tuning did not start. 1 problem: Settings file /boot/x.cfg not found.' \
+        '• Settings file /boot/x.cfg not found' '' "$DETAILS")"
+
+begin "View: the run's log, by its name; with the log empty or not written, before Unraid 7.2 (its bell cuts a link at a second =), and outside a run, Mover Tuning's tab"
+mkdir -p "$T/logs"
+MOVER_LOG=$T/logs/Mover_tuning_2026-01-02T030405.log UNRAID_VERSION=7.2.0
+echo 'a line' >"$MOVER_LOG"
+unraid_notify 'outside a run' warning
+TOTALS_DUE=yes
+runNotice 'logged' success
+: >"$MOVER_LOG"
+TOTALS_DUE=yes
+runNotice 'log empty' success
+rm "$MOVER_LOG"
+TOTALS_DUE=yes
+runNotice 'no log' success
+echo 'a line' >"$MOVER_LOG"
+TOTALS_DUE=yes UNRAID_VERSION=7.1.0
+runNotice 'before 7.2' success
+MOVER_LOG=$T/log
+links /Settings/Scheduler "${VIEW}Mover_tuning_2026-01-02T030405.log" /Settings/Scheduler /Settings/Scheduler /Settings/Scheduler
 
 finish

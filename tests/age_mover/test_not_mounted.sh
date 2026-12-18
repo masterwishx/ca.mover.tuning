@@ -84,7 +84,7 @@ rm -f "$T/shares/sh2.cfg" "$T/shares/sh3.cfg"
 
 # the global last sync date covers every share that synchronizes without its own: a cache:yes share skipped would pass under it
 for skipped in yes prefer; do
-    begin "a run that skips a cache:$skipped share on a pool not mounted, while another share syncs: the last sync date $([ $skipped = yes ] && echo stays || echo moves)" \
+    begin "a run that skips a cache:$skipped share on a pool not mounted, while another share syncs: the last sync date $([ $skipped = yes ] && echo 'stays, and the log says so' || echo moves)" \
         synchronizeCache yes movingThreshold 100 freeingThreshold 0
     # shellcheck disable=SC2034 # read by the planner, as start() finds the record usable
     SYNC_RECORD_OK=yes
@@ -99,9 +99,11 @@ for skipped in yes prefer; do
     if [ $skipped = yes ]; then
         counter SYNCFAILED 1
         log_lacks 'Set last sync date'
+        log_has 'Last sync date not set: this run left a file or a share out (see above). Until a run sets it, each run synchronizes again the files changed since the last sync date logged at its start; rsync copies only those whose size or modification time differs.'
     else
         counter SYNCFAILED 0
         log_has "Set last sync date in $T/cfg"
+        log_lacks 'Last sync date not set'
     fi
     rm -f "$T/shares/sh2.cfg"
 done

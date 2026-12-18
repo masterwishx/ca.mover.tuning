@@ -24,7 +24,7 @@
 %s is not mounted its shares were skipped=%s ist nicht eingehängt: seine Freigaben wurden übersprungen
 %s problems=%s Probleme.
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s, ein Ordner im RAM, ist nicht leer: vor einem Neustart seine Dateien in ihre Freigaben zurückverschieben und bei einer dort bereits vorhandenen Datei beide Kopien behalten
-1 problem=1 Problem.
+1 problem %s=1 Problem: %s.
 Action=Aktion
 a file is hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=eine Datei ist darunter verdeckt: Schreibzugriffe auf die Freigabe stoppen, zfs unmount %s ausführen, alles in %s beiseite verschieben, zfs mount %s ausführen, dann alles zurück nach %s verschieben, ohne eine dort vorhandene Datei zu ersetzen: beide Kopien behalten und vergleichen
 Cache not enabled and fewer than 2 pools set up=Cache nicht aktiviert und weniger als 2 Pools eingerichtet

@@ -64,18 +64,20 @@ EOF
     cat >/usr/local/emhttp/webGui/scripts/notify <<'EOF'
 #!/bin/bash
 # stand-in for Unraid's notify: each notice's importance|description, then its message's lines after a >, in $NOTIFY_LOG,
-# after the $NOTIFY_LOG.hook a case puts there. As Unraid's, it breaks the message at \n (two characters; a newline shows as
-# <newline>) and drops a notice of an event and second already sent (since $NOTIFY_LOG was last empty)
+# and its link in $NOTIFY_LOG.links, after the $NOTIFY_LOG.hook a case puts there. As Unraid's, it breaks the message at \n
+# (two characters; a newline shows as <newline>) and drops a notice of an event and second already sent (since $NOTIFY_LOG
+# was last empty)
 [ ! -f "${NOTIFY_LOG:?}.hook" ] || bash "$NOTIFY_LOG.hook"
-event='Unraid Status' msg=""
+event='Unraid Status' msg="" link=""
 while getopts 'e:s:d:i:l:m:' o; do
-    case $o in e) event=$OPTARG ;; d) desc=$OPTARG ;; i) imp=$OPTARG ;; m) msg=$OPTARG ;; s | l) ;; *) exit 1 ;; esac
+    case $o in e) event=$OPTARG ;; d) desc=$OPTARG ;; i) imp=$OPTARG ;; m) msg=$OPTARG ;; l) link=$OPTARG ;; s) ;; *) exit 1 ;; esac
 done
-[ -s "$NOTIFY_LOG" ] || rm -f "$NOTIFY_LOG.sent"
+[ -s "$NOTIFY_LOG" ] || rm -f "$NOTIFY_LOG.sent" "$NOTIFY_LOG.links"
 name="$event-$(date +%s)"
 ! grep -qxF -- "$name" "$NOTIFY_LOG.sent" 2>/dev/null || exit 0
 echo "$name" >>"$NOTIFY_LOG.sent"
 printf '%s|%s\n' "$imp" "$desc" >>"$NOTIFY_LOG"
+printf '%s\n' "$link" >>"$NOTIFY_LOG.links"
 msg=${msg//$'\n'/<newline>}
 [ -z "$msg" ] || printf '%s\n' "${msg//'\n'/$'\n'}" | sed 's/^/>/' >>"$NOTIFY_LOG"
 EOF
@@ -319,7 +321,7 @@ begin() {
     CASE=$1
     shift
     rm -rf "${ROOTS[@]}" "$SOFTSTOPFILE" "$PAUSEFILE" "$T/row_error" "$T/zfs" "$T/zfs".* "$T/after_rsync" "$T/bin/rsync" /boot/config/shares \
-        "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot" \
+        "$MOVER_LOG" "$NOTIFY_LOG" "$NOTIFY_LOG.hook" "$NOTIFY_LOG.links" "$T/pid.kept" "$TMPDIR"/ca.mover.tuning.* "$T/record" "${T:?}/boot" \
         "$SYNC_RECORD_UNTRUSTED" "$T/fstypes" "$RESYNC_KEPT" "$RESYNC_KEPT.new"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
     mkdir -p /mnt/cache /mnt/user0 "$T/boot"

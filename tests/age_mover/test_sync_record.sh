@@ -54,7 +54,7 @@ counter NOTMOVEDFILES 0
 counter SYNCFAILED 0
 counter REMAINING_CACHE_FILES 0
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem.' \
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 problem: 1 files not synchronized: something else is in their place on Secondary.' \
     '• 1 files not synchronized: something else is in their place on Secondary' \
     '' "$DETAILS")"
 log_has '1 files were not synchronized: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
@@ -573,7 +573,7 @@ notices ""
 LOGLEVEL=0 run_moves
 counter MOVEDFILES 1
 ELAPSED_TIME=' 1 sec' reportTotals
-notices "$(notice_text warning "1 files and 0 folders ($(bytes_to_human "$(stat -c %s /mnt/cache/sh/u.txt)")) moved or synchronized in 1 sec. 1 problem." \
+notices "$(notice_text warning "1 files and 0 folders ($(bytes_to_human "$(stat -c %s /mnt/cache/sh/u.txt)")) moved or synchronized in 1 sec. 1 problem: Sync record cannot be read or updated: set Resynchronize all Primary files to Secondary to Run once." \
     "• Sync record cannot be read or updated: set Resynchronize all Primary files to Secondary to Run once" '' "$DETAILS")"
 
 begin "with Notify set to Moved Only, a record that cannot be read gives no notice in a run that moves nothing" \
