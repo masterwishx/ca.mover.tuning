@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.18a (beta)
 
 - feat: A notification with one problem names it ("1 problem: /mnt/fast is not mounted: its shares were skipped."), as Unraid's bell shows only that line. (chodeus)
 - feat: From Unraid 7.2, View in a run's notification opens the log that run wrote; once the log is deleted, it says why. (chodeus)
