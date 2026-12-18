@@ -6,6 +6,23 @@
 - feat: From Unraid 7.2, View in a run's notification opens the log that run wrote; once the log is deleted, it says why. (chodeus)
 - fix: When a run leaves the last sync date as it was (a pool not mounted, a file not synchronized), the log now says so, and why later runs synchronize the same files again. (chodeus)
 
+## 2026.12.18
+
+- feat: Synchronize records its copies, so a renamed file or one copied in with an old date syncs again. (chodeus)
+- feat: Remove stale copies on Secondary (on by default) removes a synced copy once its pool file is deleted or renamed. (chodeus)
+- feat: Copies made before this version are only listed, per share, in /boot/ca.mover.tuning/old-copies.txt, to check before deleting. (chodeus)
+- feat: A run sends the problems it finds before its moves, then one summary at its end; Unraid no longer drops either. (chodeus)
+- feat: A notification with one problem names it, and from Unraid 7.2 View opens that run's log. (chodeus)
+- fix: Synchronize no longer waits for the age filter, and synced files now leave the pool with Move Now, a share's Move and the forced move. (chodeus)
+- fix: Rebalance shares is now Move misplaced files: it returns files to the storage their share uses, without spreading them across disks. (chodeus)
+- fix: Folders that files move into take their source folder's date, and folders they leave keep theirs. (chodeus)
+- fix: Hardlinked files no longer fail each run with "Expected N files, got M": a linked group moves whole or stays put. (chodeus)
+- fix: A share whose pool or array is not mounted is skipped with a warning, and the log says when the last sync date is held. (chodeus)
+- fix: Runs leave ZFS snapshot folders (.zfs) out. (chodeus)
+- fix: Stop and Soft Stop also stop a forced move, Move Now and a share's Move, and a killed run no longer blocks moves until a reboot. (chodeus)
+- fix: An unreadable or empty config moves nothing and sends an error, and Apply and a running mover no longer overwrite each other's settings. (chodeus)
+- fix: With Move Size set, empty folders move by their age, and smaller misplaced files of a cache:yes share wait below its moving threshold. (chodeus)
+
 ## 2026.12.17a (beta)
 
 - feat: Problems a run finds before its moves, such as a pool not mounted, are sent before the moves start, and again at its end. (chodeus)
