@@ -849,6 +849,36 @@ kill $!
 wait $! 2>/dev/null
 
 rm -f /var/run/mover.moving "$T/calls" "$T/php.out"
+# the Stop button: moverProgress.php offers it for a Mover Tuning run at any step, and moverPause.php asks for the soft stop
+progress() { "$PHP" "$INSTALLED/moverProgress.php" 2>&1 | grep -oE '"(stoppable|stopping)":[a-z]*' | paste -sd ' '; }
+# shellcheck disable=SC2016 # php expands its own $_POST
+press() { MOVER_PHP=$INSTALLED/moverPause.php "$PHP" -r '$_POST["action"] = $argv[1]; require getenv("MOVER_PHP");' "$1" >/dev/null 2>&1; }
+cleared "the Stop button, of a paused Mover Tuning run that is not moving files yet" yes
+mkdir -p /tmp/mt_standin/sbin
+printf '#!/bin/bash\nsleep 30\n' >/tmp/mt_standin/sbin/age_mover
+bg mover bash /tmp/mt_standin/sbin/age_mover start
+RUN=$!
+echo "$RUN" >"$PIDF"
+echo "$RUN" >/var/run/mover.pause
+check 'Stop is offered' '"stoppable":true "stopping":false' "$(progress)"
+press nonsense
+check 'an unknown action asks for nothing' '"stoppable":true "stopping":false' "$(progress)"
+press softstop
+check 'pressed, it shows as stopping' '"stoppable":true "stopping":true' "$(progress)"
+gone /var/run/mover.pause
+alive 'the run, which ends itself' "$RUN" yes
+{ pkill -P "$RUN"; kill "$RUN"; wait "$RUN"; } 2>/dev/null
+rm -rf /tmp/mt_standin "$SOFT"
+
+cleared "the Stop button, of Unraid's own mover: not offered, and a press leaves no soft stop file" yes
+bg mover sleep 30
+echo $! >"$PIDF"
+check 'Stop is not offered' '"stoppable":false "stopping":false' "$(progress)"
+press softstop
+gone "$SOFT"
+kill $!
+wait $! 2>/dev/null
+
 rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /usr/local/emhttp/state /etc/unraid-version "$PIDF" "$PIDF.lock" "$HOLD" "$SOFT" "$T/scripts" \
     "$T/bin/logger" "$T/bin/rsync" "$T/logs" "$T/stop.out" "$T/start.out" "$T/start.rc" "$T/before.pid" "$T/child.pid" "$T/move.pid" "$T/terms" \
     "$T/started"
