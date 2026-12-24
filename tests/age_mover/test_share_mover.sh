@@ -29,17 +29,6 @@ run() {
     check "stderr held $([ -n "${2:-}" ] && echo only the expected text || echo nothing)" "${2:-}" "$(cat "$T/err")"
 }
 mdcmd_calls() { check "mdcmd calls: ${*:-none}" "$( (($#)) && printf 'mdcmd %s\n' "$@")" "$(cat "$T/mdcmd.calls" 2>/dev/null)"; }
-# move_hook <command>: Unraid's move runs the command first, until move_unhook
-move_hook() {
-    mv /usr/libexec/unraid/move "$T/move.real"
-    cat >/usr/libexec/unraid/move <<EOF
-#!/bin/bash
-$1
-exec "$T/move.real" "\$@"
-EOF
-    chmod 755 /usr/libexec/unraid/move
-}
-move_unhook() { mv "$T/move.real" /usr/libexec/unraid/move; }
 
 share 'a yes share in test mode, its version line spaced' yes testmode yes version 2026.01.02
 sed -i 's/^version=.*/ version = "2026.01.02"/' "$CFG"

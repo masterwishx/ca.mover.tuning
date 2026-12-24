@@ -64,6 +64,8 @@ noted() { for _ in $(seq 100); do grep -qs "^$1 " "$RAN" && return; sleep 0.1; d
 stopped() { for _ in $(seq 100); do grep -qs 'mover: stopped' "$T/stop.out" && return; sleep 0.1; done; }
 ran() { check "the scripts that ran, and the pid each found: ${*:-none}" "$( (($#)) && printf '%s\n' "$@")" "$(cat "$RAN" 2>/dev/null)"; }
 one_left() { check "one file is still on the pool" 1 "$(find /mnt/cache/sh -type f | wc -l)"; }
+on_disk1() { check "files left on the disk being emptied: $1" "$1" "$(find /mnt/disk1 -type f | wc -l)"; }
+one_inode() { check "$1 files on the pool are one file of $1 links" "$1 1" "$(find /mnt/cache/sh -type f -links "$1" -printf '%i\n' | awk '{ n++; if (!s[$1]++) f++ } END { print n + 0, f + 0 }')"; }
 
 scripts_case 'a soft stop during the moves: the after script still runs while the pid file names the run, and no disk is emptied'
 emptying
@@ -77,32 +79,66 @@ one_left
 holds disk1 sh sh/e.txt
 gone "$PIDF"
 
-scripts_case 'a run with a disk being emptied: its share folders move off it, and both scripts run'
+scripts_case 'a run with a disk being emptied: its share folders move off it, the names of a hardlinked file as links, and both scripts run'
 emptying
+mk disk1 sh/a/1.txt sh/b/2.txt
+ln /mnt/disk1/sh/a/1.txt /mnt/disk1/sh/z.txt
+ln /mnt/disk1/sh/a/1.txt "/mnt/disk1/sh/b/a [b] \$x.txt"
+# as cp -al leaves a symlink to a folder
+ln -s a /mnt/disk1/sh/l1
+ln -P /mnt/disk1/sh/l1 /mnt/disk1/sh/b/l2
 start_run
 ended 0
 ran "before $RUN" "after $RUN"
 holds disk1
-cache_is sh sh/e.txt
+cache_is sh sh/a sh/a/1.txt sh/b sh/b/2.txt "sh/b/a [b] \$x.txt" sh/b/l2 sh/e.txt sh/l1 sh/z.txt
+one_inode 3
+check 'the symlinks on the pool are one inode' 1 "$(find /mnt/cache/sh -type l -links 2 -printf '%i\n' | sort -u | wc -l)"
 
-# find is the stand-in's hook: it asks the soft stop as the first share folder moves off the disk
-scripts_case 'a soft stop asked while a disk is emptied: the next share folder stays on it, and the after script runs'
+scripts_case 'a soft stop asked while a disk is emptied: the file in hand moves, the rest stays, and the after script runs'
 emptying
 printf '%s\n' 'shareUseCache="no"' >/boot/config/shares/sh2.cfg
-mk disk1 sh2/f.txt
-cat >"$T/bin/find" <<EOF
-#!/bin/bash
-[ "\$1" != /mnt/disk1/sh ] || [ -e $(printf %q "$SOFT") ] || touch $(printf %q "$SOFT")
-exec /usr/bin/find "\$@"
-EOF
-chmod 755 "$T/bin/find"
-hash -r
+mk disk1 sh/f.txt sh/g.txt sh/d/h.txt sh2/i.txt
+move_hook "touch $(printf %q "$SOFT")"
 start_run
 ended 0
+move_unhook
 ran "before $RUN" "after $RUN"
-holds disk1 sh2 sh2/f.txt
+on_disk1 4
+log_count 1 'Soft Stopping requested'
+log_lacks 'Not moved'
+
+scripts_case 'a stop of the run alone while a disk is emptied: nothing moves after the file in hand, and the after script runs'
+emptying
+mk disk1 sh/f.txt sh/g.txt sh/d/h.txt
+move_hook "kill -TERM \"\$(cat $PIDF)\""
+start_run
+ended 143
+# the file in hand, and whatever would follow it
+for _ in $(seq 50); do pgrep -f "unraid/move|$T/move.real" >/dev/null || break; sleep 0.1; done
+move_unhook
+ran "before $RUN" "after $RUN"
+on_disk1 3
+
+# the walk in reverse order of names, so the first file handed over is z.txt, with its link y.txt
+scripts_case 'files linked and unlinked while a disk is emptied: each file moves with the names it has by then'
+emptying
+mk disk1 sh/z.txt sh/c1.txt sh/b1.txt
+ln /mnt/disk1/sh/z.txt /mnt/disk1/sh/y.txt
+ln /mnt/disk1/sh/b1.txt /mnt/disk1/sh/b2.txt
+ln /mnt/disk1/sh/b1.txt /mnt/disk1/sh/b3.txt
+# shellcheck disable=SC2016 # the stand-in expands its own $@
+standin find '[ "$2" != -depth ] || { /usr/bin/find "$@" | sort -r; exit; }'
+move_hook "[ ! -e /mnt/disk1/sh/b3.txt ] || { rm /mnt/disk1/sh/b3.txt; ln /mnt/disk1/sh/c1.txt /mnt/disk1/sh/c2.txt; }"
+start_run
+ended 0
+move_unhook
 rm -f "$T/bin/find"
 hash -r
+holds disk1
+cache_is sh sh/b1.txt sh/b2.txt sh/c1.txt sh/c2.txt sh/e.txt sh/y.txt sh/z.txt
+check 'the pairs are links' '3 pairs' "$(find /mnt/cache/sh -type f -links 2 -printf '%i\n' | sort | uniq -c | awk '$1 == 2 { n++ } END { print n + 0, "pairs" }')"
+log_lacks 'No such file'
 
 scripts_case 'Test Mode with a disk being emptied: nothing moves off it, the log says what would, and both scripts run' testmode yes
 emptying

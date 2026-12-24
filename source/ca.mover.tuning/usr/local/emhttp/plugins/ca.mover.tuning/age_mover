@@ -238,13 +238,40 @@ moverProgressSetting() {
 # Variables from unraid mover.old empty() function
 DEBUGGING=""
 CFGPATH="/boot/config/shares"
+# move FOLDER: hands Unraid's move what is under FOLDER, an entry a call, until a soft stop; a hardlinked file's names there
+# go in one call, as Unraid's move links only those it gets together
 move() {
+    local path key
     local -a snap
-    # outside the pipes: a warning written inside one would reach move as a name
+    local -A names=()
+    # outside the walks: a warning written inside one would reach move as a name
     zfsSnapdirPrunes snap "$1"
-    walkDeepFirst snap "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+    while IFS= read -r path; do
+        [ ! -e "$SOFTSTOPFILE" ] || return
+        # gone since the walk read it, as a name that went with another of its file
+        key=$(stat -c '%d:%i:%h' -- "$path" 2>/dev/null) || continue
+        # a folder's count is of its subfolders
+        if [ "${key##*:}" -gt 1 ] && { [ -L "$path" ] || [ ! -d "$path" ]; }; then
+            # not listed yet, or a link was made or removed since
+            [ -n "${names[$key]+set}" ] || listHardlinks "$1"
+            # its file has had its turn
+            [ -n "${names[$key]}" ] || continue
+            path=${names[$key]%$'\n'}
+            names[$key]=""
+        fi
+        printf '%s\n' "$path" | /usr/libexec/unraid/move $DEBUGGING
+    done < <(walkDeepFirst snap "$1" 2>/dev/null)
     # second pass to clean up leftover empty directories
     walkDeepFirst snap -d "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+}
+
+# for move: names gets the names of each hardlinked file under folder $1, a line each, by its device:inode:link count
+listHardlinks() {
+    local entry
+    names=()
+    while IFS= read -r -d '' entry; do
+        names[${entry%%/*}]+=/${entry#*/}$'\n'
+    done < <(find "$1" "${snap[@]}" ! -type d -links +1 -printf '%D:%i:%n%p\0' 2>/dev/null)
 }
 
 # Detect execution method: MOVER_RUN_METHOD when the launcher names it, else the
@@ -1181,7 +1208,7 @@ unraid_empty_disks() {
     EMPTYING=$(grep '^shareUserEmptying=' /boot/config/share.cfg | cut -d'"' -f2)
     if [ -z "$EMPTYING" ]; then
         mvDebuglogger "No disks configured in shareUserEmptying - skipping unraid_empty_disks()" "Empty Disks"
-    # a soft stop moves nothing more; one asked during the step ends it before the next share folder
+    # a soft stop moves nothing more; one asked during the step ends it once the file in hand is done
     elif [ -e "$SOFTSTOPFILE" ]; then
         mvDebuglogger "Soft stop requested - skipping unraid_empty_disks()" "Empty Disks"
     elif [ "$TESTMODE" = "yes" ]; then
@@ -1195,14 +1222,11 @@ unraid_empty_disks() {
             [ -z "$DISK" ] && continue
             # we can only empty share directories
             for SHAREPATH in /mnt/"$DISK"/*; do
-                if [ -e "$SOFTSTOPFILE" ]; then
-                    mvDebuglogger "Soft stop requested - leaving unraid_empty_disks()" "Empty Disks"
-                    break 2
-                fi
                 SHARE=$(basename "$SHAREPATH")
                 if [[ -d "$SHAREPATH" && -f "$CFGPATH/$SHARE.cfg" ]]; then
                     move "$SHAREPATH"
                 fi
+                ! softStopAsked || break 2
             done
 
             # output list of files which could not be moved

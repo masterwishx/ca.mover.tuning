@@ -25,7 +25,7 @@ if ($moverTuningProgressOn === true) {
     'stopping' => _('Stopping'),
     'stopHint' => _('Stop Mover Tuning without cutting off a file'),
     'stopTitle' => _('Stop Mover Tuning?'),
-    'stopText' => _('The run ends once the current file is done, or the current share folder while it empties a disk. Nothing else is moved until the next scheduled run or a cache watchdog trigger.'),
+    'stopText' => _('The run ends once the current file is done and the after script, if you set one, has run. Nothing else is moved until the next scheduled run or a cache watchdog trigger.'),
     'cancel' => _('Cancel'),
   ];
   $language = $moverTuningUnraidLanguage;
