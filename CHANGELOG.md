@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- README: Stop during the run before a per-share or forced move (fc540b9)
+- feat: Stop button for a Mover Tuning run
+- Start no cache watchdog run for an hour after a stop (a9a9ae2)
+- Use up Run once when the moves are done, even if a later step is stopped (b35675a)
+- End a soft stop after the current file while a disk is emptied, not after the share folder (77ab867)
+
 ## 2026.12.18a (beta)
 
 - feat: A notification with one problem names it ("1 problem: /mnt/fast is not mounted: its shares were skipped."), as Unraid's bell shows only that line. (chodeus)
