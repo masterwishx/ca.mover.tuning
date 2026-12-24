@@ -37,6 +37,8 @@ $movingSaved = (int)($cfg['movingThreshold'] ?? 0);
 // per-pool state written by age_mover watchdog()
 $watchdogBackoff = [];
 $watchdogStates = glob("/var/run/mover.watchdog.*");
+// after a stop it starts no run before this file's time (watchdog_hold)
+$watchdogFrom = is_file("/var/run/mover.watchdog_from") === true ? (int)filemtime("/var/run/mover.watchdog_from") : 0;
 if ($cfg['watchdog'] === "yes" && $watchdogStates !== false) {
   foreach ($watchdogStates as $stateFile) {
     $state = parse_ini_file($stateFile);
@@ -45,9 +47,9 @@ if ($cfg['watchdog'] === "yes" && $watchdogStates !== false) {
     }
     $after = htmlspecialchars($state['after'] ?? "") . "%";
     $earlyBy = $state['earlyby'] ?? "";
-    $earlyFrom = (int)($state['earlyfrom'] ?? 0);
+    $earlyFrom = max((int)($state['earlyfrom'] ?? 0), $watchdogFrom);
     $pool = htmlspecialchars(substr($stateFile, strlen("/var/run/mover.watchdog.")));
-    $nextAt = (int)($state['next'] ?? 0);
+    $nextAt = max((int)($state['next'] ?? 0), $watchdogFrom);
     $next = my_time($nextAt);
     if (ctype_digit($earlyBy) === false || $earlyFrom >= $nextAt) {
       $watchdogBackoff[] = sprintf(_('Backing off: %s still %s after last run. Next try %s.'), $pool, $after, $next);
@@ -625,7 +627,7 @@ _(Cache watchdog)_:
 
 <blockquote class="inline_help">
 :mover_tune_watchdog_plug:
-<p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool, with one notification. It also runs during a parity check or disk rebuild.</p>
+<p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool and not within an hour after you stop a run, with one notification. It also runs during a parity check or disk rebuild.</p>
 <p>It is a safety net, so keep the schedule on.</p>
 <p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. The wait resets once the pool drops below the trigger level.</p>
 <p>If the pool keeps filling during the wait, the watchdog runs sooner: once new files take up half of the space its last run left free, or 5% of the pool if that is less, but not within an hour of that run. The status under <strong>Watchdog trigger level</strong> shows how much more must arrive first.</p>

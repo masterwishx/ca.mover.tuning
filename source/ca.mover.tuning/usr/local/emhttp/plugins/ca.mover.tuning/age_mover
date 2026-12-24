@@ -40,6 +40,8 @@
 # operation continues on to the next file.
 
 WATCHDOGSTAMP="/var/run/mover.watchdog"
+# the cache watchdog starts no run before this file's time (watchdog_hold), which Mover.tuning.page reads too
+WATCHDOGFROM="/var/run/mover.watchdog_from"
 # the Pause button: the run holds while it exists
 PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
@@ -5470,7 +5472,10 @@ runExit() {
     trap '' HUP INT TERM
     restore_turbo
     runOnceReset
-    [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
+    if [ -n "$TOTALS_DUE" ]; then
+        watchdog_hold
+        runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
+    fi
     runAfterScript
     dropRunFiles
 }
@@ -5700,6 +5705,7 @@ runAfterSteps() {
 closeRun() {
     last_restore_turbo
     mvlogger "Cleaning lock and stop files"
+    [ ! -e "$SOFTSTOPFILE" ] || watchdog_hold
     # under with_scripts (movesynced) a soft stop is the chain's: with_scripts reads it, then removes it at its end
     syncedPass || rm -f "$SOFTSTOPFILE"
     dropRunFiles
@@ -5970,6 +5976,7 @@ stop() {
         echo "mover: not running"
         exit 0
     fi
+    watchdog_hold
     # with_scripts ends its step in hand, starts no move and runs its after script; a run outside it is signalled here
     [ -z "$holder" ] || kill -TERM "$holder"
     if [ -n "$pid" ] && ! { [ -n "$holder" ] && descends_from "$pid" "$holder"; }; then
@@ -5996,24 +6003,23 @@ stop() {
 
 softstop() {
     echo "Soft Stop Requested"
-    # between with_scripts' steps: it starts no move, then runs its after script
-    if ! moverRunning && heldByScripts; then
-        touch "$SOFTSTOPFILE"
-        exit
-    fi
-    if ! moverRunning; then
+    if moverRunning; then
+        # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
+        if ! isTuningPid "$(moverPid)"; then
+            echo "mover: only a Mover Tuning run can be soft stopped"
+            exit 1
+        fi
+    # between with_scripts' steps no run is there: it starts no move, then runs its after script
+    elif ! heldByScripts; then
         echo "mover: not running"
         exit 0
     fi
-    # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
-    if ! isTuningPid "$(moverPid)"; then
-        echo "mover: only a Mover Tuning run can be soft stopped"
-        exit 1
-    fi
     touch "$SOFTSTOPFILE"
+    # closeRun starts the hour again at the run's end
+    watchdog_hold
     # a paused run goes on to finish its current file, then stops
     rm -f "$PAUSEFILE"
-    runGoesOn "$(moverPid)"
+    ! moverRunning || runGoesOn "$(moverPid)"
     exit
 }
 
@@ -6161,6 +6167,12 @@ watchdog_early_bytes() {
     [ "$step" -gt 0 ] && echo $(($1 + step))
 }
 
+# after a stop: the watchdog starts no run for the next hour
+watchdog_hold() { touch -d '1 hour' "$WATCHDOGFROM"; }
+
+# the time (epoch) from which the watchdog may start a run, 0 with no stop since the server started
+watchdog_from() { stat -c %Y "$WATCHDOGFROM" 2>/dev/null || echo 0; }
+
 # Succeeds when, at $2 bytes used and time $3, state file $1's early level is reached and its earlyfrom has come
 watchdog_early_due() {
     local early from
@@ -6172,7 +6184,7 @@ watchdog_early_due() {
 # Cache watchdog, run by cron every 5 minutes (updateCron.php): starts a run between scheduled runs when the
 # primary pool of a cache:yes share reaches watchdogThreshold. Must stay silent and cheap when there is nothing to do.
 watchdog() {
-    local threshold global moving override share pool level state now next early cooldown first=""
+    local threshold global moving override share pool level state now next early cooldown from stopped first=""
     local -A pools=() used=() due=() backoff=()
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" watchdog)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
@@ -6246,6 +6258,8 @@ watchdog() {
         exit 0
     fi
     [ -n "$first" ] || exit 0
+    from=$(watchdog_from)
+    [ "$now" -ge "$from" ] || exit 0
     # mover.php decides whether the run may start (a run already active; a parity check stops only scheduled runs), so announce and start the
     # cooldown only once this launch's run holds the pid file, as mover.php's own runMover waits for it
     /usr/local/emhttp/plugins/ca.mover.tuning/mover.php watchdog start &
@@ -6294,6 +6308,12 @@ watchdog() {
     done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" testmode)" = yes ] && exit 0
+    # nor does one that a stop ended
+    stopped=$(watchdog_from)
+    if [ "$stopped" -gt "$from" ]; then
+        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: the run was stopped, so the watchdog starts no other before $(date -d "@$stopped" +%H:%M)."
+        exit 0
+    fi
     # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day; one it cannot
     # measure keeps its state as the run's start wrote it, and the refresh above if it is backing off
     for pool in "${!due[@]}"; do

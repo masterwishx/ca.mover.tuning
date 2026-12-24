@@ -11,6 +11,8 @@ PIDF=/var/run/mover.pid
 HOLD=/var/run/mover.with_scripts.pid
 SOFT=$(sed -n 's/^SOFTSTOPFILE="\(.*\)"$/\1/p' "$PLUGIN/cfg.sh")
 [ -n "$SOFT" ] || { echo "test_scripts.sh: no SOFTSTOPFILE read from $PLUGIN/cfg.sh" >&2; exit 2; }
+WDFROM=$(sed -n 's/^WATCHDOGFROM="\(.*\)"$/\1/p' "$AM")
+[ -n "$WDFROM" ] || { echo "test_scripts.sh: no WATCHDOGFROM read from $AM" >&2; exit 2; }
 # plain_logger: a logger that notes each message in $T/syslog
 plain_logger() {
     cat >"$T/bin/logger" <<EOF
@@ -32,10 +34,10 @@ script() {
     chmod 755 "$T/scripts/$1"
 }
 # cleared <case> [key value]...: share sh, cache:yes and moved whatever its pool's use, a.txt and b.txt on its pool, and
-# both scripts; no syslog line, script note, log, soft stop or stop output
+# both scripts; no syslog line, script note, log, soft stop, hold of the cache watchdog or stop output
 cleared() {
     share "$@" movingThreshold 0 freeingThreshold 0 loggingFolder "$T/logs"
-    rm -rf "$T/syslog" "$RAN" "$T/logs" "$T/bin/rsync" "$SOFT" "$NOTIFY_LOG" "$T/stop.out" "$T/start.out" "$T/start.rc"
+    rm -rf "$T/syslog" "$RAN" "$T/logs" "$T/bin/rsync" "$SOFT" "$WDFROM" "$NOTIFY_LOG" "$T/stop.out" "$T/start.out" "$T/start.rc"
     hash -r
     script before
     script after
@@ -67,6 +69,11 @@ one_left() { check "one file is still on the pool" 1 "$(find /mnt/cache/sh -type
 on_disk1() { check "files left on the disk being emptied: $1" "$1" "$(find /mnt/disk1 -type f | wc -l)"; }
 one_inode() { check "$1 files on the pool are one file of $1 links" "$1 1" "$(find /mnt/cache/sh -type f -links "$1" -printf '%i\n' | awk '{ n++; if (!s[$1]++) f++ } END { print n + 0, f + 0 }')"; }
 run_once() { check "Move misplaced files, set to Run once, is $1 after the run" "$1" "$(cfg_read "$CFG" rebalanceShares)"; }
+# held <yes|no>: whether the cache watchdog starts no run for an hour, counted from less than a minute ago
+held() {
+    local left=$(($(stat -c %Y "$WDFROM" 2>/dev/null || echo 0) - $(date +%s)))
+    check "the cache watchdog is held for an hour: $1" "$1" "$( ((left > 3540 && left <= 3600)) && echo yes || echo no)"
+}
 
 scripts_case 'a soft stop during the moves: the after script still runs while the pid file names the run, no disk is emptied, and Run once stays' \
     rebalanceShares run-once
@@ -80,6 +87,7 @@ log_has "Launching after script: $AFTER"
 one_left
 holds disk1 sh sh/e.txt
 run_once run-once
+held yes
 gone "$PIDF"
 
 scripts_case 'a run with a disk being emptied: its share folders move off it, the names of a hardlinked file as links, and both scripts run' \
@@ -99,6 +107,7 @@ cache_is sh sh/a sh/a/1.txt sh/b sh/b/2.txt "sh/b/a [b] \$x.txt" sh/b/l2 sh/e.tx
 one_inode 3
 check 'the symlinks on the pool are one inode' 1 "$(find /mnt/cache/sh -type l -links 2 -printf '%i\n' | sort -u | wc -l)"
 run_once no
+held no
 
 scripts_case 'a soft stop asked while a disk is emptied: the file in hand moves, the rest stays, the after script runs, and Run once is used up' \
     rebalanceShares run-once
@@ -114,6 +123,7 @@ on_disk1 4
 log_count 1 'Soft Stopping requested'
 log_lacks 'Not moved'
 run_once no
+held yes
 
 scripts_case 'a stop of the run alone while a disk is emptied: nothing moves after the file in hand, and the after script runs'
 emptying
@@ -126,6 +136,7 @@ for _ in $(seq 50); do pgrep -f "unraid/move|$T/move.real" >/dev/null || break; 
 move_unhook
 ran "before $RUN" "after $RUN"
 on_disk1 3
+held yes
 
 # the walk in reverse order of names, so the first file handed over is z.txt, with its link y.txt
 scripts_case 'files linked and unlinked while a disk is emptied: each file moves with the names it has by then'
@@ -160,6 +171,7 @@ rm -f "$T/bin/touch" "$T/dated"
 hash -r
 array_is sh sh/a.txt sh/b.txt sh/d sh/d/c.txt
 run_once no
+held yes
 
 # cleaning_up <command>: mdcmd runs it, once, as the run puts the write method back, the last step of its clean-up after the moves
 cleaning_up() {
@@ -182,6 +194,7 @@ stopped
 there "$T/cleaning.run"
 array_is sh sh/a.txt sh/b.txt
 run_once no
+held yes
 gone "$PIDF"
 rm -f /usr/local/sbin/mdcmd "$T/cleaning.run"
 
@@ -190,6 +203,7 @@ script after "touch $(printf %q "$SOFT")"
 start_run
 ended 0
 run_once no
+held yes
 
 scripts_case 'Run once is used up by a run with nothing to move' rebalanceShares run-once
 rm /mnt/cache/sh/a.txt /mnt/cache/sh/b.txt
@@ -221,6 +235,7 @@ log_has "Launching after script: $AFTER"
 cache_is sh sh/a.txt sh/b.txt
 check "one file reached the array" 1 "$(find /mnt/user0/sh -type f 2>/dev/null | wc -l)"
 run_once run-once
+held yes
 gone "$PIDF"
 
 scripts_case "the plugin's stop during the before script: the after script runs, and nothing moves"
@@ -267,6 +282,7 @@ ended 143 Terminated
 # past the command's 3 s
 sleep 4
 ran "before $RUN" "after $RUN"
+held yes
 gone "$PIDF"
 
 scripts_case "the plugin's stop during the before script, whose worker cleans up for 3 s on a TERM after the script has ended: the after script starts once the worker has ended"
@@ -316,6 +332,7 @@ start_run
 ended 5
 log_has 'Fatal error: cache not present, or only cache present, and less than 2 pools set up.'
 ran
+held no
 gone "$PIDF"
 
 # with_scripts <exit status> [line]: with_scripts with the per-share Move of sh, its scripts from the environment; its output
@@ -344,6 +361,7 @@ started_refused
 ran 'before ' 'after '
 array_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]}"
+held no
 gone "$HOLD"
 
 cleared 'with_scripts: a Mover Tuning run started during its after script does not start' yes
@@ -429,6 +447,7 @@ ran 'before ' 'after '
 cache_is sh sh/a.txt sh/b.txt
 syslog_is "Launching before script: $BEFORE" 'Before script finished with result: 143' 'Mover Tuning: the move did not start: it was stopped' \
     "${SCRIPTS_LOG[@]:2}"
+held yes
 gone "$HOLD"
 
 # the move's stand-in takes the pid file, as Unraid's mover does, notes each TERM it gets, and ends some 2 s after the first
@@ -494,6 +513,7 @@ stop_out 'Soft Stop Requested'
 ran 'before ' 'after '
 cache_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]:0:2}" 'Mover Tuning: the move did not start: a soft stop was asked' "${SCRIPTS_LOG[@]:2}"
+held yes
 gone "$SOFT"
 gone "$HOLD"
 
@@ -583,6 +603,7 @@ cleared "with_scripts: a soft stop as share_mover's own forgetrecord loads: no m
 printf 'bash %q softstop >%q 2>&1\n' "$AM" "$T/stop.out" >"$T/hook.forget"
 DIRECT=1 with_scripts 1
 stop_out 'Soft Stop Requested'
+held yes
 ran 'before ' 'after '
 cache_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]:0:2}" 'Mover Tuning: the move did not start: a soft stop was asked for' 'The move exited 1' "${SCRIPTS_LOG[@]:2}"
@@ -627,6 +648,7 @@ ran 'before ' 'after '
 syslog_is "${SCRIPTS_LOG[@]:0:2}" "Mover Tuning: the run before Unraid's move was soft stopped" \
     'The move did not start: the Mover Tuning run before it, for the shares that synchronize, exited 1' "${SCRIPTS_LOG[@]:2}"
 check 'mdcmd failed once, then the run tried again' yes "$([ -e "$T/mdcmd.failed" ] && echo yes)"
+held yes
 gone "$SOFT"
 rm -f /usr/local/sbin/mdcmd "$T/mdcmd.failed"
 
@@ -652,6 +674,7 @@ check 'status' 'mover: not running' "$(bash "$AM" status 2>&1)"
 check 'stop' 'mover: not running' "$(bash "$AM" stop 2>&1)"
 check 'softstop' "$(printf '%s\n' 'Soft Stop Requested' 'mover: not running')" "$(bash "$AM" softstop 2>&1)"
 gone "$SOFT"
+held no
 alive 'the process the hold names' "$!" yes
 kill $!
 wait $! 2>/dev/null
@@ -962,6 +985,8 @@ press nonsense
 check 'an unknown action asks for nothing' '"stoppable":true "stopping":false' "$(progress)"
 press softstop
 check 'pressed, it shows as stopping' '"stoppable":true "stopping":true' "$(progress)"
+# from the press on: with_scripts' forgetrecord, which holds the pid file too, ends without closeRun
+held yes
 gone /var/run/mover.pause
 alive 'the run, which ends itself' "$RUN" yes
 { pkill -P "$RUN"; kill "$RUN"; wait "$RUN"; } 2>/dev/null
@@ -973,10 +998,11 @@ echo $! >"$PIDF"
 check 'Stop is not offered' '"stoppable":false "stopping":false' "$(progress)"
 press softstop
 gone "$SOFT"
+held no
 kill $!
 wait $! 2>/dev/null
 
-rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /usr/local/emhttp/state /etc/unraid-version "$PIDF" "$PIDF.lock" "$HOLD" "$SOFT" "$T/scripts" \
+rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /usr/local/emhttp/state /etc/unraid-version "$PIDF" "$PIDF.lock" "$HOLD" "$SOFT" "$WDFROM" "$T/scripts" \
     "$T/bin/logger" "$T/bin/rsync" "$T/logs" "$T/stop.out" "$T/start.out" "$T/start.rc" "$T/before.pid" "$T/child.pid" "$T/move.pid" "$T/terms" \
     "$T/started"
 finish

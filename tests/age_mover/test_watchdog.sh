@@ -1,10 +1,9 @@
 #!/bin/bash
 # shellcheck disable=SC2034
 . "$(dirname "$0")/lib.sh"
-if ! awk '$5 ~ "^/(usr|var)/local(/|$)" || $5 ~ "^/(usr|var)$" { exit 1 }' /proc/self/mountinfo; then
-    echo "test_watchdog.sh writes Unraid's paths and one is a mount here: start it with tests/age_mover/run.sh" >&2
-    exit 2
-fi
+unraid_paths
+PHP=${MT_PHP:-$(command -v php)}
+[ -n "$PHP" ] || { echo "test_watchdog.sh: php is missing" >&2; exit 2; }
 
 # T outlives a run: a temporary state an earlier run left must not fail this one
 rm -f "$T"/.wd*
@@ -43,6 +42,7 @@ cat >"$MOVER_PHP" <<'EOF'
 #!/bin/bash
 echo $$ >"$PIDFILE"
 echo run >>"$WD_RUNS"
+[ -z "$WD_STOP" ] || watchdog_hold
 for f in "$WD_USAGE_AFTER".*; do
     [ -e "$f" ] && mv -f "$f" "$WD_USAGE.${f##*.}"
 done
@@ -66,6 +66,9 @@ chmod 755 "$T/bin/logger"
 echo 'mdState="STARTED"' >/var/local/emhttp/var.ini
 
 WATCHDOGSTAMP=$T/wd CFGPATH=$T/shares LOGLEVEL=1
+# WD_STOP=1: a stop ends the run mover.php starts
+export -f watchdog_hold
+export WATCHDOGFROM WD_STOP=""
 export PIDFILE WD_RUNS=$T/wd_runs WD_USAGE=$T/wd_usage WD_USAGE_AFTER=$T/wd_usage_after WD_STAMP=$WATCHDOGSTAMP \
     WD_DURING=$T/wd_during WD_SYSLOG=$T/syslog
 # usage in per mille; the % is rounded up, as df rounds it
@@ -91,7 +94,7 @@ watchdog_case() {
     local name=$1 testmode=${2:-no}
     shift $(($# < 2 ? $# : 2))
     begin "$name" watchdog yes watchdogThreshold 90 notify no testmode "$testmode" "$@"
-    rm -f "$WATCHDOGSTAMP".* "$WD_USAGE".* "$WD_USAGE_AFTER".* "$WD_DURING".* "$T/shares"/*.cfg \
+    rm -f "$WATCHDOGSTAMP".* "$WATCHDOGFROM" "$WD_USAGE".* "$WD_USAGE_AFTER".* "$WD_DURING".* "$T/shares"/*.cfg \
         "$MOVERTUNING_OVERRIDE_CFGFOLDER"/*.cfg "$PIDFILE"
     mkdir -p /mnt/other
 }
@@ -118,6 +121,33 @@ check "during that run the page still reads what the last run left" "97 30000000
     "$(during_run cache after) $(during_run cache earlyby) $(during_run cache earlyfrom)"
 check "the cooldown doubled" 14400 "$(state_of cache cooldown)"
 check "the next early level is half the free space this run left" 15000000000 "$(state_of cache earlyby)"
+
+watchdog_case "a run that a stop ended: the pool does not back off, and no run starts for an hour, though the pool's own hour is over"
+share_on cache
+pool_at cache 970
+WD_STOP=1 check_watchdog
+check "one run started" 1 "$(runs)"
+check "the pool does not back off" no "$(state_of cache backoff)"
+syslog_has "Cache watchdog: the run was stopped, so the watchdog starts no other before $(date -r "$WATCHDOGFROM" +%H:%M)."
+syslog_lacks "cannot be moved now"
+rm -f "$WATCHDOGSTAMP.cache"
+check_watchdog
+check "within the hour, no run" 0 "$(runs)"
+check "and the syslog says nothing" "" "$(cat "$T/syslog" 2>/dev/null)"
+touch -d '1 second ago' "$WATCHDOGFROM"
+check_watchdog
+check "after the hour, a run" 1 "$(runs)"
+check "which backs the pool off, as no stop ended it" yes "$(state_of cache backoff)"
+
+watchdog_case "a stop ends the early run of a pool that backs off: its cooldown is not doubled"
+share_on cache
+backing_off cache 970 28800
+hour_passed cache
+pool_at cache 985
+WD_STOP=1 check_watchdog
+check "one run started" 1 "$(runs)"
+check "it backs off with the same cooldown, from what the run left" "yes 28800 99 15000000000" \
+    "$(state_of cache backoff) $(state_of cache cooldown) $(state_of cache after) $(state_of cache earlyby)"
 
 watchdog_case "a pool left at 99.0% tries again before it is full"
 share_on cache
@@ -402,6 +432,34 @@ wait "$stale" "$holder" 2>/dev/null
 rm -f "$PIDFILE" "$SCRIPTS_PIDFILE"
 
 check "no temporary file is left beside the states" "" "$(leftovers "${WATCHDOGSTAMP%/*}")"
+
+# page_line <next try, epoch>: the settings page's own line for a pool backing off with that next try, its hour over; a time as
+# @epoch. The functions write where the shipped age_mover does, and the page reads its own paths
+# shellcheck disable=SC2016,SC2028 # php expands its own variables and \n
+page_line() {
+    watchdog_set "$WATCHDOGSTAMP.cache" "$1" 28800 yes 90 97 "$(bytes 970)" $WD_SIZE
+    hour_passed cache
+    {
+        echo '<?php if (function_exists("_") === false) { function _($s) { return $s; } } function my_time($t) { return "@$t"; }
+            function my_scale($v, &$unit) { $unit = "B"; return $v; } $cfg = ["watchdog" => "yes"];'
+        sed -n '/^\$watchdogBackoff = \[\];$/,/^\$om = /{/^\$om = /!p}' "$PLUGIN/Mover.tuning.page"
+        echo 'echo implode("\n", $watchdogBackoff);'
+    } >"$T/page.php"
+    "$PHP" "$T/page.php" 2>&1
+}
+watchdog_case "the settings page's next try for a pool that backs off, with and without a stop"
+eval "$(grep '^WATCHDOG[A-Z]*=' "$AM")"
+rm -f "$WATCHDOGSTAMP".* "$WATCHDOGFROM"
+now=$(date +%s)
+line='Backing off: cache still 97% after last run. Next try'
+check "no stop" "$line @$((now + 9000)), or sooner once it holds 30000000000 B more." "$(page_line $((now + 9000)))"
+watchdog_hold
+held=$(stat -c %Y "$WATCHDOGFROM")
+check "a stop: the early try waits for the hour" "$line @$((now + 9000)), or from @$held once it holds 30000000000 B more." \
+    "$(page_line $((now + 9000)))"
+check "a stop, and the next try within the hour: it waits too" "$line @$held." "$(page_line $((now + 60)))"
+rm -f "$WATCHDOGSTAMP".* "$WATCHDOGFROM" "$T/page.php"
+
 # run.sh keeps $T for the next test file: the share loop there would take these shares
 rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini "$T/shares"/*.cfg
 finish
