@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
+- fix: Stop while disks are emptied now ends the run after the current file, not after the whole share folder. (chodeus)
+- fix: A Run once setting resets when its work is done, even if you stop the run in a later step. (chodeus)
+- fix: After you stop a run, the cache watchdog waits an hour before it starts another. (chodeus)
+
 ## 2026.12.18a (beta)
 
 - feat: A notification with one problem names it ("1 problem: /mnt/fast is not mounted: its shares were skipped."), as Unraid's bell shows only that line. (chodeus)
