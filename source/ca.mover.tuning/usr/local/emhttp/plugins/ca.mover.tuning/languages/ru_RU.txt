@@ -200,7 +200,7 @@ Starting with Unraid 721, Mover Tuning plugin behavior has changed=Начина�
 Start Mover Tuning=Запустить Mover Tuning
 Stop=Остановить
 Stop Mover Tuning=Остановить Mover Tuning?
-Stop Mover Tuning once the current file is done=Остановить Mover Tuning после завершения текущего файла
+Stop Mover Tuning without cutting off a file=Остановить Mover Tuning, не прерывая перемещение файла
 Stopping=Останавливается
 Summary=Сводка
 Sync files based on maximum size=Синхронизировать файлы на основе максимального размера
@@ -213,7 +213,7 @@ The saved freeing threshold is %1, above the moving threshold of %2 The mover st
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=Сохранённый порог перемещения всех — %1, на уровне или ниже порога перемещения %2. Как только пул превышает %1, всё на cache:yes перемещается, список пропусков и фильтры игнорируются. Эта страница показывает %3, и сохранение установит это значение.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=Глобальный порог «Переместить всё» %1 не выше порога перемещения этой шары (%2), поэтому всё на этой шаре перемещается начиная с %1.
 The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=Перемещение не запущено: не удаётся удалить %s, а с этим файлом последующий запуск Mover Tuning может удалить файл, который перемещение поместит во вторичное хранилище. Удалите его, затем снова запустите перемещение.
-The run ends once the current file is done Files it has not moved yet stay where they are until the next run=Запуск завершится после текущего файла. Ещё не перемещённые файлы останутся на месте до следующего запуска.
+The run ends once the current file is done, or the current share folder while it empties a disk Nothing else is moved until the next scheduled run or a cache watchdog trigger=Запуск завершится после текущего файла, а при освобождении диска — после папки текущего общего ресурса. До следующего запуска по расписанию или срабатывания наблюдения за кэшем больше ничего не перемещается.
 Top Folder=Верхняя папка
 Transfer complete=Перенос завершён
 Unknown=Неизвестно

@@ -202,7 +202,7 @@ Starting with Unraid 721, Mover Tuning plugin behavior has changed=Starting with
 Start Mover Tuning=
 Stop=
 Stop Mover Tuning=Stop Mover Tuning?
-Stop Mover Tuning once the current file is done=
+Stop Mover Tuning without cutting off a file=
 Stopping=
 Summary=
 Sync files based on maximum size=
@@ -215,7 +215,7 @@ The saved freeing threshold is %1, above the moving threshold of %2 The mover st
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=The saved Move All threshold is %1, at or below the moving threshold of %2. Once the pool is above %1, everything on cache:yes shares moves, skip list and filters ignored. This page now shows %3, and saving will store that.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1.
 The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again.
-The run ends once the current file is done Files it has not moved yet stay where they are until the next run=The run ends once the current file is done. Files it has not moved yet stay where they are until the next run.
+The run ends once the current file is done, or the current share folder while it empties a disk Nothing else is moved until the next scheduled run or a cache watchdog trigger=The run ends once the current file is done, or the current share folder while it empties a disk. Nothing else is moved until the next scheduled run or a cache watchdog trigger.
 Top Folder=
 Transfer complete=
 Unknown=
