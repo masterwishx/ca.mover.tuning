@@ -47,6 +47,23 @@ check "a share right after /./ is kept, one with a space too; the names below it
     "$(cat "$T/zipped/PLUGIN/Logs/Mover_tuning_2026-12-03.log.txt" 2>&1)"
 rm -rf /boot/config/shares
 
+if [ "${AGE_MOVER_DEBUG:-0}" = 2 ]; then
+    begin "the debug log's find command for a share with an ignored folder" filelistf yes filelistv "$T/skip.txt" movingThreshold 0
+    mk cache 'sh/Private "x" [1]/in.txt' sh/a.txt
+    echo '/mnt/user/sh/Private "x" [1]' >"$T/skip.txt"
+    planned 'shareUseCache="yes"\nshareCachePool="cache"' 'keep on primary|/mnt/cache|none|sh/Private "x" [1]/*
+keep on primary|/mnt/cache|none|sh/ ignored files
+move from primary|/mnt/cache|/mnt/user0|sh/a.txt'
+    cp "$T/plan.dlog" /mnt/user/logs/ca.mover.tuning/Mover_debug_2026-12-03.log
+    mkdir -p /boot/config/shares && touch /boot/config/shares/sh.cfg
+    timeout 120 "$PLUGIN/debug_mover" >"$T/debug.out" 2>&1
+    packed=$(cat "$T/zipped/PLUGIN/Logs/Mover_debug_2026-12-03.log.txt" 2>&1)
+    check "the package has it, its share kept and the ignored folder dashed" 1 \
+        "$(grep -F 'Find cmd: "find" "/mnt/cache/sh" ' <<<"$packed" | grep -cE '"-path" "/mnt/cache/sh/-+" "-not" "-path" "/mnt/cache/sh/-+/-"')"
+    check "no line of the log names the folder" 0 "$(grep -c Private <<<"$packed")"
+    rm -rf /boot/config/shares /mnt/user/logs/ca.mover.tuning/Mover_debug_2026-12-03.log "$T/skip.txt"
+fi
+
 CASE='filelistv = " /mnt/user/My Files/skip.txt ": one path, spaces inside it and around it, as age_mover reads it'
 cp "$PLUGIN/default.cfg" "$CFG"
 sed -i 's|^filelistv=.*|filelistv=" /mnt/user/My Files/skip.txt "|' "$CFG"

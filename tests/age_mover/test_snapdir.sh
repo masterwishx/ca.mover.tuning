@@ -20,8 +20,8 @@ cache_is sh sh/.zfs sh/.zfs/snapshot sh/.zfs/snapshot/s1 sh/.zfs/snapshot/s1/a.t
     sh/c/.zfs/snapshot/s1 sh/c/.zfs/snapshot/s1/b.txt
 array_is sh sh/a.txt
 if debug2; then
-    plan_dlog_has '-path /mnt/cache/sh/.zfs -prune -o'
-    plan_dlog_has '-path /mnt/cache/sh/c/.zfs -prune -o'
+    plan_dlog_has '"-path" "/mnt/cache/sh/.zfs" "-prune" "-o"'
+    plan_dlog_has '"-path" "/mnt/cache/sh/c/.zfs" "-prune" "-o"'
     plan_dlog_lacks 's1/.zfs'
 fi
 
@@ -31,7 +31,7 @@ printf '%s\n' /mnt/cache >"$T/zfs"
 planned "$yes" "move from primary|/mnt/cache|/mnt/user0|sh/.zfs/k.txt"
 array_is sh sh/.zfs sh/.zfs/k.txt
 
-# find -path takes a glob, and the share loop's walk is eval'd
+# find -path takes a glob
 c='c d[1]\x'
 begin "a child dataset whose mountpoint holds a space, a [ and a \\: its snapshots are left out too" "${MOVE[@]}"
 mk cache "sh/$c/b.txt" "sh/$c/.zfs/snapshot/s1/b.txt"
