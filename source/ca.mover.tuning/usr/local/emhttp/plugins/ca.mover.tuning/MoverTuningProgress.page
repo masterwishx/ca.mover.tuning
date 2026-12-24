@@ -2,7 +2,7 @@ Menu="Buttons"
 Link="nav-user"
 ---
 <?php
-// Progress rows and the Pause button under the Move button on Main, and by Move now on the Mover Tuning tab (7.2.1 and later).
+// Progress rows and the Pause and Stop buttons under the Move button on Main, and by Move now on the Mover Tuning tab (7.2.1 and later).
 // From Unraid 7.4 Main has its own rows, which age_mover's status file feeds, so Main gets the rows only before 7.4.
 $moverTuningProgressPage = $myPage['name'] ?? '';
 $moverTuningProgressOn = $moverTuningProgressPage === 'Scheduler' || $moverTuningProgressPage === 'Main';
@@ -21,11 +21,18 @@ if ($moverTuningProgressOn === true) {
     'pause' => _('Pause'),
     'resume' => _('Resume'),
     'pauseHint' => _('Pause moving files until Resume, the next scheduled run or a cache watchdog trigger'),
+    'stop' => _('Stop'),
+    'stopping' => _('Stopping'),
+    'stopHint' => _('Stop Mover Tuning without cutting off a file'),
+    'stopTitle' => _('Stop Mover Tuning?'),
+    'stopText' => _('The run ends once the current file is done, or the current share folder while it empties a disk. Nothing else is moved until the next scheduled run or a cache watchdog trigger.'),
+    'cancel' => _('Cancel'),
   ];
   $language = $moverTuningUnraidLanguage;
 }
 ?>
 <?if ($moverTuningProgressOn === true):?>
+<style>.mt-own-stop #mover-stop-button {display:none !important}</style>
 <script>
 $(function() {
   const text = <?=json_encode($moverTuningProgressText)?>;
@@ -45,8 +52,10 @@ $(function() {
   // Main: half the cell, as on 7.4; the tab: as wide as its dropdowns, which each release sizes differently
   const barWidth = () => onMain ? '50%' : ($('#StartTuneMoverBtn').closest('form').find('select:visible').first().outerWidth() || 300) + 'px';
   const pause = $(onMain ? '<input type="button">' : '<button type="button" class="button"></button>').hide();
-  move.after(pause);
+  const stop = $(onMain ? '<input type="button">' : '<button type="button" class="button"></button>').hide();
+  move.after(pause, stop);
   let sending = false;
+  let sendingStop = false;
   let running = false;
 
   // as Unraid 7.4's parity_list shows them: h:mm:ss, and one decimal in units of 1000
@@ -97,17 +106,50 @@ $(function() {
     }
   }
 
+  // for a Mover Tuning run at any step; it stays, disabled, until the run has ended. Where Unraid's Main has a Stop of its
+  // own (mover stop, which ends the run within 2 s), only this one shows for such a run
+  function showStop(reply) {
+    const stoppable = reply !== null && reply.stoppable === true;
+    stop.toggle(stoppable);
+    if (onMain === true) anchor.toggleClass('mt-own-stop', stoppable);
+    if (stoppable === false) return;
+    const label = reply.stopping === true ? text.stopping : text.stop;
+    stop.prop('disabled', sendingStop === true || reply.stopping === true).attr('title', text.stopHint);
+    if (onMain === true) {
+      stop.val(label);
+    } else {
+      stop.empty().append($('<i>').addClass('fa fa-stop'), document.createTextNode(' ' + label));
+    }
+  }
+
   // null when no run is going on
   function show(reply) {
     running = reply !== null;
     showRows(running === true ? reply.progress : null, running === true && reply.paused === true);
     showPause(reply);
+    showStop(reply);
   }
 
   pause.on('click', () => {
     sending = true;
     pause.prop('disabled', true);
     $.post('/plugins/ca.mover.tuning/moverPause.php', {action: pause.data('action')}).always(() => { sending = false; });
+  });
+
+  stop.on('click', () => {
+    swal({
+      title: text.stopTitle,
+      text: text.stopText,
+      type: 'warning',
+      showCancelButton: true,
+      confirmButtonText: text.stop,
+      cancelButtonText: text.cancel
+    }, confirmed => {
+      if (confirmed !== true) return;
+      sendingStop = true;
+      stop.prop('disabled', true);
+      $.post('/plugins/ca.mover.tuning/moverPause.php', {action: 'softstop'}).always(() => { sendingStop = false; });
+    });
   });
 
   function poll() {
