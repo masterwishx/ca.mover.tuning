@@ -39,9 +39,6 @@
 # If an error occurs in copying a file, the partial file, if present, is deleted and the
 # operation continues on to the next file.
 
-WATCHDOGSTAMP="/var/run/mover.watchdog"
-# the cache watchdog starts no run before this file's time (watchdog_hold), which Mover.tuning.page reads too
-WATCHDOGFROM="/var/run/mover.watchdog_from"
 # the Pause button: the run holds while it exists
 PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
@@ -6132,8 +6129,8 @@ descends_from() {
     return 1
 }
 
-# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page; the keys are those watchdog_set
-# writes. A pool backs off while runs leave it at or above its level.
+# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page and debug_mover; the keys are those
+# watchdog_set writes. A pool backs off while runs leave it at or above its level.
 watchdog_get() {
     grep "^$2=" "$1" 2>/dev/null | cut -d '"' -f 2
 }

@@ -448,7 +448,7 @@ page_line() {
     "$PHP" "$T/page.php" 2>&1
 }
 watchdog_case "the settings page's next try for a pool that backs off, with and without a stop"
-eval "$(grep '^WATCHDOG[A-Z]*=' "$AM")"
+eval "$(grep '^WATCHDOG[A-Z]*=' "$PLUGIN/cfg.sh")"
 rm -f "$WATCHDOGSTAMP".* "$WATCHDOGFROM"
 now=$(date +%s)
 line='Backing off: cache still 97% after last run. Next try'
