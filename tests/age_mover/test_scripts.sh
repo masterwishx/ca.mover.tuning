@@ -66,8 +66,10 @@ ran() { check "the scripts that ran, and the pid each found: ${*:-none}" "$( (($
 one_left() { check "one file is still on the pool" 1 "$(find /mnt/cache/sh -type f | wc -l)"; }
 on_disk1() { check "files left on the disk being emptied: $1" "$1" "$(find /mnt/disk1 -type f | wc -l)"; }
 one_inode() { check "$1 files on the pool are one file of $1 links" "$1 1" "$(find /mnt/cache/sh -type f -links "$1" -printf '%i\n' | awk '{ n++; if (!s[$1]++) f++ } END { print n + 0, f + 0 }')"; }
+run_once() { check "Move misplaced files, set to Run once, is $1 after the run" "$1" "$(cfg_read "$CFG" rebalanceShares)"; }
 
-scripts_case 'a soft stop during the moves: the after script still runs while the pid file names the run, and no disk is emptied'
+scripts_case 'a soft stop during the moves: the after script still runs while the pid file names the run, no disk is emptied, and Run once stays' \
+    rebalanceShares run-once
 emptying
 after_first_rsync "touch $SOFT"
 start_run
@@ -77,9 +79,11 @@ log_has 'Soft Stopping requested'
 log_has "Launching after script: $AFTER"
 one_left
 holds disk1 sh sh/e.txt
+run_once run-once
 gone "$PIDF"
 
-scripts_case 'a run with a disk being emptied: its share folders move off it, the names of a hardlinked file as links, and both scripts run'
+scripts_case 'a run with a disk being emptied: its share folders move off it, the names of a hardlinked file as links, and both scripts run' \
+    rebalanceShares run-once
 emptying
 mk disk1 sh/a/1.txt sh/b/2.txt
 ln /mnt/disk1/sh/a/1.txt /mnt/disk1/sh/z.txt
@@ -94,8 +98,10 @@ holds disk1
 cache_is sh sh/a sh/a/1.txt sh/b sh/b/2.txt "sh/b/a [b] \$x.txt" sh/b/l2 sh/e.txt sh/l1 sh/z.txt
 one_inode 3
 check 'the symlinks on the pool are one inode' 1 "$(find /mnt/cache/sh -type l -links 2 -printf '%i\n' | sort -u | wc -l)"
+run_once no
 
-scripts_case 'a soft stop asked while a disk is emptied: the file in hand moves, the rest stays, and the after script runs'
+scripts_case 'a soft stop asked while a disk is emptied: the file in hand moves, the rest stays, the after script runs, and Run once is used up' \
+    rebalanceShares run-once
 emptying
 printf '%s\n' 'shareUseCache="no"' >/boot/config/shares/sh2.cfg
 mk disk1 sh/f.txt sh/g.txt sh/d/h.txt sh2/i.txt
@@ -107,6 +113,7 @@ ran "before $RUN" "after $RUN"
 on_disk1 4
 log_count 1 'Soft Stopping requested'
 log_lacks 'Not moved'
+run_once no
 
 scripts_case 'a stop of the run alone while a disk is emptied: nothing moves after the file in hand, and the after script runs'
 emptying
@@ -140,15 +147,68 @@ cache_is sh sh/b1.txt sh/b2.txt sh/c1.txt sh/c2.txt sh/e.txt sh/y.txt sh/z.txt
 check 'the pairs are links' '3 pairs' "$(find /mnt/cache/sh -type f -links 2 -printf '%i\n' | sort | uniq -c | awk '$1 == 2 { n++ } END { print n + 0, "pairs" }')"
 log_lacks 'No such file'
 
-scripts_case 'Test Mode with a disk being emptied: nothing moves off it, the log says what would, and both scripts run' testmode yes
+# the folders get their dates back, by touch, as soon as the moves are done
+scripts_case 'a soft stop asked as the folders get their dates back after the moves: Run once is used up, as every move was done' \
+    rebalanceShares run-once
+mk cache sh/d/c.txt
+touch -d 2020-01-01 /mnt/cache/sh/d
+standin touch "[[ \" \$* \" != *' -m -h '* ]] || /usr/bin/touch $(printf %q "$SOFT") $(printf %q "$T/dated")"
+start_run
+ended 0
+there "$T/dated"
+rm -f "$T/bin/touch" "$T/dated"
+hash -r
+array_is sh sh/a.txt sh/b.txt sh/d sh/d/c.txt
+run_once no
+
+# cleaning_up <command>: mdcmd runs it, once, as the run puts the write method back, the last step of its clean-up after the moves
+cleaning_up() {
+    echo 'md_write_method="0"' >/var/local/emhttp/var.ini
+    mkdir -p /usr/local/sbin
+    rm -f "$T/cleaning.run"
+    printf '%s\n' "$1" >"$T/cleaning"
+    # shellcheck disable=SC2016 # the stand-in expands its own $*
+    printf '#!/bin/bash\n[ "$*" = "set md_write_method 0" ] && mv %q %q 2>/dev/null || exit 0\nexec bash %q 2>/dev/null\n' \
+        "$T/cleaning" "$T/cleaning.run" "$T/cleaning.run" >/usr/local/sbin/mdcmd
+    chmod 755 /usr/local/sbin/mdcmd
+}
+scripts_case "the plugin's stop as the run cleans up after its moves: Run once is used up, as every move was done" \
+    rebalanceShares run-once enableTurbo yes
+# mdcmd ends a second after its TERM, so the run gets its own while mdcmd still runs
+cleaning_up "trap 'sleep 1; exit 1' TERM; (setsid bash $(printf %q "$AM") stop </dev/null >$(printf %q "$T/stop.out") 2>&1 &); sleep 10"
+start_run
+ended 143
+stopped
+there "$T/cleaning.run"
+array_is sh sh/a.txt sh/b.txt
+run_once no
+gone "$PIDF"
+rm -f /usr/local/sbin/mdcmd "$T/cleaning.run"
+
+scripts_case 'a soft stop asked as the after script runs: Run once is used up, as every move was done' rebalanceShares run-once
+script after "touch $(printf %q "$SOFT")"
+start_run
+ended 0
+run_once no
+
+scripts_case 'Run once is used up by a run with nothing to move' rebalanceShares run-once
+rm /mnt/cache/sh/a.txt /mnt/cache/sh/b.txt
+start_run
+ended 0
+run_once no
+
+scripts_case 'Test Mode with a disk being emptied: nothing moves off it, the log says what would, both scripts run, and Run once stays' \
+    testmode yes rebalanceShares run-once
 emptying
 start_run
 ended 0
 ran "before $RUN" "after $RUN"
 holds disk1 sh sh/e.txt
+run_once run-once
 log_has 'TEST MODE: Would move the share folders off the disks being emptied: disk1'
 
-scripts_case "the plugin's stop during the moves: the after script runs before the pid file goes, and the stop waits for it"
+scripts_case "the plugin's stop during the moves: the after script runs before the pid file goes, the stop waits for it, and Run once stays" \
+    rebalanceShares run-once
 script after 'sleep 3'
 after_first_rsync "( setsid bash $(printf %q "$AM") stop </dev/null >$T/stop.out 2>&1 & ); sleep 10"
 start_run
@@ -160,6 +220,7 @@ log_has "Launching after script: $AFTER"
 # the stop lands as rsync ends, before the run removes the first file's source: both stay on the pool
 cache_is sh sh/a.txt sh/b.txt
 check "one file reached the array" 1 "$(find /mnt/user0/sh -type f 2>/dev/null | wc -l)"
+run_once run-once
 gone "$PIDF"
 
 scripts_case "the plugin's stop during the before script: the after script runs, and nothing moves"

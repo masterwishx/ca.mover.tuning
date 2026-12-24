@@ -517,17 +517,17 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :mover_tune_rebalanceshares_plug:
 > Déplace les fichiers d’un partage qui se trouvent sur un disque ou un pool que le partage n’utilise pas (par exemple après un changement de son stockage primaire ou secondaire) vers son stockage primaire ou secondaire. Ne répartit pas les fichiers entre les disques. Plus de détails dans le <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
 >
-> <strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé.
+> <strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, une erreur fatale ou un arrêt avant la fin des déplacements le laisse inchangé.
 :end
 
 :mover_tune_resynchronizecache_plug:
 <p>Resynchronise les fichiers qui restent sur le Primaire dans les parts qui se synchronisent, quelle que soit leur date : une copie sur le Secondaire dont la taille ou la date de modification diffère est remplacée (les filtres et la taille maximale de synchronisation s’appliquent toujours). Choisissez ici <strong>Exécuter une fois</strong> si une exécution avertit qu’elle ne peut pas lire le registre de synchronisation. Cela peut prendre longtemps.</p>
-<p><strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, un arrêt ou une erreur fatale le laisse inchangé, et une copie échouée pour une exécution de plus.</p>
+<p><strong>Exécuter une fois</strong> revient à <strong>Non</strong> après l’exécution. Le mode test, une erreur fatale ou un arrêt avant la fin des déplacements le laisse inchangé, et une copie échouée pour une exécution de plus.</p>
 :end
 
 :mover_tune_removestalecopies_plug:
 <p>Quand un fichier d’une part qui se synchronise est supprimé ou renommé sur le Primaire, une exécution suivante supprime sa copie inchangée sur le Secondaire.</p>
-<p><strong>Oui</strong> garde les copies d’une part, avec un avertissement, quand plus de 100 de ses fichiers synchronisés, ou plus de 10 et plus d’un dixième d’entre eux, ont disparu d’un coup. <strong>Exécuter une fois</strong> supprime aussi celles-ci, puis revient à <strong>Oui</strong>. Le mode test, un arrêt ou une erreur fatale le laisse inchangé, et un problème de registre de synchronisation, signalé par un avertissement dans le journal, peut aussi le laisser inchangé. <strong>Non</strong> n’en supprime aucune.</p>
+<p><strong>Oui</strong> garde les copies d’une part, avec un avertissement, quand plus de 100 de ses fichiers synchronisés, ou plus de 10 et plus d’un dixième d’entre eux, ont disparu d’un coup. <strong>Exécuter une fois</strong> supprime aussi celles-ci, puis revient à <strong>Oui</strong>. Le mode test, une erreur fatale ou un arrêt avant la fin des suppressions le laisse inchangé, et un problème de registre de synchronisation, signalé par un avertissement dans le journal, peut aussi le laisser inchangé. <strong>Non</strong> n’en supprime aucune.</p>
 :end
 
 :mover_tune_moveroverride_plug:

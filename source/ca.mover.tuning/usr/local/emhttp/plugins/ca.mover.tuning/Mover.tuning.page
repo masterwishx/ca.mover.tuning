@@ -1402,7 +1402,7 @@ _(Move misplaced files)_:
 
 > Moves a share's files that are on a disk or pool the share does not use (as after you change its Primary or Secondary storage) to its Primary or Secondary storage. It does not spread files across disks. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
 >
-> <strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.
+> <strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a fatal error or a stop before the moves are done leaves it set.
 
 :end
 
@@ -1418,7 +1418,7 @@ _(Resynchronize all Primary files to Secondary)_:
 <blockquote class="inline_help">
 :mover_tune_resynchronizecache_plug:
 <p>Synchronizes again the files that stay on Primary in the shares that synchronize, whatever their date: a copy on Secondary whose size or modification time differs is replaced (the filters and the sync size limit still apply). Set it to <strong>Run once</strong> if a run warns that it cannot read the sync record. This can take a long time.</p>
-<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set, and a failed copy for one more run.</p>
+<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a fatal error or a stop before the moves are done leaves it set, and a failed copy for one more run.</p>
 :end
 </blockquote>
 
@@ -1433,7 +1433,7 @@ _(Remove stale copies on Secondary)_:
 <blockquote class="inline_help">
 :mover_tune_removestalecopies_plug:
 <p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its unchanged copy on Secondary.</p>
-<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a stop or a fatal error leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
+<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a fatal error or a stop before all are removed leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 </blockquote>
 

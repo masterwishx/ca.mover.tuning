@@ -163,6 +163,8 @@ NOTSYNCED=0
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
 # of the run resets only these
 RUN_ONCE_READ=""
+# set once the moves end with no soft stop asked, or none is planned, until runOnceReset
+RUN_ONCE_DUE=""
 # a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
 SYNC_MARK_READ=""
 # set by movesynced alone; read through syncedPass
@@ -1176,6 +1178,14 @@ resetRunOnceMoverSettings() {
             ;;
         esac
     done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
+}
+
+# the resets once due, also for a run stopped after its moves; a test mode run and movesynced do not do what Run once asks, so
+# it stays set
+runOnceReset() {
+    [ -n "$RUN_ONCE_DUE" ] && [ "$TESTMODE" != yes ] && ! syncedPass || return 0
+    RUN_ONCE_DUE=""
+    resetRunOnceMoverSettings
 }
 
 # after a failed copy (NOTSYNCED), Resynchronize still on Run once stays on it for one more run: noted in RESYNC_KEPT and taken
@@ -4714,6 +4724,7 @@ processTheMoves() {
     fi
     # folders alone are still work; a run with none still removes stale copies and renews the record's copy when due
     if [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ]; then
+        RUN_ONCE_DUE=yes
         syncRecordFinish
         return
     fi
@@ -5329,6 +5340,7 @@ processTheMoves() {
             moverStatusWrite
         done <<<"$(awk -F'|' -v a="$ACTION_PASS" '$11 == a' "$MOVER_ACTIONLIST")"
     done
+    [ -e "$SOFTSTOPFILE" ] || RUN_ONCE_DUE=yes
 
     [ "$INUSEFILES" -gt 0 ] && mvlogger "$INUSEFILES files were in use and stay on the source until a later run"
     [ "$UNCHECKEDFILES" -gt 0 ] && mvlogger "$UNCHECKEDFILES files could not be checked for use and stay on the source until a later run"
@@ -5452,11 +5464,12 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the run's notice and the after script
-# while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, and a child started lives on), then dropRunFiles
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the Run once resets, its notice and the after
+# script while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, a child started lives on), then dropRunFiles
 runExit() {
     trap '' HUP INT TERM
     restore_turbo
+    runOnceReset
     [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
     runAfterScript
     dropRunFiles
@@ -5666,8 +5679,12 @@ planAndMove() {
 
 }
 
-# a full run's steps after its moves: Unraid's disk emptying, the after script and the Run once resets
+# a full run's steps after its moves: the Run once resets, Unraid's disk emptying and the after script
 runAfterSteps() {
+    runOnceReset
+
+    mvDebuglogger "Reset run-once settings completed" "run-once settings END"
+
     # Empty Disks if needed
     unraid_empty_disks
 
@@ -5676,13 +5693,6 @@ runAfterSteps() {
     runAfterScript
 
     mvDebuglogger "after script completed" "after script END"
-
-    #Reset run-once settings; a test mode run synced and rebalanced nothing, so it keeps them
-    if [ ! -e "$SOFTSTOPFILE" ] && [ "$TESTMODE" != "yes" ]; then
-        resetRunOnceMoverSettings
-    fi
-
-    mvDebuglogger "Reset run-once settings completed" "run-once settings END"
 
 }
 

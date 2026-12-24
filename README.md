@@ -125,7 +125,7 @@ When a synchronized file is deleted or renamed on Primary, a later run removes i
 
 For the second, third and fourth, the log and a notice say so. Deleting those copies from the share removes them; for the fourth, so does setting **Remove stale copies on Secondary** to **Run once**. While a pool or the array a share uses is not mounted, or its folder on Primary is missing, no copy of that share is removed.
 
-**Run once** goes back to **Yes** after the run, even one that skipped some shares: set it again for those. Test Mode, a stop or a fatal error leaves it set, as does a run that cannot read the sync record, cannot update it before it has gone through the copies, or cannot remove its copy on the flash drive. If the setting cannot be written back, it stays set and the log says so.
+**Run once** goes back to **Yes** after the run, even one that skipped some shares: set it again for those. Test Mode, a fatal error or a stop before the copies are removed leaves it set, as does a run that cannot read the sync record, cannot update it before it has gone through the copies, or cannot remove its copy on the flash drive. If the setting cannot be written back, it stays set and the log says so.
 
 With **No**, no copy is removed. When Mover Tuning logs its actions, the log names the copies kept (at most 100 names a run, then how many more), with no notice. A copy whose file cannot be checked, or a share with none of its synchronized files left on Primary, still gets the warning and notice it gets with **Yes**.
 
