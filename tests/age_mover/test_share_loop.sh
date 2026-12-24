@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC1091,SC2016 # lib.sh is sourced from this folder; the names hold shell text as it is
-# The share loop's walk, through the real planner and moves: shell text in a share name, an ignore-list line, a file type or the
-# log folder's name is only text. Unraid 6.12's share page takes ' $ and ` in a share name. Also the sparseness filter.
+# The share loop, through the real planner and moves: shell text in a share name (Unraid 6.12 takes ' $ and `), an ignore-list line,
+# a file type or the log folder's name is only text; the sparseness filter; a share config with no valid shareUseCache
 . "$(dirname "$0")/lib.sh"
 unraid_paths
 cd "$T/cwd" || exit 2 # where a name's touch would leave its file
@@ -49,6 +49,23 @@ mkdir -p "/mnt/cache/$NAME"
 mk other "$NAME/a.txt"
 named 'shareUseCache="only"\nshareCachePool="cache"' "move unattended to primary|/mnt/other|/mnt/cache|$NAME/a.txt"
 cache_is "$NAME" "$NAME/a.txt"
+
+# without the check on the mode, the empty config's pool file would move to the array, and with the others find would walk this folder
+for cfg in '' 'shareCachePool="cache"' 'shareUseCache="Yes"\nshareCachePool="cache"'; do
+    begin "a share config with no valid shareUseCache (${cfg:-an empty one}): Move misplaced files takes no file of the share or of the run's folder" \
+        "${MOVE[@]}" rebalanceShares yes
+    mkdir -p one/two/three "$T/shares" && touch one/two/three/stranger.txt
+    # sz: a share after it, which still moves
+    mk cache sh/a.txt sz/b.txt
+    printf '%b\n' "$yes" >"$T/shares/sz.cfg"
+    planned "$cfg" "move from primary|/mnt/cache|/mnt/user0|sz/b.txt"
+    check "the run's folder holds its file" ./one/two/three/stranger.txt "$(find . -type f)"
+    cache_is sh sh/a.txt sz
+    array_is sz sz/b.txt
+    plan_log_has "Error: \"$T/shares/sh.cfg\" gives no valid shareUseCache setting (yes, prefer, only or no), so the share is not moved."
+    notices "warning|Shares not moved, their settings unreadable, empty or invalid: sh"
+    rm -rf one "$T/shares/sz.cfg"
+done
 
 # find -path takes a glob: a line whose [ is not escaped would match the name with b for [b], not its own
 odd='it'\''s "b" $HOME `touch ran` $(touch ran) [b]\1' other=${odd/\[b]/b}

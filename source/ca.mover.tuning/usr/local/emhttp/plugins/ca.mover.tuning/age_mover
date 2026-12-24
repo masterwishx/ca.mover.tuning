@@ -1610,7 +1610,7 @@ skipIfNotMounted() {
 
 createFilteredFilelist() {
     local why names find_log sparse_min
-    local -a leftOut=() find_cmd
+    local -a leftOut=() folders find_cmd
     mvlogger "$(titleLine 'FILTERING FILES' '*')"
     STALE_TEMPS=$FILTERED_FILELIST.stale
 
@@ -1639,10 +1639,17 @@ createFilteredFilelist() {
         SHARETUNINGFILE="${MOVERTUNING_OVERRIDE_CFGFOLDER}/${SHARENAME}.cfg"
         # read as no override, it would move the share by the global settings
         why=$(overrideUnusable "$SHARETUNINGFILE")
+        [ -z "$why" ] || why="$(qp "$SHARETUNINGFILE") $why"
+        # without a valid mode, its pool files could count as misplaced, or find get no folder and walk the current one;
+        # the run before Unraid's move skips it below, as any share that is not cache:yes
+        syncedPass || [[ $SHAREUSECACHE =~ ^(yes|prefer|only|no)$ ]] ||
+            why="$(qp "$SHARECFG") gives no valid shareUseCache setting (yes, prefer, only or no)"
         if [ -n "$why" ]; then
-            mvlogger "Error: $(qp "$SHARETUNINGFILE") $why, so the share is not moved."
+            mvlogger "Error: $why, so the share is not moved."
             mvlogger "=> Skipping"
-            leftOut+=("$SHARENAME")
+            # with no folder on any storage it has nothing to move: its config can be a Mac's ._NAME.cfg
+            folders=(/mnt/*/"$SHARENAME")
+            [ ! -e "${folders[0]}" ] || leftOut+=("$SHARENAME")
             continue
         fi
         if overrideActive "$SHARETUNINGFILE"; then
@@ -2141,11 +2148,12 @@ createFilteredFilelist() {
             mvlogger "Updated Filtered filelist: $FILTERED_FILELIST for $SHARENAME"
         fi
     done
-    # one notification a run for the shares left out above, whose Errors are only in the log; a soft stop returns before it
+    # one notification a run for the shares left out above that have a folder, whose Errors are only in the log; a soft stop
+    # returns before it
     if [ ${#leftOut[@]} -gt 0 ]; then
         names=$(printf ', %s' "${leftOut[@]}")
-        mvlogger "Error: shares not moved, as their override cannot be read or holds no settings: ${names:2}"
-        noticeLine "Shares not moved, their override unreadable or empty: %s" "failure" "${names:2}"
+        mvlogger "Error: shares not moved, as their settings cannot be read, are empty or are not valid: ${names:2}"
+        noticeLine "Shares not moved, their settings unreadable, empty or invalid: %s" "failure" "${names:2}"
     fi
 
     sortFilelist

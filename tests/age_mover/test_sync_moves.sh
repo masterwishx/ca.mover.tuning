@@ -550,26 +550,28 @@ log_lacks 'Set last sync date'
 
 mkdir -p "$T/shares"
 for only in "" sh; do
-    first "the run before the Unraid move moves the files of the cache:yes shares that synchronize${only:+, those of $only alone for its share Move}, never those of a cache:prefer share" \
+    first "the run before the Unraid move moves the files of the cache:yes shares that synchronize${only:+, those of $only alone for its share Move}, never those of a cache:prefer share or of one with no valid mode, and names neither in a notice" \
         synchronizeCache yes "${KEEP[@]}"
     printf '%b\n' "$yes" >"$T/shares/sh2.cfg"
     printf '%b\n' 'shareUseCache="prefer"\nshareCachePool="cache"' >"$T/shares/pr.cfg"
+    : >"$T/shares/bad.cfg"
     old_file sh/a.txt a
-    mk cache sh2/b.txt
+    mk cache sh2/b.txt bad/d.txt
     mk disk1 pr/c.txt
     rows=$mv_a
     [ -n "$only" ] || rows+=$'\n'"move from primary|/mnt/cache|/mnt/user0|sh2/b.txt"
     MOVER_SHARE=$only SYNCED_PASS=yes planned "$yes" "$rows"
     if [ -n "$only" ]; then
         plan_log_has "=> Skipping: before Unraid's move, Mover Tuning moves only the share sh, if it is a cache:yes share that synchronizes"
-        cache_is sh sh2 sh2/b.txt
+        cache_is bad bad/d.txt sh sh2 sh2/b.txt
         array_is sh sh/a.txt
     else
-        cache_is sh sh2
+        cache_is bad bad/d.txt sh sh2
         array_is sh sh/a.txt sh2 sh2/b.txt
     fi
     holds disk1 pr pr/c.txt
-    rm -f "$T/shares/sh2.cfg" "$T/shares/pr.cfg"
+    notices ""
+    rm -f "$T/shares/sh2.cfg" "$T/shares/pr.cfg" "$T/shares/bad.cfg"
 done
 
 first "the run before the Unraid move rebalances nothing" synchronizeCache yes rebalanceShares yes "${KEEP[@]}"

@@ -154,6 +154,17 @@ after_first_rsync "$(stop_hook run)"
 started 143
 sent ''
 
+# a Mac copies a file with extended attributes to the flash drive as two; the run lists hidden files, so it meets the second
+case_of "a Mac's ._ file beside a share's config and beside its override: the share moves, and the notice of the run has no problem"
+O=/boot/config/plugins/ca.mover.tuning/shareOverrideConfig
+mkdir -p "$O" && printf '%s\n' 'moverOverride="yes"' 'movingThreshold="0"' >"$O/sh.cfg"
+for f in /boot/config/shares "$O"; do printf '\0\005\026\007\0\002\0\0Mac OS X        \0\002' >"$f/._sh.cfg"; done
+started
+sent "normal|$MOVED"
+cache_is sh
+array_is sh sh/a.txt
+check "the log names it" 1 "$(grep -cF 'Error: "/boot/config/shares/._sh.cfg" gives no valid shareUseCache setting' "$MOVER_LOG")"
+
 # the run before Unraid's move (with_scripts): with nothing planned it sends a notice only for a line
 case_of "movesynced with nothing planned and a problem: the notice" synchronizeCache yes
 rm /mnt/cache/sh/a.txt
