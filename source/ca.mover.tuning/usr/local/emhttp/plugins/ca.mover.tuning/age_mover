@@ -40,6 +40,8 @@
 # operation continues on to the next file.
 
 WATCHDOGSTAMP="/var/run/mover.watchdog"
+# the cache watchdog starts no run before this file's time (watchdog_hold), which Mover.tuning.page reads too
+WATCHDOGFROM="/var/run/mover.watchdog_from"
 # the Pause button: the run holds while it exists
 PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
@@ -163,6 +165,8 @@ NOTSYNCED=0
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
 # of the run resets only these
 RUN_ONCE_READ=""
+# set once the moves end with no soft stop asked, or none is planned, until runOnceReset
+RUN_ONCE_DUE=""
 # a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
 SYNC_MARK_READ=""
 # set by movesynced alone; read through syncedPass
@@ -238,13 +242,40 @@ moverProgressSetting() {
 # Variables from unraid mover.old empty() function
 DEBUGGING=""
 CFGPATH="/boot/config/shares"
+# move FOLDER: hands Unraid's move what is under FOLDER, an entry a call, until a soft stop; a hardlinked file's names there
+# go in one call, as Unraid's move links only those it gets together
 move() {
+    local path key
     local -a snap
-    # outside the pipes: a warning written inside one would reach move as a name
+    local -A names=()
+    # outside the walks: a warning written inside one would reach move as a name
     zfsSnapdirPrunes snap "$1"
-    walkDeepFirst snap "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+    while IFS= read -r path; do
+        [ ! -e "$SOFTSTOPFILE" ] || return
+        # gone since the walk read it, as a name that went with another of its file
+        key=$(stat -c '%d:%i:%h' -- "$path" 2>/dev/null) || continue
+        # a folder's count is of its subfolders
+        if [ "${key##*:}" -gt 1 ] && { [ -L "$path" ] || [ ! -d "$path" ]; }; then
+            # not listed yet, or a link was made or removed since
+            [ -n "${names[$key]+set}" ] || listHardlinks "$1"
+            # its file has had its turn
+            [ -n "${names[$key]}" ] || continue
+            path=${names[$key]%$'\n'}
+            names[$key]=""
+        fi
+        printf '%s\n' "$path" | /usr/libexec/unraid/move $DEBUGGING
+    done < <(walkDeepFirst snap "$1" 2>/dev/null)
     # second pass to clean up leftover empty directories
     walkDeepFirst snap -d "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+}
+
+# for move: names gets the names of each hardlinked file under folder $1, a line each, by its device:inode:link count
+listHardlinks() {
+    local entry
+    names=()
+    while IFS= read -r -d '' entry; do
+        names[${entry%%/*}]+=/${entry#*/}$'\n'
+    done < <(find "$1" "${snap[@]}" ! -type d -links +1 -printf '%D:%i:%n%p\0' 2>/dev/null)
 }
 
 # Detect execution method: MOVER_RUN_METHOD when the launcher names it, else the
@@ -1151,6 +1182,14 @@ resetRunOnceMoverSettings() {
     done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
 }
 
+# the resets once due, also for a run stopped after its moves; a test mode run and movesynced do not do what Run once asks, so
+# it stays set
+runOnceReset() {
+    [ -n "$RUN_ONCE_DUE" ] && [ "$TESTMODE" != yes ] && ! syncedPass || return 0
+    RUN_ONCE_DUE=""
+    resetRunOnceMoverSettings
+}
+
 # after a failed copy (NOTSYNCED), Resynchronize still on Run once stays on it for one more run: noted in RESYNC_KEPT and taken
 # out of RUN_ONCE_READ; a second failing run, or one that cannot note it, leaves it to the reset
 resyncKeptOnce() {
@@ -1181,7 +1220,7 @@ unraid_empty_disks() {
     EMPTYING=$(grep '^shareUserEmptying=' /boot/config/share.cfg | cut -d'"' -f2)
     if [ -z "$EMPTYING" ]; then
         mvDebuglogger "No disks configured in shareUserEmptying - skipping unraid_empty_disks()" "Empty Disks"
-    # a soft stop moves nothing more; one asked during the step ends it before the next share folder
+    # a soft stop moves nothing more; one asked during the step ends it once the file in hand is done
     elif [ -e "$SOFTSTOPFILE" ]; then
         mvDebuglogger "Soft stop requested - skipping unraid_empty_disks()" "Empty Disks"
     elif [ "$TESTMODE" = "yes" ]; then
@@ -1195,14 +1234,11 @@ unraid_empty_disks() {
             [ -z "$DISK" ] && continue
             # we can only empty share directories
             for SHAREPATH in /mnt/"$DISK"/*; do
-                if [ -e "$SOFTSTOPFILE" ]; then
-                    mvDebuglogger "Soft stop requested - leaving unraid_empty_disks()" "Empty Disks"
-                    break 2
-                fi
                 SHARE=$(basename "$SHAREPATH")
                 if [[ -d "$SHAREPATH" && -f "$CFGPATH/$SHARE.cfg" ]]; then
                     move "$SHAREPATH"
                 fi
+                ! softStopAsked || break 2
             done
 
             # output list of files which could not be moved
@@ -4690,6 +4726,7 @@ processTheMoves() {
     fi
     # folders alone are still work; a run with none still removes stale copies and renews the record's copy when due
     if [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ]; then
+        RUN_ONCE_DUE=yes
         syncRecordFinish
         return
     fi
@@ -5305,6 +5342,7 @@ processTheMoves() {
             moverStatusWrite
         done <<<"$(awk -F'|' -v a="$ACTION_PASS" '$11 == a' "$MOVER_ACTIONLIST")"
     done
+    [ -e "$SOFTSTOPFILE" ] || RUN_ONCE_DUE=yes
 
     [ "$INUSEFILES" -gt 0 ] && mvlogger "$INUSEFILES files were in use and stay on the source until a later run"
     [ "$UNCHECKEDFILES" -gt 0 ] && mvlogger "$UNCHECKEDFILES files could not be checked for use and stay on the source until a later run"
@@ -5428,12 +5466,16 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the run's notice and the after script
-# while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, and a child started lives on), then dropRunFiles
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the Run once resets, its notice and the after
+# script while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, a child started lives on), then dropRunFiles
 runExit() {
     trap '' HUP INT TERM
     restore_turbo
-    [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
+    runOnceReset
+    if [ -n "$TOTALS_DUE" ]; then
+        watchdog_hold
+        runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
+    fi
     runAfterScript
     dropRunFiles
 }
@@ -5642,8 +5684,12 @@ planAndMove() {
 
 }
 
-# a full run's steps after its moves: Unraid's disk emptying, the after script and the Run once resets
+# a full run's steps after its moves: the Run once resets, Unraid's disk emptying and the after script
 runAfterSteps() {
+    runOnceReset
+
+    mvDebuglogger "Reset run-once settings completed" "run-once settings END"
+
     # Empty Disks if needed
     unraid_empty_disks
 
@@ -5653,19 +5699,13 @@ runAfterSteps() {
 
     mvDebuglogger "after script completed" "after script END"
 
-    #Reset run-once settings; a test mode run synced and rebalanced nothing, so it keeps them
-    if [ ! -e "$SOFTSTOPFILE" ] && [ "$TESTMODE" != "yes" ]; then
-        resetRunOnceMoverSettings
-    fi
-
-    mvDebuglogger "Reset run-once settings completed" "run-once settings END"
-
 }
 
 # a run's end: turbo write restored, its pid, stop and status files removed, the elapsed time logged
 closeRun() {
     last_restore_turbo
     mvlogger "Cleaning lock and stop files"
+    [ ! -e "$SOFTSTOPFILE" ] || watchdog_hold
     # under with_scripts (movesynced) a soft stop is the chain's: with_scripts reads it, then removes it at its end
     syncedPass || rm -f "$SOFTSTOPFILE"
     dropRunFiles
@@ -5936,6 +5976,7 @@ stop() {
         echo "mover: not running"
         exit 0
     fi
+    watchdog_hold
     # with_scripts ends its step in hand, starts no move and runs its after script; a run outside it is signalled here
     [ -z "$holder" ] || kill -TERM "$holder"
     if [ -n "$pid" ] && ! { [ -n "$holder" ] && descends_from "$pid" "$holder"; }; then
@@ -5962,24 +6003,23 @@ stop() {
 
 softstop() {
     echo "Soft Stop Requested"
-    # between with_scripts' steps: it starts no move, then runs its after script
-    if ! moverRunning && heldByScripts; then
-        touch "$SOFTSTOPFILE"
-        exit
-    fi
-    if ! moverRunning; then
+    if moverRunning; then
+        # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
+        if ! isTuningPid "$(moverPid)"; then
+            echo "mover: only a Mover Tuning run can be soft stopped"
+            exit 1
+        fi
+    # between with_scripts' steps no run is there: it starts no move, then runs its after script
+    elif ! heldByScripts; then
         echo "mover: not running"
         exit 0
     fi
-    # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
-    if ! isTuningPid "$(moverPid)"; then
-        echo "mover: only a Mover Tuning run can be soft stopped"
-        exit 1
-    fi
     touch "$SOFTSTOPFILE"
+    # closeRun starts the hour again at the run's end
+    watchdog_hold
     # a paused run goes on to finish its current file, then stops
     rm -f "$PAUSEFILE"
-    runGoesOn "$(moverPid)"
+    ! moverRunning || runGoesOn "$(moverPid)"
     exit
 }
 
@@ -6127,6 +6167,12 @@ watchdog_early_bytes() {
     [ "$step" -gt 0 ] && echo $(($1 + step))
 }
 
+# after a stop: the watchdog starts no run for the next hour
+watchdog_hold() { touch -d '1 hour' "$WATCHDOGFROM"; }
+
+# the time (epoch) from which the watchdog may start a run, 0 with no stop since the server started
+watchdog_from() { stat -c %Y "$WATCHDOGFROM" 2>/dev/null || echo 0; }
+
 # Succeeds when, at $2 bytes used and time $3, state file $1's early level is reached and its earlyfrom has come
 watchdog_early_due() {
     local early from
@@ -6138,7 +6184,7 @@ watchdog_early_due() {
 # Cache watchdog, run by cron every 5 minutes (updateCron.php): starts a run between scheduled runs when the
 # primary pool of a cache:yes share reaches watchdogThreshold. Must stay silent and cheap when there is nothing to do.
 watchdog() {
-    local threshold global moving override share pool level state now next early cooldown first=""
+    local threshold global moving override share pool level state now next early cooldown from stopped first=""
     local -A pools=() used=() due=() backoff=()
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" watchdog)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
@@ -6212,6 +6258,8 @@ watchdog() {
         exit 0
     fi
     [ -n "$first" ] || exit 0
+    from=$(watchdog_from)
+    [ "$now" -ge "$from" ] || exit 0
     # mover.php decides whether the run may start (a run already active; a parity check stops only scheduled runs), so announce and start the
     # cooldown only once this launch's run holds the pid file, as mover.php's own runMover waits for it
     /usr/local/emhttp/plugins/ca.mover.tuning/mover.php watchdog start &
@@ -6260,6 +6308,12 @@ watchdog() {
     done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" testmode)" = yes ] && exit 0
+    # nor does one that a stop ended
+    stopped=$(watchdog_from)
+    if [ "$stopped" -gt "$from" ]; then
+        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: the run was stopped, so the watchdog starts no other before $(date -d "@$stopped" +%H:%M)."
+        exit 0
+    fi
     # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day; one it cannot
     # measure keeps its state as the run's start wrote it, and the refresh above if it is backing off
     for pool in "${!due[@]}"; do

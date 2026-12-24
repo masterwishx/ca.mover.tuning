@@ -213,7 +213,7 @@ The saved freeing threshold is %1, above the moving threshold of %2 The mover st
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=Die gespeicherte „Alles verschieben“-Grenze beträgt %1 und liegt auf oder unter der Verschiebegrenze %2. Sobald der Pool über %1 liegt, wird alles auf cache:yes‑Freigaben verschoben, Skip‑Liste und Filter werden ignoriert. Diese Seite zeigt nun %3 an, und das Speichern übernimmt diesen Wert.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=Die globale „Alles verschieben“-Grenze von %1 liegt auf oder unter der Verschiebegrenze dieser Freigabe (%2), daher wird ab %1 alles auf dieser Freigabe verschoben.
 The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=Die Verschiebung wurde nicht gestartet: %s lässt sich nicht entfernen, und mit dieser Datei könnte ein späterer Lauf von Mover Tuning eine Datei entfernen, die durch die Verschiebung auf den Sekundärspeicher gelangt. Entfernen Sie sie und starten Sie die Verschiebung dann erneut.
-The run ends once the current file is done, or the current share folder while it empties a disk Nothing else is moved until the next scheduled run or a cache watchdog trigger=Der Lauf endet, sobald die aktuelle Datei fertig ist, beim Leeren einer Disk erst nach dem aktuellen Freigabeordner. Bis zum nächsten geplanten Lauf oder bis der Cache-Watchdog auslöst, wird nichts weiter verschoben.
+The run ends once the current file is done and the after script, if you set one, has run Nothing else is moved until the next scheduled run or a cache watchdog trigger=Der Lauf endet, sobald die aktuelle Datei fertig ist und das Skript nach der Datenverschiebung, falls eingerichtet, gelaufen ist. Bis zum nächsten geplanten Lauf oder bis der Cache-Watchdog auslöst, wird nichts weiter verschoben.
 Top Folder=Oberster Ordner
 Transfer complete=Übertragung abgeschlossen
 Unknown=Unbekannt
@@ -266,7 +266,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_watchdog_plug:
-<p>Prüft alle 5 Minuten den Primärspeicher (<em>Cache</em>) jeder cache:<strong>yes</strong>-Freigabe. Ab der <strong>Auslöseschwelle des Watchdogs</strong> startet er einen normalen Mover-Tuning-Lauf, höchstens einmal pro Stunde und Pool, mit einer Benachrichtigung. Er läuft auch während einer Paritätsprüfung oder Wiederherstellung.</p>
+<p>Prüft alle 5 Minuten den Primärspeicher (<em>Cache</em>) jeder cache:<strong>yes</strong>-Freigabe. Ab der <strong>Auslöseschwelle des Watchdogs</strong> startet er einen normalen Mover-Tuning-Lauf, höchstens einmal pro Stunde und Pool und nicht in der Stunde nach einem gestoppten Lauf, mit einer Benachrichtigung. Er läuft auch während einer Paritätsprüfung oder Wiederherstellung.</p>
 <p>Er ist ein Sicherheitsnetz, daher den Zeitplan eingeschaltet lassen.</p>
 <p>Kann ein Lauf den Pool nicht unter die Auslöseschwelle bringen, wartet der Watchdog vor dem nächsten Lauf länger: 2 h, dann 4 h, 8 h … bis 24 h. Die Wartezeit setzt sich zurück, sobald der Pool unter die Auslöseschwelle fällt.</p>
 <p>Füllt sich der Pool während der Wartezeit weiter, läuft der Watchdog früher: sobald neue Dateien die Hälfte des Platzes belegen, den sein letzter Lauf frei gelassen hat, oder 5 % des Pools, falls das weniger ist, aber nicht innerhalb einer Stunde nach diesem Lauf. Der Status unter <strong>Auslöseschwelle des Watchdogs</strong> zeigt, wie viel vorher noch hinzukommen muss.</p>
@@ -509,17 +509,17 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :mover_tune_rebalanceshares_plug:
 > Verschiebt Dateien einer Freigabe, die auf einem Datenträger oder Pool liegen, den die Freigabe nicht nutzt (etwa nachdem Sie ihren Primär- oder Sekundärspeicher geändert haben), auf ihren Primär- oder Sekundärspeicher. Es verteilt keine Dateien über die Datenträger. Mehr dazu in der <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
 >
-> <strong>Einmal ausführen</strong> steht nach dem Lauf wieder auf <strong>Nein</strong>. Testmodus, ein Stopp oder ein schwerwiegender Fehler lässt die Einstellung unverändert.
+> <strong>Einmal ausführen</strong> steht nach dem Lauf wieder auf <strong>Nein</strong>. Testmodus, ein schwerwiegender Fehler oder ein Stopp, bevor alles verschoben ist, lässt die Einstellung unverändert.
 :end
 
 :mover_tune_resynchronizecache_plug:
 <p>Synchronisiert die Dateien der synchronisierenden Freigaben, die auf dem Primärspeicher bleiben, unabhängig von ihrem Datum erneut: Eine Kopie auf dem Sekundärspeicher, deren Größe oder Änderungszeit abweicht, wird ersetzt (die Filter und die maximale Dateigröße der Synchronisation gelten weiterhin). Hier <strong>Einmal ausführen</strong> wählen, wenn ein Lauf warnt, dass er die Synchronisationsaufzeichnung nicht lesen kann. Dies kann lange dauern.</p>
-<p><strong>Einmal ausführen</strong> steht nach dem Lauf wieder auf <strong>Nein</strong>. Testmodus, ein Stopp oder ein schwerwiegender Fehler lässt die Einstellung unverändert, ein fehlgeschlagenes Kopieren für einen weiteren Lauf.</p>
+<p><strong>Einmal ausführen</strong> steht nach dem Lauf wieder auf <strong>Nein</strong>. Testmodus, ein schwerwiegender Fehler oder ein Stopp, bevor alles verschoben ist, lässt die Einstellung unverändert, ein fehlgeschlagenes Kopieren für einen weiteren Lauf.</p>
 :end
 
 :mover_tune_removestalecopies_plug:
 <p>Wird eine Datei einer synchronisierenden Freigabe auf dem Primärspeicher gelöscht oder umbenannt, entfernt ein späterer Lauf ihre unveränderte Kopie auf dem Sekundärspeicher.</p>
-<p><strong>Ja</strong> behält die Kopien einer Freigabe, mit einer Warnung, wenn auf einmal mehr als 100 ihrer synchronisierten Dateien, oder mehr als 10 und über ein Zehntel davon, fehlen. <strong>Einmal ausführen</strong> entfernt auch diese und steht dann wieder auf <strong>Ja</strong>. Testmodus, ein Stopp oder ein schwerwiegender Fehler lässt die Einstellung unverändert, ebenso kann es ein Problem mit der Synchronisationsaufzeichnung, vor dem das Protokoll warnt. <strong>Nein</strong> entfernt keine.</p>
+<p><strong>Ja</strong> behält die Kopien einer Freigabe, mit einer Warnung, wenn auf einmal mehr als 100 ihrer synchronisierten Dateien, oder mehr als 10 und über ein Zehntel davon, fehlen. <strong>Einmal ausführen</strong> entfernt auch diese und steht dann wieder auf <strong>Ja</strong>. Testmodus, ein schwerwiegender Fehler oder ein Stopp, bevor alle entfernt sind, lässt die Einstellung unverändert, ebenso kann es ein Problem mit der Synchronisationsaufzeichnung, vor dem das Protokoll warnt. <strong>Nein</strong> entfernt keine.</p>
 :end
 
 :mover_tune_moveroverride_plug:

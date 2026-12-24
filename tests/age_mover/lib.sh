@@ -280,7 +280,7 @@ MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTST
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
 SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz POOLCFG_DIR=$T/pools
-SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept SCRIPTS_PIDFILE=$T/scripts.pid
+SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept SCRIPTS_PIDFILE=$T/scripts.pid WATCHDOGFROM=$T/wd_from
 eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
 export MT_CFG_LOCK=$T/cfg.lock # cfg.sh's config lock, in the test folder
@@ -348,6 +348,18 @@ standin() {
     hash -r
 }
 
+# move_hook <command>: Unraid's move runs the command first, until move_unhook
+move_hook() {
+    mv /usr/libexec/unraid/move "$T/move.real"
+    cat >/usr/libexec/unraid/move <<EOF
+#!/bin/bash
+$1
+exec "$T/move.real" "\$@"
+EOF
+    chmod 755 /usr/libexec/unraid/move
+}
+move_unhook() { mv "$T/move.real" /usr/libexec/unraid/move; }
+
 # a hook, run once, that stops the mover: one stop signals the run alone, as a kill of its pid does; the plugin's is
 # age_mover stop, run outside the run, which signals every process of it. The hook waits until that stop says it waits
 # for the run or has ended, and notes whether the run's pid file is still there
@@ -362,7 +374,7 @@ EOF
     cat <<EOF
 echo "\$p" >"$T/pid"
 # the run is this test's subshell, named as the test: the stop takes it, and it alone, for a mover
-( setsid bash -c '. "$PLUGIN/cfg.sh"; . "$T/funcs.sh"; RUN=\$0; isMoverPid() { [ "\$1" = "\$RUN" ]; }; PIDFILE="$T/pid" SCRIPTS_PIDFILE="$T/scripts.pid" MOVER_STATUS="$T/mover.ini" PAUSEFILE="$T/pause" MOVINGFILE="$T/moving"; stop' "\$p" \\
+( setsid bash -c '. "$PLUGIN/cfg.sh"; . "$T/funcs.sh"; RUN=\$0; isMoverPid() { [ "\$1" = "\$RUN" ]; }; PIDFILE="$T/pid" SCRIPTS_PIDFILE="$T/scripts.pid" MOVER_STATUS="$T/mover.ini" PAUSEFILE="$T/pause" MOVINGFILE="$T/moving" WATCHDOGFROM="$T/wd_from"; stop' "\$p" \\
     </dev/null >"$T/stop.out" 2>&1 & )
 for _ in \$(seq 100); do grep -qs -e 'mover: stopped' -e 'mover: waiting' "$T/stop.out" && break; sleep 0.1; done
 [ ! -f "$T/pid" ] || echo kept >"$T/pid.kept"

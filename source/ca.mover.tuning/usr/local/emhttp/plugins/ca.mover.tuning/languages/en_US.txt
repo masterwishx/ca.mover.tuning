@@ -215,7 +215,7 @@ The saved freeing threshold is %1, above the moving threshold of %2 The mover st
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=The saved Move All threshold is %1, at or below the moving threshold of %2. Once the pool is above %1, everything on cache:yes shares moves, skip list and filters ignored. This page now shows %3, and saving will store that.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1.
 The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=The move did not start: it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage. Remove it, then start the move again.
-The run ends once the current file is done, or the current share folder while it empties a disk Nothing else is moved until the next scheduled run or a cache watchdog trigger=The run ends once the current file is done, or the current share folder while it empties a disk. Nothing else is moved until the next scheduled run or a cache watchdog trigger.
+The run ends once the current file is done and the after script, if you set one, has run Nothing else is moved until the next scheduled run or a cache watchdog trigger=The run ends once the current file is done and the after script, if you set one, has run. Nothing else is moved until the next scheduled run or a cache watchdog trigger.
 Top Folder=
 Transfer complete=
 Unknown=
@@ -268,7 +268,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_watchdog_plug:
-<p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool, with one notification. It also runs during a parity check or disk rebuild.</p>
+<p>Every 5 minutes, checks the Primary (<em>cache</em>) pool of each cache:<strong>yes</strong> share. At the <strong>Watchdog trigger level</strong> it starts a normal Mover Tuning run, at most once an hour per pool and not within an hour after you stop a run, with one notification. It also runs during a parity check or disk rebuild.</p>
 <p>It is a safety net, so keep the schedule on.</p>
 <p>If a run can't bring the pool below the trigger level, the watchdog waits longer before its next run: 2 h, then 4 h, 8 h … up to 24 h. The wait resets once the pool drops below the trigger level.</p>
 <p>If the pool keeps filling during the wait, the watchdog runs sooner: once new files take up half of the space its last run left free, or 5% of the pool if that is less, but not within an hour of that run. The status under <strong>Watchdog trigger level</strong> shows how much more must arrive first.</p>
@@ -510,17 +510,17 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :mover_tune_rebalanceshares_plug:
 > Moves a share's files that are on a disk or pool the share does not use (as after you change its Primary or Secondary storage) to its Primary or Secondary storage. It does not spread files across disks. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>.
 >
-> <strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set.
+> <strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a fatal error or a stop before the moves are done leaves it set.
 :end
 
 :mover_tune_resynchronizecache_plug:
 <p>Synchronizes again the files that stay on Primary in the shares that synchronize, whatever their date: a copy on Secondary whose size or modification time differs is replaced (the filters and the sync size limit still apply). Set it to <strong>Run once</strong> if a run warns that it cannot read the sync record. This can take a long time.</p>
-<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a stop or a fatal error leaves it set, and a failed copy for one more run.</p>
+<p><strong>Run once</strong> goes back to <strong>No</strong> after the run. Test Mode, a fatal error or a stop before the moves are done leaves it set, and a failed copy for one more run.</p>
 :end
 
 :mover_tune_removestalecopies_plug:
 <p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its unchanged copy on Secondary.</p>
-<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a stop or a fatal error leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
+<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a fatal error or a stop before all are removed leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 
 :mover_tune_moveroverride_plug:
