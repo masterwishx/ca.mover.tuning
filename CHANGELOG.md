@@ -2,11 +2,10 @@
 
 ## Unreleased
 
-- README: Stop during the run before a per-share or forced move (fc540b9)
-- feat: Stop button for a Mover Tuning run
-- Start no cache watchdog run for an hour after a stop (a9a9ae2)
-- Use up Run once when the moves are done, even if a later step is stopped (b35675a)
-- End a soft stop after the current file while a disk is emptied, not after the share folder (77ab867)
+- feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
+- fix: Stop while disks are emptied now ends the run after the current file, not after the whole share folder. (chodeus)
+- fix: A Run once setting resets when its work is done, even if you stop the run in a later step. (chodeus)
+- fix: After you stop a run, the cache watchdog waits an hour before it starts another. (chodeus)
 
 ## 2026.12.18a (beta)
 
