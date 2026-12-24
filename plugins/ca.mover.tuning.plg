@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "ca.mover.tuning">
 <!ENTITY author    "masterwishx">
-<!ENTITY version   "2026.12.18a">
-<!ENTITY md5       "a1ab16148128cd84a2af87d3f3b6ef57">
+<!ENTITY version   "2026.12.24a">
+<!ENTITY md5       "5cb0e0364ef3e82540b5ce1c8cc78763">
 <!ENTITY launch    "Settings/Scheduler">
 <!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
 <!ENTITY github    "masterwishx/&name;">
@@ -14,6 +14,12 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="wrench" min="6.9.0-rc2">
 
 <CHANGES>
+###2026.12.24a
+- feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
+- fix: Stop while disks are emptied now ends the run after the current file, not after the whole share folder. (chodeus)
+- fix: A Run once setting resets when its work is done, even if you stop the run in a later step. (chodeus)
+- fix: After you stop a run, the cache watchdog waits an hour before it starts another. (chodeus)
+
 ###2026.12.18a
 - feat: A notification with one problem names it ("1 problem: /mnt/fast is not mounted: its shares were skipped."), as Unraid's bell shows only that line. (chodeus)
 - feat: From Unraid 7.2, View in a run's notification opens the log that run wrote; once the log is deleted, it says why. (chodeus)

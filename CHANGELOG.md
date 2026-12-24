@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.24a (beta)
 
 - feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
 - fix: Stop while disks are emptied now ends the run after the current file, not after the whole share folder. (chodeus)
