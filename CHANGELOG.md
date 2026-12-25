@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
+- fix: Stop while disks are emptied now ends the run after the current file, not after the whole share folder. (chodeus)
+- fix: A Run once setting resets when its work is done, even if you stop the run in a later step. (chodeus)
+- fix: After you stop a run, the cache watchdog waits an hour before it starts another. (chodeus)
+- feat: The debug package shows the cache watchdog's state: the hour it waits after a stop, and each pool's next try. (chodeus)
+- fix: Shares with an apostrophe, a backtick or a $ in their name now move; before, most stayed where they were and the log did not say so. (chodeus)
+- fix: A log folder with a space in its name no longer stops every move. (chodeus)
+- fix: A share whose Unraid settings file is empty or damaged is now skipped, with a notice; before, Move misplaced files could move its pool files to the array. (chodeus)
+- fix: Files that a Mac leaves on the flash drive (._share.cfg) no longer give a notice that a share was not moved. (chodeus)
+- fix: On Unraid 7.4, Pause now holds a forced move and Move Now without the filters when their files are small; before, files kept moving while the page said paused. (chodeus)
+- fix: On Unraid 7.4, mover stop now also ends a share's Move after the current file; before, it moved on after "mover: stopped" and left turbo write on. (chodeus)
+- fix: On Unraid 7.4, mover stop now also ends a run's copy, then its after script runs; before, the copy went on beside the script, or the script never ran. (chodeus)
+- fix: On Unraid 7.4, the cache watchdog now waits its hour after mover stop ends a forced move or a share's Move, too. (chodeus)
+- fix: After age_mover stop (and mover stop before Unraid 7.2.1), a busy server no longer moves more files once it says "mover: stopped". (chodeus)
+- fix: A share's Move takes symbolic links again; since 2026.12.18 they and their folders stayed behind. (chodeus)
+- fix: On Unraid 6, a run with Move files tool set to Move now moves files; before, it moved none. (chodeus)
+- fix: On Unraid 7.4, mover stop during a copy no longer leaves parts of the run behind until a reboot; they also showed wrong progress for later runs. (chodeus)
+- fix: With Move files tool set to Move, age_mover stop (and mover stop before Unraid 7.2.1) no longer says "mover: stopped" while the current file still moves. (chodeus)
+
 ## 2026.12.25c (beta)
 
 - fix: On Unraid 7.4, mover stop during a copy no longer leaves parts of the run behind until a reboot; they also showed wrong progress for later runs. (chodeus)
