@@ -127,13 +127,14 @@ sent "$(notice_text warning "$GOES_ON 2 problems." "• $RAM" "• $FAST" '' "$N
     notice_text warning "$MOVED 2 problems." "• $RAM" "• $FAST" '' "$NO_LOG")"
 links /Settings/Scheduler /Settings/Scheduler
 
+STOPPED_TOO="$(notice_text warning "$GOES_ON 2 problems." "• $RAM" "• $FAST" '' "$DETAILS"
+    notice_text warning 'Mover Tuning stopped before the end of its run. 2 problems.' "• $RAM" "• $FAST" '' "$DETAILS")"
 case_of "a stop of the run during its moves: its lines so far, as it ends"
 problems
 mk cache sh/b.txt
 after_first_rsync "$(stop_hook run)"
 started 143
-sent "$(notice_text warning "$GOES_ON 2 problems." "• $RAM" "• $FAST" '' "$DETAILS"
-    notice_text warning 'Mover Tuning stopped before the end of its run. 2 problems.' "• $RAM" "• $FAST" '' "$DETAILS")"
+sent "$STOPPED_TOO"
 
 case_of "a stop of the run during its moves, with an after script: the notice is sent before the after script runs" \
     afterScript "$T/after"
@@ -143,10 +144,19 @@ problems
 mk cache sh/b.txt
 after_first_rsync "$(stop_hook run)"
 started 143
-check "the notices as the after script ran" \
-    "$(notice_text warning "$GOES_ON 2 problems." "• $RAM" "• $FAST" '' "$DETAILS"
-        notice_text warning 'Mover Tuning stopped before the end of its run. 2 problems.' "• $RAM" "• $FAST" '' "$DETAILS")" \
-    "$(cat "$T/at_after" 2>/dev/null)"
+check "the notices as the after script ran" "$STOPPED_TOO" "$(cat "$T/at_after" 2>/dev/null)"
+
+case_of "Unraid's own stop of the run during its moves, the notice slow to send: the run ends by force, but the notice is sent, and the after script runs after it" \
+    afterScript "$T/after"
+rm -f "$T/at_after" "$T/copying" "$T/let_go"
+problems
+standin rsync "echo '$UNTIL_LET_GO' >'$NOTIFY_LOG.hook'; echo 1 >'$T/copying'; sleep 60"
+(for _ in {1..100}; do [ ! -s "$T/copying" ] || break; sleep 0.1; done; unraid_stop; let_go) &
+started 137
+wait $!
+for _ in {1..100}; do [ ! -s "$T/at_after" ] || break; sleep 0.1; done
+rm -f "$NOTIFY_LOG.hook"
+check "the notices as the after script ran" "$STOPPED_TOO" "$(cat "$T/at_after" 2>/dev/null)"
 
 case_of "a stop of the run during its moves with nothing wrong: no notice"
 mk cache sh/b.txt

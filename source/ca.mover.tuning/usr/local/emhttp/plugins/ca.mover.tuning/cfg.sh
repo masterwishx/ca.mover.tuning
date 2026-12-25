@@ -1,6 +1,6 @@
 #!/bin/bash
-# Used by age_mover, debug_mover, share_mover, with_scripts and the plg: config reads and writes, the pools,
-# the walks past a ZFS .zfs, the running-mover check and the stops. A key matches as the settings pages read it, spaces and a BOM aside.
+# Used by age_mover, debug_mover, share_mover, with_scripts and the plg: config reads and writes, the pools, the walks past a ZFS
+# .zfs, Unraid's move, the running-mover check and the stops. A key matches as the settings pages read it, spaces and a BOM aside.
 
 # trim VAR: VAR loses its outer whitespace, the \r a CRLF line ends in too. In the C locale, so a byte that is not
 # UTF-8 cannot stop the match
@@ -186,7 +186,7 @@ duExcludes() {
     done
 }
 
-# walkDeepFirst ARRAY [-d|-f] ROOT...: find -depth under the ROOTs (-d: folders alone; -f: files and folders alone).
+# walkDeepFirst ARRAY [-d|-f] ROOT...: find -depth under the ROOTs (-d: folders alone; -f: files, symbolic links, folders).
 # With zfsSnapdirPrunes words in ARRAY, which -depth ignores: the rest, then the folders deepest first. Status: the last failure's
 walkDeepFirst() {
     local -n skip=$1
@@ -195,7 +195,7 @@ walkDeepFirst() {
     shift
     case $1 in
     -d) sel=(-type d); other=(); shift ;;
-    -f) sel=(\( -type f -o -type d \)); other=(-type f); shift ;;
+    -f) sel=(-type "f,l,d"); other=(-type "f,l"); shift ;;
     esac
     if [ ${#skip[@]} -eq 0 ]; then
         find "$@" -depth "${sel[@]}"
@@ -205,6 +205,45 @@ walkDeepFirst() {
     # a folder's name starts each of its entries' names: the reverse sort puts it after them
     find "$@" "${skip[@]}" -type d -print | LC_ALL=C sort -r || rc=$?
     return "$rc"
+}
+
+# Unraid's move: Unraid 6.12 has it in /usr/local/bin, older versions in /usr/local/sbin
+for UNRAID_MOVE in /usr/libexec/unraid/move /usr/local/bin/move /usr/local/sbin/move; do [ ! -e "$UNRAID_MOVE" ] || break; done
+
+# moveEntry PATH ROOT...: hands Unraid's move (MOVE_CMD) PATH, or all the names under the ROOTs of its hardlinked file in one
+# call, as move links only those it gets together. names (declare -A) and snap (zfsSnapdirPrunes) are the caller's
+# shellcheck disable=SC2004 # names is associative
+moveEntry() {
+    local path=$1 key
+    shift
+    if ! key=$(LC_ALL=C stat -c '%d:%i:%h' -- "$path" 2>&1); then
+        case $key in
+        # gone since the walk read it, as a name that went with another of its file
+        *": No such file or directory" | *": Not a directory") return 0 ;;
+        esac
+        # any other error is move's to report
+        key=0
+    fi
+    # a folder's count is of its subfolders
+    if [ "${key##*:}" -gt 1 ] && { [ -L "$path" ] || [ ! -d "$path" ]; }; then
+        # not listed yet, or a link was made or removed since
+        [ -n "${names[$key]+set}" ] || listHardlinks "$@"
+        # its file has had its turn
+        [ -n "${names[$key]}" ] || return 0
+        path=${names[$key]%$'\n'}
+        names[$key]=""
+    fi
+    printf '%s\n' "$path" | "${MOVE_CMD[@]}"
+}
+
+# for moveEntry: names gets the names of each hardlinked file under the ROOTs, a line each, by its device:inode:link count
+# shellcheck disable=SC2154 # snap is the caller's
+listHardlinks() {
+    local entry
+    names=()
+    while IFS= read -r -d '' entry; do
+        names[${entry%%/*}]+=/${entry#*/}$'\n'
+    done < <(find "$@" "${snap[@]}" ! -type d -links +1 -printf '%D:%i:%n%p\0' 2>/dev/null)
 }
 
 # true while pid $1 is a mover: one of its arguments names one ("mover" alone is also inside every ca.mover.tuning path)
@@ -226,13 +265,17 @@ SCRIPTS_PIDFILE=/var/run/mover.with_scripts.pid
 # the soft stop: a Mover Tuning run reads it between its steps, with_scripts before each move
 # shellcheck disable=SC2034 # read by age_mover, debug_mover and with_scripts
 SOFTSTOPFILE="/var/run/moversoft.stop"
+# the Pause button: the run it names holds while it exists
+PAUSEFILE="/var/run/mover.pause"
 
 # the cache watchdog's state, one file a pool (age_mover's watchdog_set), which Mover.tuning.page reads too
 # shellcheck disable=SC2034 # read by age_mover and debug_mover
 WATCHDOGSTAMP="/var/run/mover.watchdog"
-# the cache watchdog starts no run before this file's time (watchdog_hold), which Mover.tuning.page reads too
-# shellcheck disable=SC2034 # read by age_mover and debug_mover
+# the cache watchdog starts no run before this file's time, which Mover.tuning.page reads too
 WATCHDOGFROM="/var/run/mover.watchdog_from"
+
+# after a stop: the watchdog starts no run for the next hour
+watchdog_hold() { touch -d '1 hour' "$WATCHDOGFROM"; }
 
 # prints the pid of the with_scripts that holds the moves, unless that is this process's parent; false otherwise
 scriptsHolder() {
@@ -271,16 +314,24 @@ dropStalePid() {
 takeScriptsHold() { takeFor "$SCRIPTS_PIDFILE"; }
 dropScriptsHold() { [ "$(cat "$SCRIPTS_PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$SCRIPTS_PIDFILE"; }
 
-# killtree PID: TERM to PID and every process below it, the lowest first
-killtree() {
-    local pid=$1 child
-
-    for child in $(pgrep --ns $$ -P "$pid"); do
-        killtree "$child"
+# killtree PID: TERM to PID and every process below it, the lowest first. Each is held until all have theirs: one left running
+# goes on as its child ends, or starts one that gets none
+killtree() (
+    # a subshell, whose end lets them go: a Ctrl-C, a KILL of the caller or a fork that fails must leave none held. No
+    # locals, as a failed fork drops them before the trap
+    level=("$1") tree=()
+    trap '' HUP INT TERM
+    trap 'kill -CONT "${tree[@]}" 2>/dev/null' EXIT
+    while [ ${#level[@]} -gt 0 ]; do
+        tree=("${level[@]}" "${tree[@]}")
+        kill -STOP "${level[@]}" 2>/dev/null
+        # but for the caller: a before script can run the stop
+        mapfile -t level < <(IFS=, && pgrep --ns "$BASHPID" -P "${level[*]}" | grep -vxF $$)
     done
-    # a paused copy acts on the TERM only once it runs again; a process can end before either signal reaches it
-    [ "$pid" -ne $$ ] && kill -TERM "$pid" 2>/dev/null && kill -CONT "$pid" 2>/dev/null
-}
+    kill -TERM "${tree[@]}" 2>/dev/null
+    # before the trap lets them go: with a pause left holdMoves would hold them again
+    rm -f "$PAUSEFILE"
+)
 
 # putTrapsBack TRAPS: the HUP, INT and TERM traps `trap -p` printed, each set straight over the one in place, so no stop
 # finds none
@@ -290,11 +341,14 @@ putTrapsBack() {
     for s in HUP INT TERM; do [[ $'\n'$1$'\n' == *" SIG$s"$'\n'* ]] || trap - "$s"; done
 }
 
+# liveNames PS-ARG...: the names of the processes ps selects, but for zombies, which a PID 1 that reaps no orphan keeps; false for none
+liveNames() { ps -o stat=,comm= "$@" | awk '!/^Z/ { print $2; live = 1 } END { exit !live }'; }
+
 # runStoppable CMD [ARG...]: CMD in its own session, ended with what it started (killtree) by a HUP, INT or TERM, which
 # STOPPED then names; one already there starts no CMD. STEP_RC is CMD's result, STEP_LEFT set if they outlived a minute
 # shellcheck disable=SC2034 # STOPPED, STEP_RC and STEP_LEFT are the caller's
 runStoppable() {
-    local pid="" own sid left traps
+    local pid="" own sid left=60 names traps
     traps=$(trap -p HUP INT TERM)
     trap 'STOPPED=HUP; [ -z "$pid" ] || killtree "$pid"' HUP
     trap 'STOPPED=INT; [ -z "$pid" ] || killtree "$pid"' INT
@@ -319,15 +373,16 @@ runStoppable() {
         own=$?
         # -1: bash lost the result of a CMD that ended as the signal came; the first wait's stays
         [ "$own" -lt 0 ] || STEP_RC=$own
-        # what it started can outlive it (a TERM trap cleaning up); its pid, free again, is no longer the traps' to kill
-        sid=$pid pid="" left=60
-        # shellcheck disable=SC2009 # pgrep counts zombies, which a PID 1 that reaps no orphan keeps
-        while ps -o stat= -s "$sid" | grep -qv '^Z'; do
-            [ $((left -= 1)) -ge 0 ] || { STEP_LEFT=1; break; }
+    fi
+    # CMD's pid is free again: a stop from here is only noted
+    sid=$pid pid=""
+    # a stop, CMD's alone too (137, 143): what CMD started can outlive it, as a TERM trap cleaning up
+    if [ -n "$STOPPED" ] || [ "$STEP_RC" = 137 ] || [ "$STEP_RC" = 143 ]; then
+        while names=$(liveNames -s "$sid"); do
+            # Unraid's move ends once the file it has in hand is done, however large
+            grep -qx move <<<"$names" || [ $((left -= 1)) -ge 0 ] || { STEP_LEFT=1; break; }
             sleep 1
         done
     fi
-    # CMD's pid is free again: a stop from here is only noted
-    pid=""
     putTrapsBack "$traps"
 }

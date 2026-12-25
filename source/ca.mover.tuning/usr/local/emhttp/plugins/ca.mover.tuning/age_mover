@@ -39,8 +39,6 @@
 # If an error occurs in copying a file, the partial file, if present, is deleted and the
 # operation continues on to the next file.
 
-# the Pause button: the run holds while it exists
-PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
 MOVINGFILE="/var/run/mover.moving"
 HOLD_SINCE=""
@@ -239,40 +237,19 @@ moverProgressSetting() {
 # Variables from unraid mover.old empty() function
 DEBUGGING=""
 CFGPATH="/boot/config/shares"
-# move FOLDER: hands Unraid's move what is under FOLDER, an entry a call, until a soft stop; a hardlinked file's names there
-# go in one call, as Unraid's move links only those it gets together
+# move FOLDER: hands Unraid's move what is under FOLDER, an entry a call (moveEntry), until a soft stop
 move() {
-    local path key
-    local -a snap
+    local path
+    local -a snap MOVE_CMD=("$UNRAID_MOVE")
     local -A names=()
     # outside the walks: a warning written inside one would reach move as a name
     zfsSnapdirPrunes snap "$1"
     while IFS= read -r path; do
         [ ! -e "$SOFTSTOPFILE" ] || return
-        # gone since the walk read it, as a name that went with another of its file
-        key=$(stat -c '%d:%i:%h' -- "$path" 2>/dev/null) || continue
-        # a folder's count is of its subfolders
-        if [ "${key##*:}" -gt 1 ] && { [ -L "$path" ] || [ ! -d "$path" ]; }; then
-            # not listed yet, or a link was made or removed since
-            [ -n "${names[$key]+set}" ] || listHardlinks "$1"
-            # its file has had its turn
-            [ -n "${names[$key]}" ] || continue
-            path=${names[$key]%$'\n'}
-            names[$key]=""
-        fi
-        printf '%s\n' "$path" | /usr/libexec/unraid/move $DEBUGGING
+        moveEntry "$path" "$1"
     done < <(walkDeepFirst snap "$1" 2>/dev/null)
     # second pass to clean up leftover empty directories
-    walkDeepFirst snap -d "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
-}
-
-# for move: names gets the names of each hardlinked file under folder $1, a line each, by its device:inode:link count
-listHardlinks() {
-    local entry
-    names=()
-    while IFS= read -r -d '' entry; do
-        names[${entry%%/*}]+=/${entry#*/}$'\n'
-    done < <(find "$1" "${snap[@]}" ! -type d -links +1 -printf '%D:%i:%n%p\0' 2>/dev/null)
+    walkDeepFirst snap -d "$1" 2>/dev/null | "${MOVE_CMD[@]}"
 }
 
 # Detect execution method: MOVER_RUN_METHOD when the launcher names it, else the
@@ -1322,11 +1299,11 @@ copyPids() {
     done
 }
 
-# Lets the stopped copies of run $1 go on, its rsync (copyWatch holds it) and its move (holdMoves does), as Resume and
-# a soft stop do, in case the process that held them was killed; the holder lets them go on itself within a second
+# Lets the stopped copies of run $1 go on, its rsync (copyWatch holds it) and its move, and the run itself (holdMoves holds
+# both), as Resume and a soft stop do, in case the process that held them was killed; the holder does so itself within a second
 runGoesOn() {
     local p
-    for p in $(pgrep -x rsync) $(pgrep -x move); do
+    for p in "$1" $(pgrep -x rsync) $(pgrep -x move); do
         descends_from "$p" "$1" && kill -CONT "$p" 2>/dev/null
     done
 }
@@ -3972,7 +3949,7 @@ unraidMoveRow() {
         entries_before[$p]=$n
     done
     folderDatesBefore "${present[@]}"
-    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | /usr/libexec/unraid/move "${MOVE_DEBUG_ARGS[@]}" 2>&1)
+    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | "$UNRAID_MOVE" "${MOVE_DEBUG_ARGS[@]}" 2>&1)
     folderDatesAfter
     for f in "${present[@]}"; do
         f=${f//\/.\//\/}
@@ -4104,14 +4081,19 @@ installNoReplace() {
     return "$rc"
 }
 
-# installNoReplace's stop: ends its copy, which a pause may hold, before the temporary names go
-installStop() {
+# ends this run's rsync, which a pause may hold
+copyStop() {
     local pids
+    mapfile -t pids < <(copyPids)
+    [ ${#pids[@]} -eq 0 ] || { kill -TERM "${pids[@]}"; kill -CONT "${pids[@]}"; } 2>/dev/null
+}
+
+# installNoReplace's stop: ends its copy before the temporary names go
+installStop() {
     if [ -n "$INSTALL_PID" ]; then
-        mapfile -t pids < <(copyPids)
-        [ ${#pids[@]} -eq 0 ] || kill -TERM "${pids[@]}" 2>/dev/null
-        [ ${#pids[@]} -eq 0 ] || kill -CONT "${pids[@]}" 2>/dev/null
-        wait "$INSTALL_PID"
+        copyStop
+        # no bare wait: bash can lose a copy that ends just as the stop comes, and then waits as long as the watcher lives
+        while kill -0 "$INSTALL_PID" 2>/dev/null; do wait "$INSTALL_PID"; done
     fi
     # one mktemp just made, before installLink noted it
     case $install_tmp in */"$(installTmpName '')"??????) INSTALL_TMPS+=("$install_tmp") ;; esac
@@ -5342,9 +5324,6 @@ processTheMoves() {
     done
     dataset_problems_notice
     if [ -n "$stopped" ]; then
-        # a second stop must not end the run, or its mdcmd, before the pid file goes
-        trap '' TERM HUP INT
-        last_restore_turbo
         # runExit is the EXIT trap too, where it is set: its second call finds nothing left to do
         runExit
         # as a stop at any other step ends the run: with_scripts then starts no move after movesynced
@@ -5429,6 +5408,8 @@ restore_turbo() {
         mvlogger "TEST MODE: Would restore original turbo write mode $name"
     else
         mvlogger "Restoring original turbo write mode $name"
+        # a stop can leave force_turbo's still running, which must not end last; 5 s at most
+        for _ in {1..50}; do pgrep -x mdcmd >/dev/null || break; sleep 0.1; done
         # the plugin's stop signals mdcmd before the run: one it ends first leaves the EXIT trap to try again
         /usr/local/sbin/mdcmd set md_write_method "$m" || {
             mvlogger "Could not restore original turbo write mode $name: mdcmd exited $?"
@@ -5446,17 +5427,29 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the Run once resets, its notice and the after
-# script while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, a child started lives on), then dropRunFiles
+# true while a run other than this one ($$) moves, or a with_scripts holds the moves
+otherMoves() { { moverRunning && [ "$(moverPid)" != $$ ]; } || heldByScripts; }
+
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): each of these while it is due, in this order, then dropRunFiles
 runExit() {
+    local hand
+    # a second stop must not end the run, or its mdcmd, before the pid file goes
     trap '' HUP INT TERM
-    restore_turbo
-    runOnceReset
-    if [ -n "$TOTALS_DUE" ]; then
-        watchdog_hold
-        runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
-    fi
-    runAfterScript
+    [ -z "$TOTALS_DUE" ] || watchdog_hold
+    # Unraid 7.4's stop signals the run alone, so the rsync of a row in hand would go on
+    [ -z "$COPY_WATCH" ] || copyStop
+    # by group and command line, not copyPids: a stop of every process ends the parents that lead to the run
+    mapfile -t hand < <(pgrep -g 0 -f "$UNRAID_MOVE|rsync --archive --xattrs ")
+    # in a subshell, which lives on when that stop KILLs the run 2 s later
+    (
+        restore_turbo
+        runOnceReset
+        [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
+        # the after script waits for the file in hand, however large, and for another run started since that stop
+        while [ -n "$AFTER_DUE" ] && { otherMoves || liveNames -p "${hand[*]}" 2>/dev/null | grep -qxE 'move|rsync'; }; do sleep 1; done
+        runAfterScript
+    )
+    TURBO_WAS="" RUN_ONCE_DUE="" TOTALS_DUE="" AFTER_DUE=""
     dropRunFiles
 }
 
@@ -5605,7 +5598,7 @@ runBeforeScript() {
             # a stop of the run alone (Unraid's stop) reaches the before script's processes too, as the plugin's stop does;
             # the EXIT trap runs the after script once the script has ended, and what it started, or after a minute more
             runStoppable "$BEFORESCRIPT"
-            [ -z "$STEP_LEFT" ] || mvlogger "Processes the before script started still run after a minute; the run ends without waiting for them"
+            [ -z "$STEP_LEFT" ] || mvlogger "Processes the before script started still run a minute after it ended; going on without them"
             mvlogger "Before script finished with result: $([ "$STEP_RC" = 0 ] && echo "OK" || echo "$STEP_RC")"
             [ -z "$STOPPED" ] || kill -s "$STOPPED" $$
         else
@@ -5969,7 +5962,7 @@ stop() {
         while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do
             [ -n "$said" ] || { said=1 && echo "mover: waiting for the run to end"; }
             [ $((waited += 1)) -le 60 ] || {
-                echo "mover: the run (pid $p) has not ended after a minute; if its after script is running, a second stop ends it"
+                echo "mover: the run (pid $p) has not ended after a minute; it may wait for the file in hand to move, and if its after script is running, a second stop ends it"
                 exit 1
             }
             sleep 1
@@ -6027,23 +6020,33 @@ holdMovesStart() {
     setsid "$AGEMOVER" holdmoves "$pid" </dev/null >/dev/null 2>&1 &
 }
 
-# Holds the move processes of wrapped run $1 while a pause is asked. Each hands its file to shfs, which finishes it, so
-# move stops between files. They go on at Resume or the run's end, whoever ends it: Unraid 7.4's mover stop signals
-# only the run, and a stopped move would keep the array from stopping.
+# Holds wrapped run $1 and the move it has in hand (shfs finishes that one's file) while a pause is asked. Both go on at Resume,
+# at a stop's signal (Unraid 7.4's KILL comes 2 s later) or at the run's end: a stopped move would keep the array from stopping
 holdMoves() {
     local run=$1 pid
-    HELD_PIDS=()
-    trap '[ ${#HELD_PIDS[@]} -eq 0 ] || kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
+    HELD_PIDS=("$run")
+    trap 'kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
     trap 'exit 0' HUP INT TERM
     # wrappedRun again, so not even a hand-typed holdmoves can hold a run Unraid started
-    while pauseFor "$run" && [ "$(moverPid)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run"; do
+    while pauseFor "$run" && [ "$(moverPid)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run" && ! stopWaits "$run"; do
+        # each second again: a Resume followed by a Pause finds this holder still here
+        kill -STOP "$run" 2>/dev/null
         for pid in $(pgrep -x move); do
             descends_from "$pid" "$run" || continue
-            [[ " ${HELD_PIDS[*]} " == *" $pid "* ]] && continue
-            kill -STOP "$pid" 2>/dev/null && HELD_PIDS+=("$pid")
+            [[ " ${HELD_PIDS[*]} " == *" $pid "* ]] || HELD_PIDS+=("$pid")
+            kill -STOP "$pid" 2>/dev/null
         done
         sleep 1
     done
+}
+
+# whether a HUP, INT or TERM waits for process $1, as one sent to a stopped process does
+stopWaits() {
+    local name mask
+    while read -r name mask; do
+        [ "$name" != ShdPnd: ] || return $((16#$mask & 0x4003 ? 0 : 1))
+    done <"/proc/$1/status"
+    return 1
 }
 
 resume() {
@@ -6146,9 +6149,6 @@ watchdog_early_bytes() {
     [ "$step" -gt $(($2 / 20)) ] && step=$(($2 / 20))
     [ "$step" -gt 0 ] && echo $(($1 + step))
 }
-
-# after a stop: the watchdog starts no run for the next hour
-watchdog_hold() { touch -d '1 hour' "$WATCHDOGFROM"; }
 
 # the time (epoch) from which the watchdog may start a run, 0 with no stop since the server started
 watchdog_from() { stat -c %Y "$WATCHDOGFROM" 2>/dev/null || echo 0; }

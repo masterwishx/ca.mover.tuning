@@ -9,6 +9,22 @@ fi
 mkdir -p /boot/config
 printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 
+# Unraid 6.12's place, and the one before it
+for at in /usr/local/bin /usr/local/sbin; do
+    begin "Unraid's move in $at (move)" movefilesTool move
+    mk cache sh/a.txt
+    row 'move from primary' f sh/a.txt | list
+    mv /usr/libexec/unraid/move "$at/move"
+    # shellcheck source=/dev/null
+    UNRAID_MOVE=$(. "$PLUGIN/cfg.sh" && echo "$UNRAID_MOVE")
+    run_moves
+    mv "$at/move" /usr/libexec/unraid/move
+    UNRAID_MOVE=/usr/libexec/unraid/move
+    array_is sh sh/a.txt
+    cache_is sh
+    counter MOVEDFILES 1
+done
+
 for tool in rsync move; do
     begin "names with space, |, \$, quotes, a backslash and Unicode ($tool)" movefilesTool "$tool"
     names=('sh/o/a b.txt' 'sh/o/p|ipe.txt' 'sh/o/trail|' 'sh/o/$HOME.txt' "sh/o/q\"uote's.txt" 'sh/o/back\slash.txt' 'sh/o/ünï.txt')

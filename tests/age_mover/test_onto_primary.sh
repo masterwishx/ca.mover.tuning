@@ -854,6 +854,24 @@ for who in plugin run; do
     check "no progress rows written after the run" no "$([ -e "$T/mover.ini" ] && echo yes || echo no)"
 done
 
+# the copy has to end between the signal and the run's turn on a CPU: the run gets the idle class, and a busy loop its CPU.
+# Three tries, as the run can still come first. After 10 s the guard ends the watcher, which is all a hung run still waits for
+for try in 1 2 3; do
+    start "a stop of the run as its copy onto the primary ends lets the run end, try $try"
+    mk disk1 sh/p/f.txt
+    row 'move from secondary' f sh/p/f.txt | list
+    rm -f "$T/waited"
+    after_first_rsync "$(stop_hook run "( for _ in {1..100}; do sleep 0.1; kill -0 \$p 2>/dev/null || exit; done; : >'$T/waited'; pkill -P \$p ) </dev/null >/dev/null 2>&1 &
+cpu=\$(awk '/^Cpus_allowed_list/ { sub(/[-,].*/, \"\", \$2); print \$2 }' /proc/\$p/status)
+chrt --idle -p 0 \$p && taskset -pc \$cpu \$p >/dev/null
+timeout 1 taskset -c \$cpu bash -c 'while :; do :; done' </dev/null >/dev/null 2>&1 &
+sleep 0.2")"
+    run_moves 'processTheMoves did not return'
+    check "the run ended by itself" yes "$([ -e "$T/waited" ] && echo no || echo yes)"
+    holds disk1 sh sh/p sh/p/f.txt
+    cache_is sh sh/p
+done
+
 start "a stop right after the temporary name is made leaves none"
 mk disk1 sh/p/f.txt
 row 'move from secondary' f sh/p/f.txt | list

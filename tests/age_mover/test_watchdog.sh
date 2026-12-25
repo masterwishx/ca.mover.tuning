@@ -460,6 +460,5 @@ check "a stop: the early try waits for the hour" "$line @$((now + 9000)), or fro
 check "a stop, and the next try within the hour: it waits too" "$line @$held." "$(page_line $((now + 60)))"
 rm -f "$WATCHDOGSTAMP".* "$WATCHDOGFROM" "$T/page.php"
 
-# run.sh keeps $T for the next test file: the share loop there would take these shares
-rm -f "$MOVER_PHP" "$T/bin/logger" /var/local/emhttp/var.ini "$T/shares"/*.cfg
+rm -f "$MOVER_PHP" /var/local/emhttp/var.ini
 finish
