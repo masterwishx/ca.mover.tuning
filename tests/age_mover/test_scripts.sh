@@ -705,6 +705,40 @@ one_left
 held yes
 gone "$PIDF"
 
+# without an after script too: the run ends, and frees its pid file, only once its file in hand has moved
+cleared "the plugin's stop while Unraid's move has a file in hand, no after script set: the run and the stop wait until that has moved" yes movefilesTool move
+in_hand
+start_run
+written "$T/in_hand"
+bash "$AM" stop >"$T/stop.out" 2>&1 &
+stopper=$!
+waiting
+check "the pid file still names the run" "$RUN" "$(cat "$PIDF" 2>&1)"
+let_go
+wait "$stopper"
+ended 143
+move_unhook
+ran 'a file moved'
+stop_out "${WAITED[@]}"
+one_left
+held yes
+gone "$PIDF"
+
+cleared "Unraid's own stop while Unraid's move has a file in hand, no after script set: the run ends by force, and nothing of it is left once that has moved" yes \
+    movefilesTool move
+in_hand
+start_run
+written "$T/in_hand"
+unraid_stop
+let_go
+ended 137
+for _ in $(seq 100); do pgrep -f "$AM start" >/dev/null || break; sleep 0.1; done
+check "the run's processes still there" "" "$(pgrep -af "$AM start")"
+move_unhook
+ran 'a file moved'
+one_left
+held yes
+
 cleared "with_scripts: Unraid's own stop during the per-share Move, the write method slow to go back: nothing moves after the file in hand, the after script runs once that has moved, the cache watchdog is held, and the write method goes back" yes \
     enableTurbo yes
 turbo_slow
@@ -1105,6 +1139,22 @@ cleared "mover.php's scheduled run with an empty pid file, as a run killed befor
 : >"$PIDF"
 mover_php crond start
 array_is sh sh/a.txt sh/b.txt
+gone "$PIDF"
+
+cleared "the plugin's stop of mover.php's scheduled run that empties a disk, Unraid's move with a file in hand, no after script set: the stop waits until that has moved" yes
+emptying
+in_hand
+mover_php crond start &
+scheduled=$!
+written "$T/in_hand"
+bash "$AM" stop >"$T/stop.out" 2>&1 &
+stopper=$!
+waiting
+let_go
+wait "$stopper" "$scheduled"
+move_unhook
+ran 'a file moved'
+stop_out "${WAITED[@]}"
 gone "$PIDF"
 
 cleared "mover.php with a pid file a killed run left, its pid now another program's: moverProgress.php shows no run, the stop of Move now without the filters removes the file and leaves that program alone, and a scheduled run and the forced move go on" yes \

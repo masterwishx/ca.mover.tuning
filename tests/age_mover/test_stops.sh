@@ -293,36 +293,72 @@ kill -KILL "$copy" 2>/dev/null
 wait "$copy" 2>/dev/null
 rm -rf "$T/copy"
 
-# Unraid's mover stop signals the run alone, which leaves its watcher to see the run end
-begin "a run that ends during an rsync copy ends its copy watcher, which lets the copy it held go on"
+# Unraid 7.4's mover stop signals the run alone, which leaves its watcher to see the run end. mover.php reads a scheduled run's
+# output to its end before it reaps the run, and the watcher holds that output too: until it ends, the run stays a zombie
 # gone, or a zombie: a container's PID 1 may never reap the orphan
 ended() { local s; s=$(ps -o stat= -p "$1"); [ "${s:0:1}" = Z ] || [ -z "$s" ]; }
-mkdir -p "$T/copy"
-printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
-"$T/copy/rsync" >/dev/null 2>&1 &
-copy=$!
-echo $$ >"$PAUSEFILE"
-(copyWatchStart rsync && echo "$COPY_WATCH" >"$T/watcher" && exec sleep 30) 2>/dev/null &
-run=$!
-# disowned, so its end by TERM prints nothing
-disown "$run"
-within_5s copy_is T
-check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
-kill -TERM "$run"
-w=$(cat "$T/watcher")
-within_5s ended "$w"
-check "the watcher ended within 5 s of the run" yes "$(ended "$w" && echo yes || echo no)"
-within_5s copy_is on
-check "the copy went on" yes "$(copy_is on && echo yes || echo no)"
-pkill -KILL -P "$copy"
-kill -KILL "$copy" 2>/dev/null
-wait "$copy" 2>/dev/null
-rm -rf "$T/copy" "$T/watcher"
+watched_run() { copyWatchStart rsync && echo "$COPY_WATCH" >"$T/watcher" && exec sleep 30; }
+for reaped in yes no; do
+    begin "a run that ends during an rsync copy ends its copy watcher, which lets the copy it held go on (reaped by its parent: $reaped)"
+    mkdir -p "$T/copy"
+    printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
+    "$T/copy/rsync" >/dev/null 2>&1 &
+    copy=$!
+    echo $$ >"$PAUSEFILE"
+    parent=""
+    if [ "$reaped" = yes ]; then
+        watched_run 2>/dev/null &
+        run=$!
+        # disowned, so its end by TERM prints nothing
+        disown "$run"
+    else
+        # its parent becomes a sleep, which reaps nothing
+        (watched_run 2>/dev/null & echo $! >"$T/run.pid"; exec sleep 60) &
+        parent=$!
+        within_5s test -s "$T/run.pid"
+        run=$(cat "$T/run.pid")
+    fi
+    within_5s copy_is T
+    check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
+    kill -TERM "$run"
+    [ -z "$parent" ] || within_5s ended "$run"
+    [ -z "$parent" ] || check "the run is a zombie" Z "$(ps -o stat= -p "$run" | cut -c1)"
+    w=$(cat "$T/watcher")
+    within_5s ended "$w"
+    check "the watcher ended within 5 s of the run" yes "$(ended "$w" && echo yes || echo no)"
+    within_5s copy_is on
+    check "the copy went on" yes "$(copy_is on && echo yes || echo no)"
+    pkill -KILL -P "$copy"
+    kill -KILL "$copy" 2>/dev/null
+    wait "$copy" 2>/dev/null
+    if [ -n "$parent" ]; then
+        kill -KILL "$w" "$parent" 2>/dev/null
+        wait "$parent" 2>/dev/null
+    fi
+    rm -rf "$T/copy" "$T/watcher" "$T/run.pid"
+done
+
+begin "the plugin's stop of a run its parent has yet to reap"
+# its parent becomes a sleep, which reaps nothing
+(bg age_mover bash -c 'sleep 30 && exit 3'; echo $! >"$T/pid"; exec sleep 60) &
+parent=$!
+within_5s test -s "$T/pid"
+run=$(cat "$T/pid")
+# shellcheck disable=SC2034 # stop, from funcs.sh, reads them
+(PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving && stop) >"$T/stop.out" 2>&1 &
+stopper=$!
+within_5s ended "$stopper"
+check "the run is a zombie" Z "$(ps -o stat= -p "$run" | cut -c1)"
+check "the stop ended within 5 s" yes "$(ended "$stopper" && echo yes || echo no)"
+check "it said only that it stopped" 'mover: stopped' "$(cat "$T/stop.out")"
+check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
+kill -KILL "$stopper" "$parent" 2>/dev/null
+wait "$stopper" "$parent" 2>/dev/null
+rm -f "$T/stop.out" "$T/pid"
 
 # a process pgrep lists can end before its signals: a pid no process can have stands for it, so no real one is signalled
 begin "the plugin's stop, a listed process that has ended: the others get their signals, and the stop says nothing of it"
 real_pgrep=$(command -v pgrep)
-# this script waits on the run, so it is reaped as it ends: one nobody reaps would still answer the stop's kill -0
 bg age_mover bash -c 'sleep 30 && exit 3'
 run=$!
 gone=$(($(cat /proc/sys/kernel/pid_max) + 1))
