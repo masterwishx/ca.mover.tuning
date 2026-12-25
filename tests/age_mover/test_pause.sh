@@ -4,7 +4,7 @@
 # its holder, resume and stop, on stand-ins of Unraid's mover and move.
 . "$(dirname "$0")/lib.sh"
 unraid_paths
-WS=$PLUGIN/with_scripts PIDF=/var/run/mover.pid MOVED=$T/moved MOVER=$T/scripts/mover
+WS=$PLUGIN/with_scripts PIDF=/var/run/mover.pid STARTED=$T/started MOVED=$T/moved MOVER=$T/scripts/mover
 # pause starts its holder at Unraid's path; however this file ends, the link goes: a later test would write into this tree
 INSTALLED=/usr/local/emhttp/plugins/ca.mover.tuning
 trap 'rm -rf "$INSTALLED"' EXIT
@@ -15,6 +15,7 @@ cat >"$T/scripts/move" <<EOF
 #!/bin/bash
 trap '' TERM
 while read -r n; do
+    echo "\$n" >>"$STARTED"
     for _ in \$(seq "\$TENTHS"); do sleep 0.1; done
     echo "\$n" >>"$MOVED"
 done
@@ -26,14 +27,15 @@ EACH='for n in $(seq "$FILES"); do echo "$n" | "${0%/*}/move"; sleep 0.05; done'
 # shellcheck disable=SC2016 # as above
 ONE='seq "$FILES" | "${0%/*}/move"'
 
-# paused <case> <EACH's or ONE's moves>: the mover under with_scripts, paused once its first file has moved
+# paused <case> <EACH's or ONE's moves>: the mover under with_scripts, paused once its second file has started
 paused() {
     share "$1" yes
-    rm -f "$MOVED" "$PIDF" /var/run/mover.pause "$T/stop.out"
+    rm -f "$PIDF" /var/run/mover.pause "$T/stop.out"
+    : >"$STARTED" && : >"$MOVED"
     printf '#!/bin/bash\necho $$ >%q\ntrap "rm -f %q" EXIT\ntrap "exit 143" HUP INT TERM\n%s\n' "$PIDF" "$PIDF" "$2" >"$MOVER"
     (cd "$T/cwd" && exec bash "$WS" bash "$MOVER") >"$T/out" 2>"$T/err" &
     WS_PID=$!
-    for _ in $(seq 100); do [ -s "$MOVED" ] && break; sleep 0.1; done
+    for _ in $(seq 100); do [ "$(wc -l <"$STARTED")" -lt 2 ] || break; sleep 0.1; done
     pause_holds
 }
 # pause_holds: the pause is taken, and no file moves once the run is held (5 s at most) and its file in hand had time to end
@@ -85,5 +87,5 @@ ended 143
 check 'the files moved: the one before the pause and the one in hand' 2 "$(wc -l <"$MOVED")"
 
 rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /usr/local/emhttp/state /etc/unraid-version "$PIDF" "$PIDF.lock" /var/run/mover.pause \
-    /var/run/mover.with_scripts.pid "$T/scripts" "$MOVED" "$T/stop.out"
+    /var/run/mover.with_scripts.pid "$T/scripts" "$STARTED" "$MOVED" "$T/stop.out"
 finish
