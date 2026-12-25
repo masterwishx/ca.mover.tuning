@@ -164,9 +164,9 @@ force_turbo() {
         mvlogger "TEST MODE: Would force turbo write on"
         return 0
     fi
-    # set first: a stop that ends the run from here on tries once to put the write method back before the pid file goes,
-    # and a second stop waits for that try; a KILL cannot
-    trap 'trap "" HUP INT TERM; restore_turbo; pid_cleanup' EXIT
+    # set first: a stop that ends the run from here on tries once to put the write method back before the pid file goes, and a second
+    # stop waits for that try. In a subshell, which lives on when Unraid 7.4's stop KILLs the run
+    trap 'trap "" HUP INT TERM; (restore_turbo); pid_cleanup' EXIT
     mvlogger "Forcing turbo write on"
     /usr/local/sbin/mdcmd set md_write_method 1 || mvlogger "Could not force turbo write on: mdcmd exited $?"
 }
@@ -187,6 +187,8 @@ restore_turbo() {
         mvlogger "TEST MODE: Would restore original turbo write mode $name"
     else
         mvlogger "Restoring original turbo write mode $name"
+        # a stop can leave force_turbo's still running, which must not end last; 5 s at most
+        for _ in {1..50}; do pgrep -x mdcmd >/dev/null || break; sleep 0.1; done
         # the plugin's stop signals mdcmd before the run: one it ends first leaves the EXIT trap to try again
         /usr/local/sbin/mdcmd set md_write_method "$m" || {
             mvlogger "Could not restore original turbo write mode $name: mdcmd exited $?"
@@ -198,11 +200,12 @@ restore_turbo() {
 }
 
 trap pid_cleanup EXIT
-trap 'exit 143' HUP INT TERM
+# no trap for a TERM: bash would hold it until the file in hand is done, and Unraid 7.4's stop KILLs this run 2 s after it
+trap 'exit 143' HUP INT
 # Unraid's move leaves the sync record as it is: the files it could put back where a recorded copy was lost go first (see
 # forgetRecord in age_mover), with this run's Test Mode; forgetrecord holds the pid file while it runs
 if [ "$TESTMODE" != yes ]; then
-    "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/age_mover" forgetrecord || exit 1
+    "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/age_mover" forgetrecord || exit
 fi
 if ! takePidFile; then
     mvlogger "already running"
@@ -280,9 +283,9 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
         for p in "${paths[@]}"; do FINDSTR+=" $(qp "$p")"; done
         snap=()
         zfsSnapdirPrunes snap "${paths[@]}"
-        # walkDeepFirst's order; files and folders alone: a named pipe or socket can hang Unraid's move
+        # walkDeepFirst's order; no named pipe, which hangs the move of Unraid before 7.1
         if [ ${#snap[@]} -eq 0 ]; then
-            FINDSTR+=" -depth \\( -type f -o -type d \\)"
+            FINDSTR+=" -depth -type f,l,d"
         else
             FINDSTR+=" (folders last, deepest first; a ZFS dataset's .zfs left out)"
         fi
@@ -297,16 +300,20 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
             walkDeepFirst snap -f "${paths[@]}"
             restore_turbo
         else
-            MOVE=/usr/libexec/unraid/move
-            [ -f "$MOVE" ] || MOVE=$(which move)
             force_turbo
-            mvlogger "Complete Mover Command: $FINDSTR | $MOVE -d $LOGLEVEL"
-            walkDeepFirst snap -f "${paths[@]}" | "$MOVE" -d "$LOGLEVEL"
-            st=("${PIPESTATUS[@]}")
+            mvlogger "Complete Mover Command: $FINDSTR | $UNRAID_MOVE -d $LOGLEVEL"
+            MOVE_CMD=("$UNRAID_MOVE" -d "$LOGLEVEL") MOVE_RC=0
+            declare -A names=()
+            # the walk ends before the first move: find can fail on a name that went early, with another of its file. Its status
+            # is the last entry
+            mapfile -t entries < <(walkDeepFirst snap -f "${paths[@]}"; echo "$?")
+            FIND_RC=${entries[-1]:-1}
+            unset 'entries[-1]'
+            # an entry a call, so nothing follows the file in hand once a stop has ended this run
+            for path in "${entries[@]}"; do moveEntry "$path" "${paths[@]}" || MOVE_RC=$?; done
             restore_turbo
-            # move's own failure first: find's SIGPIPE follows from it
-            MOVE_RC=$((st[1] ? st[1] : st[0]))
-            [ "$MOVE_RC" = 0 ] || mvlogger "Move command failed: find exited ${st[0]}, move exited ${st[1]}"
+            [ "$FIND_RC$MOVE_RC" = 00 ] || mvlogger "Move command failed: find exited $FIND_RC, move exited $MOVE_RC"
+            [ "$MOVE_RC" != 0 ] || MOVE_RC=$FIND_RC
         fi
 
     fi

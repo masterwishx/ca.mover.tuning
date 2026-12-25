@@ -29,23 +29,12 @@ run() {
     check "stderr held $([ -n "${2:-}" ] && echo only the expected text || echo nothing)" "${2:-}" "$(cat "$T/err")"
 }
 mdcmd_calls() { check "mdcmd calls: ${*:-none}" "$( (($#)) && printf 'mdcmd %s\n' "$@")" "$(cat "$T/mdcmd.calls" 2>/dev/null)"; }
-# move_hook <command>: Unraid's move runs the command first, until move_unhook
-move_hook() {
-    mv /usr/libexec/unraid/move "$T/move.real"
-    cat >/usr/libexec/unraid/move <<EOF
-#!/bin/bash
-$1
-exec "$T/move.real" "\$@"
-EOF
-    chmod 755 /usr/libexec/unraid/move
-}
-move_unhook() { mv "$T/move.real" /usr/libexec/unraid/move; }
 
 share 'a yes share in test mode, its version line spaced' yes testmode yes version 2026.01.02
 sed -i 's/^version=.*/ version = "2026.01.02"/' "$CFG"
 mk cache sh/d/a.txt
 run 0
-log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth \( -type f -o -type d \)'
+log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth -type f,l,d'
 check 'test mode lists the files and folders' "$(printf '%s\n' /mnt/cache/sh/d/a.txt /mnt/cache/sh/d /mnt/cache/sh)" "$(grep '^/mnt/' "$MOVER_LOG")"
 check 'the title line' '***************************************************** Mover Tuning Plugin version 2026.01.02 ****************************************************' \
     "$(grep -F 'Plugin version' "$MOVER_LOG")"
@@ -60,11 +49,34 @@ share 'a yes share' yes
 mk cache sh/d/a.txt sh/b.txt
 mkdir /mnt/cache/sh/e
 run 0
-log_has 'Complete Mover Command: find "/mnt/cache/sh" -depth \( -type f -o -type d \) | /usr/libexec/unraid/move -d 1'
+log_has 'Complete Mover Command: find "/mnt/cache/sh" -depth -type f,l,d | /usr/libexec/unraid/move -d 1'
 log_count 5 'Success'
 cache_is
 array_is sh sh/b.txt sh/d sh/d/a.txt sh/e
 mdcmd_calls
+
+# as Unraid's mover: a symbolic link goes too, wherever it leads, and names of one file are still one after the move
+share 'a yes share holding symbolic links, one leading nowhere, a file of two names and a link of two' yes
+mk cache sh/d/a.txt sh/c.txt
+ln /mnt/cache/sh/d/a.txt /mnt/cache/sh/b.txt
+ln -s a.txt /mnt/cache/sh/d/l1
+ln -P /mnt/cache/sh/d/l1 /mnt/cache/sh/l2
+ln -s nowhere /mnt/cache/sh/dl
+run 0
+cache_is
+array_is sh sh/b.txt sh/c.txt sh/d sh/d/a.txt sh/d/l1 sh/dl sh/l2
+check 'the names on the array that are one file or one link' "$(printf '%s\n' b.txt d/a.txt d/l1 l2)" \
+    "$(find /mnt/user0/sh ! -type d -links 2 -printf '%P\n' | LC_ALL=C sort)"
+
+share "a yes share, stat gives an error for a file that is there: Unraid's move still gets it, to move it or to log why not" yes
+mk cache sh/a.txt sh/b.txt
+# shellcheck disable=SC2016 # the stand-in expands its own $*
+standin stat '[[ "$*" != *%d:%i:%h*/b.txt ]] || { echo "stat: cannot statx ${*: -1}: Input/output error" >&2; exit 1; }'
+run 0
+rm "$T/bin/stat"
+hash -r
+cache_is
+array_is sh sh/a.txt sh/b.txt
 
 # a named pipe stays on the pool, and so its folder
 share 'a yes share holding a named pipe' yes
@@ -74,11 +86,13 @@ run 0
 cache_is sh sh/d sh/d/p
 array_is sh sh/d sh/d/a.txt
 
-share 'a yes share in test mode holding a named pipe' yes testmode yes
+share 'a yes share in test mode holding a named pipe and a symbolic link' yes testmode yes
 mk cache sh/d/a.txt
 mkfifo /mnt/cache/sh/d/p
+ln -s nowhere /mnt/cache/sh/d/l
 run 0
-check 'test mode lists the files and folders alone' "$(printf '%s\n' /mnt/cache/sh/d/a.txt /mnt/cache/sh/d /mnt/cache/sh)" "$(grep '^/mnt/' "$MOVER_LOG")"
+check 'test mode lists the files, links and folders alone' "$(printf '%s\n' /mnt/cache/sh /mnt/cache/sh/d /mnt/cache/sh/d/a.txt /mnt/cache/sh/d/l)" \
+    "$(grep '^/mnt/' "$MOVER_LOG" | LC_ALL=C sort)"
 
 # with no .zfs to leave out, the walk is find -depth's, in its order
 share 'a share on no ZFS dataset, in test mode' yes testmode yes
@@ -93,23 +107,24 @@ for mode in test real; do
         testmode "$([ $mode = test ] && echo yes || echo no)"
     mk cache sh/a.txt sh/.zfs/snapshot/s1/a.txt sh/c/b.txt sh/c/.zfs/snapshot/s1/b.txt sh/p/.zfs/k.txt
     mkfifo /mnt/cache/sh/q
+    ln -s nowhere /mnt/cache/sh/l
     printf '%s\n' /mnt/cache/sh /mnt/cache/sh/c >"$T/zfs"
     run 0
     snaps=(sh/.zfs sh/.zfs/snapshot sh/.zfs/snapshot/s1 sh/.zfs/snapshot/s1/a.txt sh/c/.zfs sh/c/.zfs/snapshot sh/c/.zfs/snapshot/s1
         sh/c/.zfs/snapshot/s1/b.txt)
     if [ $mode = test ]; then
         log_has "Running in Test Mode: find \"/mnt/cache/sh\" (folders last, deepest first; a ZFS dataset's .zfs left out)"
-        check 'test mode lists the files, then the folders deepest first, and no snapshot' \
-            "$(printf '%s\n' /mnt/cache/sh/a.txt /mnt/cache/sh/c/b.txt /mnt/cache/sh/p/.zfs/k.txt /mnt/cache/sh/p/.zfs /mnt/cache/sh/p \
-                /mnt/cache/sh/c /mnt/cache/sh)" \
-            "$(grep '^/mnt/' "$MOVER_LOG" >"$T/listed"; head -n 3 "$T/listed" | LC_ALL=C sort; tail -n +4 "$T/listed")"
-        cache_is sh sh/a.txt sh/c sh/c/b.txt sh/p sh/p/.zfs sh/p/.zfs/k.txt sh/q "${snaps[@]}"
+        check 'test mode lists the files and links, then the folders deepest first, and no snapshot' \
+            "$(printf '%s\n' /mnt/cache/sh/a.txt /mnt/cache/sh/c/b.txt /mnt/cache/sh/l /mnt/cache/sh/p/.zfs/k.txt /mnt/cache/sh/p/.zfs \
+                /mnt/cache/sh/p /mnt/cache/sh/c /mnt/cache/sh)" \
+            "$(grep '^/mnt/' "$MOVER_LOG" >"$T/listed"; head -n 4 "$T/listed" | LC_ALL=C sort; tail -n +5 "$T/listed")"
+        cache_is sh sh/a.txt sh/c sh/c/b.txt sh/l sh/p sh/p/.zfs sh/p/.zfs/k.txt sh/q "${snaps[@]}"
         array_is
     else
         log_has "Complete Mover Command: find \"/mnt/cache/sh\" (folders last, deepest first; a ZFS dataset's .zfs left out) | /usr/libexec/unraid/move -d 1"
         # a dataset's folder stays: rmdir refuses a mountpoint
         cache_is sh sh/c sh/q "${snaps[@]}"
-        array_is sh sh/a.txt sh/c sh/c/b.txt sh/p sh/p/.zfs sh/p/.zfs/k.txt
+        array_is sh sh/a.txt sh/c sh/c/b.txt sh/l sh/p sh/p/.zfs sh/p/.zfs/k.txt
     fi
 done
 
@@ -119,20 +134,21 @@ echo /mnt/cache/sh >"$T/zfs"
 touch "$T/zfs.findmnt.fail"
 run 0
 log_count 1 "Warning: findmnt cannot list the mounts, so a walk may go into a ZFS dataset's .zfs and mount each snapshot snapdir=visible shows there"
-log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth \( -type f -o -type d \)'
+log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth -type f,l,d'
 log_lacks 'left out'
 log_count 1 /mnt/cache/sh/.zfs/snapshot/s1/a.txt
 rm -f "$T/zfs" "$T/zfs.findmnt.fail"
 
-share 'no move at /usr/libexec/unraid, so the one in PATH' yes
-mk cache sh/a.txt
-mv /usr/libexec/unraid/move "$T/move.aside"
-cp "$T/move.aside" "$T/bin/move"
-run 0
-mv "$T/move.aside" /usr/libexec/unraid/move
-rm "$T/bin/move"
-log_has "Complete Mover Command: find \"/mnt/cache/sh\" -depth \\( -type f -o -type d \\) | $T/bin/move -d 1"
-array_is sh sh/a.txt
+# Unraid 6.12's place, and the one before it
+for at in /usr/local/bin /usr/local/sbin; do
+    share "Unraid's move in $at" yes
+    mk cache sh/a.txt
+    mv /usr/libexec/unraid/move "$at/move"
+    run 0
+    mv "$at/move" /usr/libexec/unraid/move
+    log_has "Complete Mover Command: find \"/mnt/cache/sh\" -depth -type f,l,d | $at/move -d 1"
+    array_is sh sh/a.txt
+done
 
 # a move that fails: the run puts the write method back, then exits with move's status
 share 'turbo on, move fails' yes enableTurbo yes
@@ -147,8 +163,10 @@ cache_is sh sh/a.txt
 share 'no move anywhere' yes
 mk cache sh/a.txt
 mv /usr/libexec/unraid/move "$T/move.aside"
-# shellcheck disable=SC2016 # the text of share_mover's move line
-run 127 "$SM: line $(grep -nF '"$MOVE" -d' "$SM" | cut -d: -f1): : command not found"
+# shellcheck disable=SC2016 # the text of cfg.sh's move line
+line="${SM%/*}/cfg.sh: line $(grep -nF '| "${MOVE_CMD[@]}"' "${SM%/*}/cfg.sh" | cut -d: -f1): /usr/local/sbin/move: No such file or directory"
+# the file, then its folder
+run 127 "$line"$'\n'"$line"
 mv "$T/move.aside" /usr/libexec/unraid/move
 log_has 'move exited 127'
 cache_is sh sh/a.txt
@@ -176,6 +194,24 @@ for movetoo in no yes; do
         cache_is sh sh/a.txt
     fi
 done
+# as find in a folder that gives no types of its entries, as on some XFS and ext4 disks, but slower: it looks at each before it
+# prints the name, and one gone by then makes it exit 1. A file's names go together, with the first
+cat >"$T/wrap/find" <<'EOF'
+#!/bin/bash
+[ "$2" = -depth ] || exec /usr/bin/find "$@"
+rc=0
+while IFS= read -r p; do
+    sleep 0.3
+    if [ -e "$p" ]; then echo "$p"; else echo "find: '$p': No such file or directory" >&2 && rc=1; fi
+done < <(/usr/bin/find "$@")
+exit "$rc"
+EOF
+share "find fails on a name that has gone: none goes during the walk, so a hardlinked file's second name does not fail it" yes
+mk cache sh/a.txt
+ln /mnt/cache/sh/a.txt /mnt/cache/sh/b.txt
+PATH=$T/wrap:$PATH run 0
+log_lacks 'Move command failed'
+array_is sh sh/a.txt sh/b.txt
 rm -rf "$T/wrap"
 
 # /mnt/other is no array disk or pool, as Unassigned Devices' mounts: a folder there that only shares the name stays.
@@ -187,7 +223,7 @@ mk disk10 sh/e.txt
 mk user0 sh/u.txt
 mk other sh/o.txt
 run 0
-log_has 'Complete Mover Command: find "/mnt/disk1/sh" "/mnt/disk2/sh" "/mnt/disk10/sh" -depth \( -type f -o -type d \) | /usr/libexec/unraid/move -d 1'
+log_has 'Complete Mover Command: find "/mnt/disk1/sh" "/mnt/disk2/sh" "/mnt/disk10/sh" -depth -type f,l,d | /usr/libexec/unraid/move -d 1'
 cache_is sh sh/c.txt sh/d.txt sh/e.txt
 holds disk1
 holds disk2
@@ -201,7 +237,7 @@ share 'a prefer share, from a second pool' prefer
 echo 'shareCachePool2="other"' >>/boot/config/shares/sh.cfg
 mk other sh/o.txt
 run 0
-log_has 'Complete Mover Command: find "/mnt/other/sh" -depth \( -type f -o -type d \) | /usr/libexec/unraid/move -d 1'
+log_has 'Complete Mover Command: find "/mnt/other/sh" -depth -type f,l,d | /usr/libexec/unraid/move -d 1'
 cache_is sh sh/o.txt
 holds other
 
@@ -262,8 +298,10 @@ for now in '0 Read/modify/write' ' Auto (read/modify/write)'; do
     array_is sh sh/a.txt
 done
 
-# a stop of the run during the moves: it ends once the move does, and sets the write method back before its pid file goes.
-# A second stop, at the read of var.ini for that, waits for it
+# move_ends: until no move runs, at most 10 s; one that Unraid's stop leaves takes its file in hand to the end
+move_ends() { for _ in $(seq 100); do pgrep -f "^/bin/bash (/usr/libexec/unraid|$T/real)/move" >/dev/null || return; sleep 0.1; done; }
+# a stop of the run alone during the moves, as Unraid 7.4's mover stop, which KILLs a run still there 2 s later: the run ends in
+# that time and sets the write method back before its pid file goes. A second stop, at the read of var.ini for that, waits for it
 cat >/usr/local/sbin/mdcmd <<EOF
 #!/bin/bash
 w=\$(cat /var/run/mover.pid 2>/dev/null)
@@ -277,19 +315,24 @@ exec /usr/bin/grep "\$@"
 EOF
 chmod 755 "$T/wrap/grep"
 for stops in one two; do
-    share "turbo on, $stops stops during the moves" yes enableTurbo yes
-    mk cache sh/a.txt
+    share "turbo on, $stops stops of the run alone during its first move, of a file of two names: both go, and nothing after them" yes enableTurbo yes
+    mk cache sh/a1.txt sh/b1.txt
+    mkdir /mnt/cache/sh/d
+    for f in a b; do ln "/mnt/cache/sh/${f}1.txt" "/mnt/cache/sh/d/${f}2.txt"; done
     # shellcheck disable=SC2016 # the hook expands it
-    move_hook "$([ "$stops" = one ] || echo "touch $T/stop2;")"' kill -TERM "$(cat /var/run/mover.pid)"'
+    move_hook "$([ "$stops" = one ] || echo "touch $T/stop2;")"' date +%s%N >'"$T/stopped.at"'; kill -TERM "$(cat /var/run/mover.pid)"; sleep 3'
     PATH=$T/wrap:$PATH run 143
+    check 'the run ended within 2 s of the stop' yes "$([ $(($(date +%s%N) - $(cat "$T/stopped.at"))) -lt 2000000000 ] && echo yes)"
+    move_ends
     move_unhook
     check 'the second stop came' '' "$(ls "$T/stop2" 2>/dev/null)"
     mdcmd_calls 'set md_write_method 1 (pid file there)' 'set md_write_method auto (pid file there)'
     log_count 1 'Restoring original turbo write mode Auto (read/modify/write)'
     check 'the run removed its pid file' '' "$(ls /var/run/mover.pid 2>/dev/null)"
-    array_is sh sh/a.txt
+    check 'one file is on the array and one on the pool, each with its two names' '2 2' \
+        "$(find /mnt/user0/sh -type f -links 2 | wc -l) $(find /mnt/cache/sh -type f -links 2 | wc -l)"
 done
-rm -rf "$T/wrap"
+rm -rf "$T/wrap" "$T/stopped.at"
 cat >/usr/local/sbin/mdcmd <<EOF
 #!/bin/bash
 echo "mdcmd \$*" >>$T/mdcmd.calls
@@ -323,11 +366,24 @@ EOF
 # shellcheck disable=SC2016 # the hook expands it
 move_hook 'kill -TERM "$(cat /var/run/mover.pid)"'
 run 143
+move_ends
 move_unhook
 mdcmd_calls 'set md_write_method 1 (pid file there)' 'set md_write_method auto (pid file there)'
 log_count 1 'Could not restore original turbo write mode Auto (read/modify/write): mdcmd exited 1'
 check 'the run removed its pid file' '' "$(ls /var/run/mover.pid 2>/dev/null)"
 array_is sh sh/a.txt
+
+# mdcmd notes a call as it ends: the one that forces turbo write on takes a second, and the stop comes in it
+share 'turbo on, a stop of the run alone as mdcmd forces it on: the write method set last is the one before the run' yes enableTurbo yes
+mk cache sh/a.txt
+cat >/usr/local/sbin/mdcmd <<EOF
+#!/bin/bash
+[ "\$3" != 1 ] || { kill -TERM "\$(cat /var/run/mover.pid)"; sleep 1; }
+echo "mdcmd \$*" >>$T/mdcmd.calls
+EOF
+run 143
+mdcmd_calls 'set md_write_method 1' 'set md_write_method auto'
+cache_is sh sh/a.txt
 
 share 'turbo on, mdcmd fails to force it' yes enableTurbo yes
 mk cache sh/a.txt
@@ -353,7 +409,7 @@ n='a $(touch ran)'
 mv /boot/config/shares/sh.cfg "/boot/config/shares/$n.cfg"
 mk cache "$n/b.txt"
 NAME=$n run 0
-log_has "Complete Mover Command: find \"/mnt/cache/$n\" -depth \\( -type f -o -type d \\) | /usr/libexec/unraid/move -d 1"
+log_has "Complete Mover Command: find \"/mnt/cache/$n\" -depth -type f,l,d | /usr/libexec/unraid/move -d 1"
 check 'the name ran nothing' no "$([ -e "$T/cwd/ran" ] && echo yes || echo no)"
 array_is "$n" "$n/b.txt"
 
@@ -907,7 +963,7 @@ check 'one notice: the files Mover Tuning moved' 'normal|3 files and 0 folders' 
 synced 'with_scripts in Test Mode: neither Mover Tuning moving first nor the per-share Move moves a file' yes testmode yes
 WRAP=1 run 0
 log_has "$PASS"
-log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth \( -type f -o -type d \)'
+log_has 'Running in Test Mode: find "/mnt/cache/sh" -depth -type f,l,d'
 cache_is sh sh/a.txt sh/d sh/d/b.txt
 array_is sh sh/a.txt
 content_is /mnt/user0/sh/a.txt x

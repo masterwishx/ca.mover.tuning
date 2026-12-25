@@ -9,6 +9,22 @@ fi
 mkdir -p /boot/config
 printf '%s\n' 'NAME="Tower"' 'timeZone="UTC"' >/boot/config/ident.cfg
 
+# Unraid 6.12's place, and the one before it
+for at in /usr/local/bin /usr/local/sbin; do
+    begin "Unraid's move in $at (move)" movefilesTool move
+    mk cache sh/a.txt
+    row 'move from primary' f sh/a.txt | list
+    mv /usr/libexec/unraid/move "$at/move"
+    # shellcheck source=/dev/null
+    UNRAID_MOVE=$(. "$PLUGIN/cfg.sh" && echo "$UNRAID_MOVE")
+    run_moves
+    mv "$at/move" /usr/libexec/unraid/move
+    UNRAID_MOVE=/usr/libexec/unraid/move
+    array_is sh sh/a.txt
+    cache_is sh
+    counter MOVEDFILES 1
+done
+
 for tool in rsync move; do
     begin "names with space, |, \$, quotes, a backslash and Unicode ($tool)" movefilesTool "$tool"
     names=('sh/o/a b.txt' 'sh/o/p|ipe.txt' 'sh/o/trail|' 'sh/o/$HOME.txt' "sh/o/q\"uote's.txt" 'sh/o/back\slash.txt' 'sh/o/ünï.txt')
@@ -702,8 +718,8 @@ createFilteredFilelist >/dev/null 2>"$T/loop.err"
 check "nothing on stderr" "" "$(cat "$T/loop.err")"
 check "the listed files" /mnt/cache/sh/a.txt "$(awk -F'|' 'NR > 1 { print $NF }' "$T/filtered")"
 log_has "Error: \"$O/su.cfg\" cannot be read, so the share is not moved."
-notices "warning|Shares not moved, their override unreadable or empty: su"
-log_has "Error: shares not moved, as their override cannot be read or holds no settings: su"
+notices "warning|Shares not moved, their settings unreadable, empty or invalid: su"
+log_has "Error: shares not moved, as their settings cannot be read, are empty or are not valid: su"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O"
 
 begin "a share whose override holds no settings is left out of the share loop, as one that cannot be read" movingThreshold 0
@@ -719,7 +735,7 @@ createFilteredFilelist >/dev/null 2>"$T/loop.err"
 check "nothing on stderr" "" "$(cat "$T/loop.err")"
 check "the listed files" /mnt/cache/sh/a.txt "$(awk -F'|' 'NR > 1 { print $NF }' "$T/filtered")"
 log_has "Error: \"$O/su.cfg\" holds no settings, so the share is not moved."
-notices "warning|Shares not moved, their override unreadable or empty: su, sv"
+notices "warning|Shares not moved, their settings unreadable, empty or invalid: su, sv"
 rm -rf "$CFGPATH" "$T/filtered" "$T/loop.err" "$O"
 
 begin 'an override removed during the run: the log says its sync date could not be set' synchronizeCache yes

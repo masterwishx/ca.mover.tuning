@@ -1039,6 +1039,23 @@ def channels(tmp_path):
     return Channels(tmp_path)
 
 
+@pytest.mark.parametrize("state, left", [("as merged", False), ("deleted at the merge", False), ("rebuilt since", True)])
+def test_cut_warns_of_a_release_branch_only_when_it_leaves_one(channels, state, left):
+    """GitHub can delete release/<channel> when its PR merges; one a refresh rebuilt since stays."""
+    channels.sh(channels.user, "push", "-q", "origin", "beta:refs/heads/release/beta")
+    (channels.tmp / "bin/gh").write_text(f"#!/bin/bash\necho {channels.sh(channels.user, 'rev-parse', 'beta')}")
+    if state == "deleted at the merge":
+        channels.sh(channels.user, "push", "-q", "origin", ":refs/heads/release/beta")
+    elif state == "rebuilt since":
+        channels.commit("release/beta", "fix: merged after the release PR")
+    block = re.search(r"^trap - ERR\n(.*?)^# Non-fatal", (SCRIPTS / "plg_release_cut.sh").read_text(), re.M | re.S).group(1)
+    r = subprocess.run(["bash", "-c", f"set -euo pipefail\n{block}"], cwd=channels.work, capture_output=True, text=True,
+                       env={**channels.env, "CHANNEL": "beta", "PR_NUMBER": "9"})
+    assert r.returncode == 0, r.stderr
+    assert bool(channels.sh(channels.work, "ls-remote", "origin", "refs/heads/release/beta")) is left
+    assert r.stdout == ("::warning::left release/beta in place\n" if left else "")
+
+
 def test_stable_pr_carries_an_urgent_master_fix_after_a_stable_release(channels):
     """Once a beta release is in stable and merged back, beta is always ahead; that alone is no promotion."""
     channels.commit("beta", "fix: beta fix")

@@ -8,7 +8,6 @@ DEFAULT_CONFIG="/usr/local/emhttp/plugins/ca.mover.tuning/default.cfg"
 CRON="/boot/config/plugins/ca.mover.tuning/mover.cron"
 UNRAID_CRON="/boot/config/plugins/dynamix/mover.cron*"
 OVERRIDE_CFGFOLDER="/boot/config/plugins/ca.mover.tuning/shareOverrideConfig"
-PAUSEFILE="/var/run/mover.pause"
 MOVINGFILE="/var/run/mover.moving"
 # shellcheck source=cfg.sh source-path=SCRIPTDIR
 . "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/cfg.sh" || exit 1
@@ -213,6 +212,8 @@ fi
 # Who holds the mover now. A pid file left by the stock mover, or one whose pid is
 # dead, explains both "already running" and a run that overlapped the stock mover.
 mover_state() {
+    local state
+    echo "### now: $(date '+%F %T')"
     echo "### $PIDFILE"
     if [ -f "$PIDFILE" ]; then
         local pid
@@ -234,6 +235,11 @@ mover_state() {
     [ -e "$SOFTSTOPFILE" ] && echo "### $SOFTSTOPFILE present"
     [ -e "$PAUSEFILE" ] && echo "### $PAUSEFILE present"
     [ -e "$MOVINGFILE" ] && echo "### $MOVINGFILE: $(cat "$MOVINGFILE")"
+    # why the cache watchdog starts nothing: a stop holds it, and a pool's next start is in its state; an epoch gets its date
+    [ -e "$WATCHDOGFROM" ] && echo "### $WATCHDOGFROM: the cache watchdog starts no run before $(date -r "$WATCHDOGFROM" '+%F %T')"
+    for state in "$WATCHDOGSTAMP".*; do
+        [ -f "$state" ] && echo "### $state" && gawk -F'"' '{ print $0 ($1 ~ /^(next|earlyfrom)=$/ && $2 ? strftime(" (%F %T)", $2) : "") }' "$state"
+    done
     echo "### mover processes"
     pgrep -af 'age_mover|share_mover|with_scripts|sbin/mover|unraid/move' || echo "none"
     echo "### emhttpd"

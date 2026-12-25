@@ -82,11 +82,16 @@ function mt_mover_pid()
     $pid = mt_pid_in('/var/run/mover.pid');
     return preg_grep('#^(.*/)?(age_|share_)?mover(\.old)?\z#', mt_pid_args($pid)) !== [] ? $pid : '';
 }
-/** Whether the pid file names Unraid's own live mover: no age_mover (its isTuningPid rule: the CLI link too), nothing from the plugin's folder */
+/** Whether a live process's arguments are a Mover Tuning run's, by age_mover's isTuningPid rule: the CLI link too */
+function mt_tuning_args($args)
+{
+    return preg_grep('#^(.*/)?age_mover\z#', array_slice($args, 0, 2)) !== [];
+}
+/** Whether the pid file names Unraid's own live mover: no Mover Tuning run, nothing from the plugin's folder */
 function mt_unraid_run()
 {
     $args = mt_pid_args(mt_mover_pid());
-    return $args !== [] && preg_grep('#^(.*/)?age_mover\z#', array_slice($args, 0, 2)) === []
+    return $args !== [] && mt_tuning_args($args) === false
         && preg_grep('#/ca\.mover\.tuning/#', $args) === [];
 }
 /** Whether a move runs: the pid file names a live mover, or with_scripts holds the moves between its steps */

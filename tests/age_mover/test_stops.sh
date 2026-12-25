@@ -176,6 +176,22 @@ log_count 2 'Restoring original turbo write mode Read/modify/write'
 rm -rf /usr/local/sbin/mdcmd /var/local/emhttp "$T/mdcmd.calls"
 array_is sh sh/s sh/s/1.txt
 
+# mdcmd notes a call as it ends: the one that forces turbo write on takes a second, and the stop comes in it
+begin "turbo write on, a stop of the run alone as mdcmd forces it on: the write method set last is the one before the run" enableTurbo yes
+mk cache sh/s/1.txt
+row 'move from primary' f sh/s/1.txt | list
+turbo_standin
+stop_hook run >"$T/stop.hook"
+cat >/usr/local/sbin/mdcmd <<EOF
+#!/bin/bash
+[ "\$3" != 1 ] || { bash $T/stop.hook; sleep 1; }
+echo "mdcmd \$*" >>$T/mdcmd.calls
+EOF
+run_moves 'processTheMoves did not return'
+put_back_once
+array_is
+cache_is sh sh/s sh/s/1.txt
+
 begin "turbo write on, mdcmd fails to force it" enableTurbo yes
 mk cache sh/s/1.txt
 row 'move from primary' f sh/s/1.txt | list
@@ -277,37 +293,72 @@ kill -KILL "$copy" 2>/dev/null
 wait "$copy" 2>/dev/null
 rm -rf "$T/copy"
 
-# Unraid's mover stop signals the run alone, which leaves its watcher to see the run end
-begin "a run that ends during an rsync copy ends its copy watcher, which lets the copy it held go on"
+# Unraid 7.4's mover stop signals the run alone, which leaves its watcher to see the run end. mover.php reads a scheduled run's
+# output to its end before it reaps the run, and the watcher holds that output too: until it ends, the run stays a zombie
 # gone, or a zombie: a container's PID 1 may never reap the orphan
 ended() { local s; s=$(ps -o stat= -p "$1"); [ "${s:0:1}" = Z ] || [ -z "$s" ]; }
-mkdir -p "$T/copy"
-printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
-"$T/copy/rsync" >/dev/null 2>&1 &
-copy=$!
-echo $$ >"$PAUSEFILE"
-(copyWatchStart rsync && echo "$COPY_WATCH" >"$T/watcher" && exec sleep 30) 2>/dev/null &
-run=$!
-# disowned, so its end by TERM prints nothing
-disown "$run"
-within_5s copy_is T
-check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
-kill -TERM "$run"
-w=$(cat "$T/watcher")
-within_5s ended "$w"
-check "the watcher ended within 5 s of the run" yes "$(ended "$w" && echo yes || echo no)"
-within_5s copy_is on
-check "the copy went on" yes "$(copy_is on && echo yes || echo no)"
-pkill -KILL -P "$copy"
-kill -KILL "$copy" 2>/dev/null
-wait "$copy" 2>/dev/null
-rm -rf "$T/copy" "$T/watcher"
+watched_run() { copyWatchStart rsync && echo "$COPY_WATCH" >"$T/watcher" && exec sleep 30; }
+for reaped in yes no; do
+    begin "a run that ends during an rsync copy ends its copy watcher, which lets the copy it held go on (reaped by its parent: $reaped)"
+    mkdir -p "$T/copy"
+    printf '#!/bin/bash\nsleep 30\n' >"$T/copy/rsync" && chmod 755 "$T/copy/rsync"
+    "$T/copy/rsync" >/dev/null 2>&1 &
+    copy=$!
+    echo $$ >"$PAUSEFILE"
+    parent=""
+    if [ "$reaped" = yes ]; then
+        watched_run 2>/dev/null &
+        run=$!
+        # disowned, so its end by TERM prints nothing
+        disown "$run"
+    else
+        # its parent becomes a sleep, which reaps nothing
+        (watched_run 2>/dev/null & echo $! >"$T/run.pid"; exec sleep 60) &
+        parent=$!
+        within_5s test -s "$T/run.pid"
+        run=$(cat "$T/run.pid")
+    fi
+    within_5s copy_is T
+    check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
+    kill -TERM "$run"
+    [ -z "$parent" ] || within_5s ended "$run"
+    [ -z "$parent" ] || check "the run is a zombie" Z "$(ps -o stat= -p "$run" | cut -c1)"
+    w=$(cat "$T/watcher")
+    within_5s ended "$w"
+    check "the watcher ended within 5 s of the run" yes "$(ended "$w" && echo yes || echo no)"
+    within_5s copy_is on
+    check "the copy went on" yes "$(copy_is on && echo yes || echo no)"
+    pkill -KILL -P "$copy"
+    kill -KILL "$copy" 2>/dev/null
+    wait "$copy" 2>/dev/null
+    if [ -n "$parent" ]; then
+        kill -KILL "$w" "$parent" 2>/dev/null
+        wait "$parent" 2>/dev/null
+    fi
+    rm -rf "$T/copy" "$T/watcher" "$T/run.pid"
+done
 
-# a process pgrep lists can end before its TERM, or between its TERM and CONT: a pid no process can have stands for the
-# first, so no real one is signalled, and a kill that waits after each TERM until its process has gone for the second
-begin "the plugin's stop, listed processes that end before or between its signals"
+begin "the plugin's stop of a run its parent has yet to reap"
+# its parent becomes a sleep, which reaps nothing
+(bg age_mover bash -c 'sleep 30 && exit 3'; echo $! >"$T/pid"; exec sleep 60) &
+parent=$!
+within_5s test -s "$T/pid"
+run=$(cat "$T/pid")
+# shellcheck disable=SC2034 # stop, from funcs.sh, reads them
+(PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving && stop) >"$T/stop.out" 2>&1 &
+stopper=$!
+within_5s ended "$stopper"
+check "the run is a zombie" Z "$(ps -o stat= -p "$run" | cut -c1)"
+check "the stop ended within 5 s" yes "$(ended "$stopper" && echo yes || echo no)"
+check "it said only that it stopped" 'mover: stopped' "$(cat "$T/stop.out")"
+check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
+kill -KILL "$stopper" "$parent" 2>/dev/null
+wait "$stopper" "$parent" 2>/dev/null
+rm -f "$T/stop.out" "$T/pid"
+
+# a process pgrep lists can end before its signals: a pid no process can have stands for it, so no real one is signalled
+begin "the plugin's stop, a listed process that has ended: the others get their signals, and the stop says nothing of it"
 real_pgrep=$(command -v pgrep)
-# this script waits on the run, so it is reaped as it ends: one nobody reaps would still answer the stop's kill -0
 bg age_mover bash -c 'sleep 30 && exit 3'
 run=$!
 gone=$(($(cat /proc/sys/kernel/pid_max) + 1))
@@ -316,16 +367,8 @@ printf '#!/bin/bash\n%q "$@"\n[ "${*: -1}" != %q ] || echo %q\n' "$real_pgrep" "
 chmod 755 "$T/bin/pgrep"
 hash -r
 echo "$run" >"$T/pid"
-# shellcheck disable=SC2034,SC2329 # stop, from funcs.sh, reads the variables and calls kill
-(
-    kill() {
-        builtin kill "$@" || return
-        [ "$1" = -TERM ] || return 0
-        for _ in $(seq 50); do builtin kill -0 "$2" 2>/dev/null || return 0; sleep 0.1; done
-    }
-    PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving
-    stop
-) >"$T/stop.out" 2>&1 &
+# shellcheck disable=SC2034 # stop, from funcs.sh, reads them
+(PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving && stop) >"$T/stop.out" 2>&1 &
 stopper=$!
 wait "$run"
 check "the stop ended the run" 143 "$?"
@@ -335,6 +378,26 @@ hash -r
 check "the stop said only that it stopped" 'mover: stopped' "$(cat "$T/stop.out")"
 check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
 rm -f "$T/stop.out"
+
+# the kernel's limit on a user's processes, which root has not: the stop's list would be the fourth. bash tries that again
+# for 15 s, which a SIGCHLD cuts short. A random uid, as the kernel counts those of every container together
+begin "a stop that cannot start a process leaves nothing held"
+rm -f "$T/copy.pid"
+uid=$((20000 + RANDOM))
+setpriv --reuid="$uid" bash -c "$(declare -f killtree)"'
+sleep 30 &
+echo $!
+ulimit -u 3
+killtree $!' >"$T/copy.pid" 2>/dev/null &
+stopper=$!
+within_5s test -s "$T/copy.pid"
+copy=$(cat "$T/copy.pid")
+within_5s copy_is T
+check "the stop holds the process" yes "$(copy_is T && echo yes || echo no)"
+for _ in $(seq 100); do kill -0 "$stopper" 2>/dev/null || break; pkill -CHLD -u "$uid"; sleep 0.1; done
+check "the process goes on" yes "$(copy_is on && echo yes || echo no)"
+kill -KILL "$copy"
+rm -f "$T/copy.pid"
 
 # as a run killed before it wrote its pid leaves it: mover.php starts no move while the file is there
 begin "the plugin's stop, an empty pid file"
