@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- Leave out a share whose config gives no valid shareUseCache (fa53136)
-- Release: no warning when GitHub already deleted the release branch (972ddee)
-- Move the files of a share whose name holds ', $ or a backtick (cbb3e9e)
-- Show the cache watchdog's state in the debug file (b807bb8)
+- feat: The debug package shows the cache watchdog's state: the hour it waits after a stop, and each pool's next try. (chodeus)
+- fix: Shares with an apostrophe, a backtick or a $ in their name now move; before, most stayed where they were and the log did not say so. (chodeus)
+- fix: A log folder with a space in its name no longer stops every move. (chodeus)
+- fix: A share whose Unraid settings file is empty or damaged is now skipped, with a notice; before, Move misplaced files could move its pool files to the array. (chodeus)
+- fix: Files that a Mac leaves on the flash drive (._share.cfg) no longer give a notice that a share was not moved. (chodeus)
 
 ## 2026.12.24a (beta)
 
