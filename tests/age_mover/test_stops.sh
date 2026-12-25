@@ -303,9 +303,8 @@ kill -KILL "$copy" 2>/dev/null
 wait "$copy" 2>/dev/null
 rm -rf "$T/copy" "$T/watcher"
 
-# a process pgrep lists can end before its TERM, or between its TERM and CONT: a pid no process can have stands for the
-# first, so no real one is signalled, and a kill that waits after each TERM until its process has gone for the second
-begin "the plugin's stop, listed processes that end before or between its signals"
+# a process pgrep lists can end before its signals: a pid no process can have stands for it, so no real one is signalled
+begin "the plugin's stop, a listed process that has ended: the others get their signals, and the stop says nothing of it"
 real_pgrep=$(command -v pgrep)
 # this script waits on the run, so it is reaped as it ends: one nobody reaps would still answer the stop's kill -0
 bg age_mover bash -c 'sleep 30 && exit 3'
@@ -316,16 +315,8 @@ printf '#!/bin/bash\n%q "$@"\n[ "${*: -1}" != %q ] || echo %q\n' "$real_pgrep" "
 chmod 755 "$T/bin/pgrep"
 hash -r
 echo "$run" >"$T/pid"
-# shellcheck disable=SC2034,SC2329 # stop, from funcs.sh, reads the variables and calls kill
-(
-    kill() {
-        builtin kill "$@" || return
-        [ "$1" = -TERM ] || return 0
-        for _ in $(seq 50); do builtin kill -0 "$2" 2>/dev/null || return 0; sleep 0.1; done
-    }
-    PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving
-    stop
-) >"$T/stop.out" 2>&1 &
+# shellcheck disable=SC2034 # stop, from funcs.sh, reads them
+(PIDFILE=$T/pid MOVER_STATUS=$T/mover.ini PAUSEFILE=$T/pause MOVINGFILE=$T/moving && stop) >"$T/stop.out" 2>&1 &
 stopper=$!
 wait "$run"
 check "the stop ended the run" 143 "$?"
@@ -335,6 +326,26 @@ hash -r
 check "the stop said only that it stopped" 'mover: stopped' "$(cat "$T/stop.out")"
 check "the stop removed the pid file" "" "$(ls "$T/pid" 2>/dev/null)"
 rm -f "$T/stop.out"
+
+# the kernel's limit on a user's processes, which root has not: the stop's list would be the fourth. bash tries that again
+# for 15 s, which a SIGCHLD cuts short. A random uid, as the kernel counts those of every container together
+begin "a stop that cannot start a process leaves nothing held"
+rm -f "$T/copy.pid"
+uid=$((20000 + RANDOM))
+setpriv --reuid="$uid" bash -c "$(declare -f killtree)"'
+sleep 30 &
+echo $!
+ulimit -u 3
+killtree $!' >"$T/copy.pid" 2>/dev/null &
+stopper=$!
+within_5s test -s "$T/copy.pid"
+copy=$(cat "$T/copy.pid")
+within_5s copy_is T
+check "the stop holds the process" yes "$(copy_is T && echo yes || echo no)"
+for _ in $(seq 100); do kill -0 "$stopper" 2>/dev/null || break; pkill -CHLD -u "$uid"; sleep 0.1; done
+check "the process goes on" yes "$(copy_is on && echo yes || echo no)"
+kill -KILL "$copy"
+rm -f "$T/copy.pid"
 
 # as a run killed before it wrote its pid leaves it: mover.php starts no move while the file is there
 begin "the plugin's stop, an empty pid file"

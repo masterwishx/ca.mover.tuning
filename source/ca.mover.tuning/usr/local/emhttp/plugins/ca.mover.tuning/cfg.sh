@@ -271,16 +271,22 @@ dropStalePid() {
 takeScriptsHold() { takeFor "$SCRIPTS_PIDFILE"; }
 dropScriptsHold() { [ "$(cat "$SCRIPTS_PIDFILE" 2>/dev/null)" != "$$" ] || rm -f "$SCRIPTS_PIDFILE"; }
 
-# killtree PID: TERM to PID and every process below it, the lowest first
-killtree() {
-    local pid=$1 child
-
-    for child in $(pgrep --ns $$ -P "$pid"); do
-        killtree "$child"
+# killtree PID: TERM to PID and every process below it, the lowest first. Each is held until all have theirs: one left running
+# goes on as its child ends, or starts one that gets none
+killtree() (
+    # a subshell, whose end lets them go: a Ctrl-C, a KILL of the caller or a fork that fails must leave none held. No
+    # locals, as a failed fork drops them before the trap
+    level=("$1") tree=()
+    trap '' HUP INT TERM
+    trap 'kill -CONT "${tree[@]}" 2>/dev/null' EXIT
+    while [ ${#level[@]} -gt 0 ]; do
+        tree=("${level[@]}" "${tree[@]}")
+        kill -STOP "${level[@]}" 2>/dev/null
+        # but for the caller: a before script can run the stop
+        mapfile -t level < <(IFS=, && pgrep --ns "$BASHPID" -P "${level[*]}" | grep -vxF $$)
     done
-    # a paused copy acts on the TERM only once it runs again; a process can end before either signal reaches it
-    [ "$pid" -ne $$ ] && kill -TERM "$pid" 2>/dev/null && kill -CONT "$pid" 2>/dev/null
-}
+    kill -TERM "${tree[@]}" 2>/dev/null
+)
 
 # putTrapsBack TRAPS: the HUP, INT and TERM traps `trap -p` printed, each set straight over the one in place, so no stop
 # finds none

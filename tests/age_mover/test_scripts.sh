@@ -64,6 +64,30 @@ ended() {
 noted() { for _ in $(seq 100); do grep -qs "^$1 " "$RAN" && return; sleep 0.1; done; }
 # stopped: until the plugin's stop ends, at most 10 s
 stopped() { for _ in $(seq 100); do grep -qs 'mover: stopped' "$T/stop.out" && return; sleep 0.1; done; }
+# over: until the run ends; one still there after 20 s is killed, so a run left held fails its case and does not hang the test
+over() {
+    for _ in $(seq 200); do kill -0 "$RUN" 2>/dev/null || return; sleep 0.1; done
+    kill -KILL "$RUN"
+}
+# busy_stopper: until unset -f kill, what is started from here waits 0.3 s after each TERM it sends, as on a busy machine
+busy_stopper() {
+    # shellcheck disable=SC2329 # killtree calls it
+    kill() {
+        local p rc=1
+        [ "$1" = -TERM ] || { builtin kill "$@"; return; }
+        for p in "${@:2}"; do
+            ! builtin kill -TERM "$p" || rc=0
+            sleep 0.3
+        done
+        return "$rc"
+    }
+    export -f kill
+}
+# no_copy_left: rsync's stand-in runs no more; one that does is killed, so it cannot reach the next case's folders
+no_copy_left() {
+    check 'no copy goes on after the stop' "" "$(pgrep -f "$T/bin/rsync")"
+    pkill -KILL -f "$T/bin/rsync"
+}
 ran() { check "the scripts that ran, and the pid each found: ${*:-none}" "$( (($#)) && printf '%s\n' "$@")" "$(cat "$RAN" 2>/dev/null)"; }
 one_left() { check "one file is still on the pool" 1 "$(find /mnt/cache/sh -type f | wc -l)"; }
 on_disk1() { check "files left on the disk being emptied: $1" "$1" "$(find /mnt/disk1 -type f | wc -l)"; }
@@ -238,6 +262,69 @@ run_once run-once
 held yes
 gone "$PIDF"
 
+# pgrep's stand-in gives the stop its first list only once the next file's copy has started, or after 2 s; the first copy
+# waits for that list, and the next would take 10 s
+scripts_case "the plugin's stop as the run goes from one file to the next: the next copy does not start, or ends too"
+rm -rf "$T/first" "$T/listed" "$T/second"
+standin rsync "if mkdir $T/first 2>/dev/null; then for _ in {1..100}; do [ ! -e $T/listed ] || break; sleep 0.1; done; else touch $T/second; sleep 10; fi"
+cat >"$T/bin/pgrep" <<EOF
+#!/bin/bash
+out=\$($(command -v pgrep) "\$@")
+rc=\$?
+if [[ " \$* " == *' -P '* ]] && mkdir $T/listed 2>/dev/null; then
+    for _ in {1..20}; do [ ! -e $T/second ] || break; sleep 0.1; done
+fi
+[ -z "\$out" ] || echo "\$out"
+exit \$rc
+EOF
+chmod 755 "$T/bin/pgrep"
+start_run
+for _ in $(seq 100); do [ ! -e "$T/first" ] || break; sleep 0.1; done
+bash "$AM" stop >"$T/stop.out" 2>&1
+rm -f "$T/bin/pgrep"
+hash -r
+no_copy_left
+over
+ended 143
+ran "before $RUN" "after $RUN"
+cache_is sh sh/a.txt sh/b.txt
+gone "$PIDF"
+
+# pgrep's stand-in: a Ctrl-C, then the terminal's end, for every process of the stop as it lists the run's
+scripts_case "the plugin's stop, its terminal closed as it signals the run: the run and its copy end all the same"
+rm -rf "$T/first"
+standin rsync "touch $T/first; sleep 10"
+start_run
+for _ in $(seq 100); do [ ! -e "$T/first" ] || break; sleep 0.1; done
+standin pgrep "[[ \" \$* \" != *' -P '* ]] || { kill -INT 0; kill -HUP 0; }"
+{ setsid bash "$AM" stop; } >"$T/stop.out" 2>&1
+rm -f "$T/bin/pgrep"
+hash -r
+over
+no_copy_left
+ended 143
+ran "before $RUN" "after $RUN"
+cache_is sh sh/a.txt sh/b.txt
+gone "$PIDF"
+
+# the run waits for its before script's processes, the stop among them, as the stop waits for the run: their 1 s waits pass
+# at once, and either can give up first
+scripts_case "a before script that runs the plugin's stop: the stop ends the run, and not itself"
+script before "bash $(printf %q "$AM") stop >$(printf %q "$T/stop.out") 2>&1"
+printf '#!/bin/bash\n[ "$*" = 1 ] || exec /bin/sleep "$@"\n' >"$T/bin/sleep"
+chmod 755 "$T/bin/sleep"
+hash -r
+start_run
+over
+for _ in $(seq 100); do grep -qsE '^mover: (stopped|the run )' "$T/stop.out" && break; sleep 0.1; done
+check "the stop went on past its signals" 1 "$(grep -cE '^mover: (stopped|the run )' "$T/stop.out")"
+ended 143 Terminated
+ran "before $RUN" "after $RUN"
+cache_is sh sh/a.txt sh/b.txt
+gone "$PIDF"
+rm -f "$T/bin/sleep"
+hash -r
+
 scripts_case "the plugin's stop during the before script: the after script runs, and nothing moves"
 script before 'sleep 30'
 start_run
@@ -285,12 +372,14 @@ ran "before $RUN" "after $RUN"
 held yes
 gone "$PIDF"
 
-scripts_case "the plugin's stop during the before script, whose worker cleans up for 3 s on a TERM after the script has ended: the after script starts once the worker has ended"
+scripts_case "the plugin's stop on a busy machine during the before script, whose worker cleans up for 3 s on a TERM after the script has ended: the after script starts once the worker has ended"
 script before "worker() { trap 'sleep 3; echo \"worker ended\" >>$(printf %q "$RAN"); exit' TERM; while :; do sleep 0.1; done; }" \
     'worker & wait'
 start_run
 noted before
+busy_stopper
 bash "$AM" stop >"$T/stop.out" 2>&1
+unset -f kill
 ended 143 Terminated
 # the worker's line, in this case's notes whenever it ends
 noted worker
@@ -589,11 +678,13 @@ exec $(printf %q "$(PATH=${PATH#"$T/bin:"} command -v dirname)") "\$@"
 EOF
 chmod 755 "$T/bin/dirname"
 hash -r
-cleared "with_scripts: the plugin's stop as share_mover's own forgetrecord loads: the move ends, nothing moves, and the after script runs" yes
+cleared "with_scripts: the plugin's stop on a busy machine as share_mover's own forgetrecord loads: the move ends, nothing moves, and the after script runs" yes
 printf '(setsid bash %q stop >%q 2>&1 &); sleep 3\n' "$AM" "$T/stop.out" >"$T/hook.forget"
+busy_stopper
 DIRECT=1 with_scripts 143 Terminated
+unset -f kill
 stopped
-stop_out 'mover: stopped'
+check "the plugin's stop ended" 'mover: stopped' "$(tail -n 1 "$T/stop.out" 2>&1)"
 ran 'before ' 'after '
 cache_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 143' "${SCRIPTS_LOG[@]:2}"
@@ -1004,5 +1095,5 @@ wait $! 2>/dev/null
 
 rm -rf "${ROOTS[@]}" /boot/config /var/local/emhttp /usr/local/emhttp/state /etc/unraid-version "$PIDF" "$PIDF.lock" "$HOLD" "$SOFT" "$WDFROM" "$T/scripts" \
     "$T/bin/logger" "$T/bin/rsync" "$T/logs" "$T/stop.out" "$T/start.out" "$T/start.rc" "$T/before.pid" "$T/child.pid" "$T/move.pid" "$T/terms" \
-    "$T/started"
+    "$T/started" "$T/first" "$T/listed" "$T/second"
 finish
