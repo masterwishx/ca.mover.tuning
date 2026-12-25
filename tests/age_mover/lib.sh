@@ -390,6 +390,10 @@ unraid_stop() {
     kill -KILL "$pid" 2>/dev/null
     rm -f /var/run/mover.pid
 }
+# a stand-in's words that keep it until let_go, a minute at most
+UNTIL_LET_GO="for _ in {1..600}; do [ ! -e $T/let_go ] || break; sleep 0.1; done"
+# let_go: the stand-ins kept until now go on, after a second in which what must wait for them would show that it does not
+let_go() { sleep 1; touch "$T/let_go"; }
 
 # mk <root> <share/path>...: a 2-byte file at /mnt/<root>/<path>
 mk() {

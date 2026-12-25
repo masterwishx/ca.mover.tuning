@@ -594,16 +594,16 @@ array_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]:0:3}" 'After script finished with result: 143'
 gone "$HOLD"
 
-# in_hand <seconds>: Unraid's move takes that long for each call's first file, whatever signal it gets, as shfs ends the file
-# it has in hand, and notes that it has moved; $T/in_hand is there from the first
+# in_hand: Unraid's move keeps each call's first file until let_go, whatever signal it gets, as shfs ends the file it has in
+# hand, and notes that it has moved; $T/in_hand is there from the first
 in_hand() {
-    rm -f "$T/in_hand"
-    move_hook "trap '' TERM; echo 1 >$(printf %q "$T/in_hand"); sleep $1; echo 'a file moved' >>$(printf %q "$RAN")"
+    rm -f "$T/in_hand" "$T/let_go"
+    move_hook "trap '' TERM; echo 1 >$(printf %q "$T/in_hand"); $UNTIL_LET_GO; echo 'a file moved' >>$(printf %q "$RAN")"
 }
-# turbo_slow <seconds>: mdcmd takes that long to put the write method back; turbo_back: it did, once
+# turbo_slow: mdcmd puts the write method back only at let_go; turbo_back: it did, once
 turbo_slow() {
-    rm -f "$T/turbo"
-    cleaning_up "sleep $1; echo back >$(printf %q "$T/turbo")"
+    rm -f "$T/turbo" "$T/let_go"
+    cleaning_up "$UNTIL_LET_GO; echo back >$(printf %q "$T/turbo")"
 }
 turbo_back() {
     written "$T/turbo"
@@ -614,11 +614,12 @@ turbo_back() {
 
 cleared "with_scripts: Unraid's own stop during the per-share Move, the write method slow to go back: nothing moves after the file in hand, the after script runs once that has moved, the cache watchdog is held, and the write method goes back" yes \
     enableTurbo yes
-turbo_slow 4
-in_hand 4
+turbo_slow
+in_hand
 ws_start "$SM" sh
 written "$T/in_hand"
 unraid_stop
+let_go
 ws_ended 137
 cp "$T/out" "$MOVER_LOG"
 move_unhook
@@ -631,10 +632,11 @@ gone "$HOLD"
 
 # as Unraid 7.4's mover, which bash ends only once the move in hand has
 cleared "with_scripts: Unraid's own stop during Unraid's mover, whose file in hand takes longer than the stop waits: the after script runs once it has moved, and the cache watchdog is held" yes
-rm -f "$T/in_hand"
-ws_start bash -c "echo \$\$ >$PIDF; trap 'exit 143' TERM; (trap '' TERM; echo 1 >$(printf %q "$T/in_hand"); sleep 4; echo 'a file moved' >>$(printf %q "$RAN")); :"
+rm -f "$T/in_hand" "$T/let_go"
+ws_start bash -c "echo \$\$ >$PIDF; trap 'exit 143' TERM; (trap '' TERM; echo 1 >$(printf %q "$T/in_hand"); $UNTIL_LET_GO; echo 'a file moved' >>$(printf %q "$RAN")); :"
 written "$T/in_hand"
 unraid_stop
+let_go
 ws_ended 137
 ran 'before ' 'a file moved' 'after '
 syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 137' "${SCRIPTS_LOG[@]:2}"
@@ -646,12 +648,13 @@ cleared "with_scripts: the plugin's stop during the per-share Move, whose file i
 printf '#!/bin/bash\n[ "$*" = 1 ] || exec /bin/sleep "$@"\n' >"$T/bin/sleep"
 chmod 755 "$T/bin/sleep"
 hash -r
-in_hand 6
+in_hand
 ws_start "$SM" sh
 written "$T/in_hand"
 bash "$AM" stop >"$T/stop.out" 2>&1
 stop_out "${WAITED[0]}" \
     "mover: the run (pid $WS_PID) has not ended after a minute; it may wait for the file in hand to move, and if its after script is running, a second stop ends it"
+let_go
 ws_ended 143 Terminated
 move_unhook
 rm -f "$T/bin/sleep"
