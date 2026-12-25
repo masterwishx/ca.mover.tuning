@@ -39,8 +39,6 @@
 # If an error occurs in copying a file, the partial file, if present, is deleted and the
 # operation continues on to the next file.
 
-# the Pause button: the run holds while it exists
-PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
 MOVINGFILE="/var/run/mover.moving"
 HOLD_SINCE=""
@@ -1322,11 +1320,11 @@ copyPids() {
     done
 }
 
-# Lets the stopped copies of run $1 go on, its rsync (copyWatch holds it) and its move (holdMoves does), as Resume and
-# a soft stop do, in case the process that held them was killed; the holder lets them go on itself within a second
+# Lets the stopped copies of run $1 go on, its rsync (copyWatch holds it) and its move, and the run itself (holdMoves holds
+# both), as Resume and a soft stop do, in case the process that held them was killed; the holder does so itself within a second
 runGoesOn() {
     local p
-    for p in $(pgrep -x rsync) $(pgrep -x move); do
+    for p in "$1" $(pgrep -x rsync) $(pgrep -x move); do
         descends_from "$p" "$1" && kill -CONT "$p" 2>/dev/null
     done
 }
@@ -6028,23 +6026,33 @@ holdMovesStart() {
     setsid "$AGEMOVER" holdmoves "$pid" </dev/null >/dev/null 2>&1 &
 }
 
-# Holds the move processes of wrapped run $1 while a pause is asked. Each hands its file to shfs, which finishes it, so
-# move stops between files. They go on at Resume or the run's end, whoever ends it: Unraid 7.4's mover stop signals
-# only the run, and a stopped move would keep the array from stopping.
+# Holds wrapped run $1 and the move it has in hand (shfs finishes that one's file) while a pause is asked. Both go on at Resume,
+# at a stop's signal (Unraid 7.4's KILL comes 2 s later) or at the run's end: a stopped move would keep the array from stopping
 holdMoves() {
     local run=$1 pid
-    HELD_PIDS=()
-    trap '[ ${#HELD_PIDS[@]} -eq 0 ] || kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
+    HELD_PIDS=("$run")
+    trap 'kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
     trap 'exit 0' HUP INT TERM
     # wrappedRun again, so not even a hand-typed holdmoves can hold a run Unraid started
-    while pauseFor "$run" && [ "$(moverPid)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run"; do
+    while pauseFor "$run" && [ "$(moverPid)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run" && ! stopWaits "$run"; do
+        # each second again: a Resume followed by a Pause finds this holder still here
+        kill -STOP "$run" 2>/dev/null
         for pid in $(pgrep -x move); do
             descends_from "$pid" "$run" || continue
-            [[ " ${HELD_PIDS[*]} " == *" $pid "* ]] && continue
-            kill -STOP "$pid" 2>/dev/null && HELD_PIDS+=("$pid")
+            [[ " ${HELD_PIDS[*]} " == *" $pid "* ]] || HELD_PIDS+=("$pid")
+            kill -STOP "$pid" 2>/dev/null
         done
         sleep 1
     done
+}
+
+# whether a HUP, INT or TERM waits for process $1, as one sent to a stopped process does
+stopWaits() {
+    local name mask
+    while read -r name mask; do
+        [ "$name" != ShdPnd: ] || return $((16#$mask & 0x4003 ? 0 : 1))
+    done <"/proc/$1/status"
+    return 1
 }
 
 resume() {

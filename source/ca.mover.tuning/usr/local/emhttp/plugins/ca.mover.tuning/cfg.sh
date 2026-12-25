@@ -226,6 +226,8 @@ SCRIPTS_PIDFILE=/var/run/mover.with_scripts.pid
 # the soft stop: a Mover Tuning run reads it between its steps, with_scripts before each move
 # shellcheck disable=SC2034 # read by age_mover, debug_mover and with_scripts
 SOFTSTOPFILE="/var/run/moversoft.stop"
+# the Pause button: the run it names holds while it exists
+PAUSEFILE="/var/run/mover.pause"
 
 # the cache watchdog's state, one file a pool (age_mover's watchdog_set), which Mover.tuning.page reads too
 # shellcheck disable=SC2034 # read by age_mover and debug_mover
@@ -286,6 +288,8 @@ killtree() (
         mapfile -t level < <(IFS=, && pgrep --ns "$BASHPID" -P "${level[*]}" | grep -vxF $$)
     done
     kill -TERM "${tree[@]}" 2>/dev/null
+    # before the trap lets them go: with a pause left holdMoves would hold them again
+    rm -f "$PAUSEFILE"
 )
 
 # putTrapsBack TRAPS: the HUP, INT and TERM traps `trap -p` printed, each set straight over the one in place, so no stop

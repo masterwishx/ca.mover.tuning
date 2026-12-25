@@ -380,6 +380,16 @@ for _ in \$(seq 100); do grep -qs -e 'mover: stopped' -e 'mover: waiting' "$T/st
 [ ! -f "$T/pid" ] || echo kept >"$T/pid.kept"
 EOF
 }
+# unraid_stop: as Unraid 7.4's mover stop: a TERM to the pid in Unraid's pid file, and to it alone, a KILL if it still runs
+# 2 s later, then the pid file goes
+unraid_stop() {
+    local pid
+    pid=$(cat /var/run/mover.pid)
+    kill -TERM "$pid"
+    for _ in {1..20}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -KILL "$pid" 2>/dev/null
+    rm -f /var/run/mover.pid
+}
 
 # mk <root> <share/path>...: a 2-byte file at /mnt/<root>/<path>
 mk() {
