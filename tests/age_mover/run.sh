@@ -1,6 +1,6 @@
 #!/bin/bash
-# Runs every test_*.sh with debug logging off, then on. Without AGE_MOVER_TEST=1 it starts a container first: the tests
-# delete folders under /mnt, so set it only inside a throwaway container.
+# Runs every test_*.sh with debug logging off, then on; AGE_MOVER_PASSES=0 (off) or 2 (on) runs that pass alone. Without
+# AGE_MOVER_TEST=1 it starts a container first: the tests delete folders under /mnt, so set it only inside a throwaway container.
 HERE=$(cd "$(dirname "$0")" && pwd)
 if [ "${AGE_MOVER_TEST:-}" != 1 ]; then
     # no --init: the tests are written for a PID 1 that reaps no orphan
@@ -11,7 +11,7 @@ if [ "${AGE_MOVER_TEST:-}" != 1 ]; then
     for image in ${AGE_MOVER_IMAGE:-public.ecr.aws/docker/library/debian:bookworm-slim mirror.gcr.io/library/debian:bookworm-slim}; do
         c=$(docker run -d --rm -v "$(cd "$HERE/../.." && pwd):/src:ro" "$image" sleep 7200) && break
     done || exit 2
-    docker exec -e AGE_MOVER_TEST=1 -e AGE_MOVER_FILE_LIMIT "$c" bash /src/tests/age_mover/run.sh
+    docker exec -e AGE_MOVER_TEST=1 -e AGE_MOVER_FILE_LIMIT -e AGE_MOVER_PASSES "$c" bash /src/tests/age_mover/run.sh
     exit
 fi
 # packages go in only inside a container: AGE_MOVER_TEST=1 on a host must not change its packages
@@ -37,6 +37,8 @@ awk --version 2>/dev/null | grep -q '^GNU Awk' || { echo "awk is not GNU awk" >&
 # so a hang shows what it waited on; the files after it would run with what it left in place
 LIMIT=${AGE_MOVER_FILE_LIMIT:-225}
 [[ $LIMIT =~ ^[1-9][0-9]*$ ]] || { echo "run.sh: AGE_MOVER_FILE_LIMIT is not a whole number of seconds: $LIMIT" >&2; exit 2; }
+PASSES=${AGE_MOVER_PASSES:-0 2}
+case $PASSES in 0 | 2 | '0 2') ;; *) echo "run.sh: AGE_MOVER_PASSES is not 0 or 2: $PASSES" >&2; exit 2 ;; esac
 # tagged <tag>: the pids of the processes whose environment holds the tag, which setsid and a new parent keep; another
 # user's environment is unreadable here, so its processes show only in ps
 tagged() { grep -lzxF -- "AGE_MOVER_FILE_TAG=$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3; }
@@ -72,7 +74,7 @@ runFile() {
     wait "$p"
 }
 rc=0
-for debug in 0 2; do
+for debug in $PASSES; do
     for t in "$HERE"/test_*.sh; do
         echo "# $(basename "$t"), debug logging $([ "$debug" = 2 ] && echo on || echo off)"
         # lib.sh's $T: no file may find what the one before it left there
