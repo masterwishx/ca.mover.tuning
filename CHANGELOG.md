@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.25c (beta)
 
 - fix: On Unraid 7.4, mover stop during a copy no longer leaves parts of the run behind until a reboot; they also showed wrong progress for later runs. (chodeus)
 - fix: With Move files tool set to Move, age_mover stop (and mover stop before Unraid 7.2.1) no longer says "mover: stopped" while the current file still moves. (chodeus)
