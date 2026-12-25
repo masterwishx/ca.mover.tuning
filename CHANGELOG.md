@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.25a (beta)
 
 - feat: The debug package shows the cache watchdog's state: the hour it waits after a stop, and each pool's next try. (chodeus)
 - fix: Shares with an apostrophe, a backtick or a $ in their name now move; before, most stayed where they were and the log did not say so. (chodeus)
