@@ -681,14 +681,18 @@ next_run
 array_is sh sh/keep.txt sh/x.txt
 counter STALEREMOVED 1
 
-lost 'with_scripts keeps the key of a copy stat cannot read, which syslog names, and of a copy that is a link leading nowhere' yes
+lost 'with_scripts keeps the key of a copy stat cannot read, which syslog names, and of a copy that is a link, which it does not follow' yes
 ln -s gl /mnt/user0/sh/gl
 ln -s /mnt/cache/sh/nowhere /mnt/user0/sh/dl.txt
-printf '1|1.000000000|1.000000000|user0/sh/%s\n' gl/f.txt dl.txt >>"$RECORD"
+# a look through the link l sets the access time of hop, the link l leads to
+rm -rf "$T/outside" && mkdir -p "$T/outside/dir" && ln -s dir "$T/outside/hop" && touch -h -a -d 2020-01-01 "$T/outside/hop"
+ln -s "$T/outside/hop" /mnt/user0/sh/l
+printf '1|1.000000000|1.000000000|user0/sh/%s\n' gl/f.txt dl.txt l >>"$RECORD"
 { cat "$RECORD"; sed 's/^+//' "$RECORD.changes"; } | gzip >"$FLASH"
 WRAP=1 run 0
-keys 'the record' "$RECORD" nopool/sh/z.txt user0/sh/d.txt user0/sh/dl.txt user0/sh/gl/f.txt user0/sh/keep.txt
-keys "the record's copy on the flash drive" "$FLASH" nopool/sh/z.txt user0/sh/d.txt user0/sh/dl.txt user0/sh/gl/f.txt user0/sh/keep.txt
+keys 'the record' "$RECORD" nopool/sh/z.txt user0/sh/d.txt user0/sh/dl.txt user0/sh/gl/f.txt user0/sh/keep.txt user0/sh/l
+keys "the record's copy on the flash drive" "$FLASH" nopool/sh/z.txt user0/sh/d.txt user0/sh/dl.txt user0/sh/gl/f.txt user0/sh/keep.txt user0/sh/l
+check 'hop was last read on' 2020-01-01 "$(stat -c %x "$T/outside/hop" | cut -d ' ' -f 1)"
 # coreutils 9 says "cannot statx"
 check 'syslog names the copy stat cannot read' 1 "$(grep -c "^Mover Tuning: the sync record keeps \"/mnt/user0/sh/gl/f.txt\", as it cannot be checked: stat: cannot stat.* '/mnt/user0/sh/gl/f.txt': Too many levels of symbolic links$" "$T/syslog" 2>&1)"
 check 'syslog has that line and the scripts' 5 "$(wc -l <"$T/syslog" 2>&1)"

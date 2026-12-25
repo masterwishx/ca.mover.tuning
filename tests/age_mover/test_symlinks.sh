@@ -374,4 +374,125 @@ for mode in no yes; do
     log_has 'Not deleting top-level folder: contains 1 file(s), 0 subfolder(s): /mnt/cache/sh'
 done
 
+# Synchronize: what stays on the pool is copied to the array, and the sync record names its copies
+KEEP=(movingThreshold 100 freeingThreshold 0)
+sync() { rows 'sync from primary' cache user0 "$@"; }
+unrecorded() { rows 'sync unrecorded from primary' cache user0 "$@"; }
+recorded() { keys "the record" "$SYNC_RECORD" "${@/#/user0/}"; }
+
+for mode in no yes; do
+    first "links that stay on the pool are copied to the array as links, once (testmode $mode)" synchronizeCache yes testmode $mode "${KEEP[@]}"
+    outside
+    mk cache sh/d/a.txt && touch -d 2020-01-01 /mnt/cache/sh/d/a.txt
+    link 2020-01-02 "$OUT/hop/in.txt" /mnt/cache/sh/d/abs
+    link 2020-01-03 "$OUT/hop" /mnt/cache/sh/d/dir
+    link 2020-01-04 a.txt /mnt/cache/sh/d/h1 && ln /mnt/cache/sh/d/h1 /mnt/cache/sh/d/h2
+    link 2020-01-05 a.txt /mnt/cache/sh/d/rel
+    link 2020-01-06 nowhere.txt /mnt/cache/sh/only/gone
+    before=$(links_in cache)
+    planned "$yes" "$(sync "${NAMES[@]}")"
+    counter MOVEDFILES 7
+    counter SYNCFAILED 0
+    if [ $mode = yes ]; then
+        array_is
+    else
+        array_is sh sh/d sh/only "${NAMES[@]}"
+        check "each copy has its link's target, date, owner and names" "$before" "$(links_in user0)"
+        recorded "${NAMES[@]}"
+        again
+        planned "$yes" "$(kept "${NAMES[@]}")"
+        array_is sh sh/d sh/only "${NAMES[@]}"
+        recorded "${NAMES[@]}"
+    fi
+    check "the links on the pool" "$before" "$(links_in cache)"
+    outside_as_was
+done
+
+for date in now 2020-01-03; do
+    first "the copy of a link given another target follows it (its new date: $date)" synchronizeCache yes "${KEEP[@]}"
+    link 2020-01-02 release.9 /mnt/cache/sh/current
+    planned "$yes" "$(sync sh/current)"
+    rm /mnt/cache/sh/current && link "$date" release.10 /mnt/cache/sh/current
+    again
+    planned "$yes" "$(sync sh/current)"
+    check "the copy" "$(links_in cache)" "$(links_in user0)"
+    recorded sh/current
+done
+
+first "the copy of a link gone from the pool goes, that of one renamed too, and what they led to stays" synchronizeCache yes "${KEEP[@]}"
+outside
+link 2020-01-02 "$OUT/hop" /mnt/cache/sh/p/dir
+link 2020-01-03 "$OUT/hop/in.txt" /mnt/cache/sh/old
+link 2020-01-04 nowhere /mnt/cache/sh/stays
+planned "$yes" "$(sync sh/p/dir sh/old sh/stays)"
+rm -r /mnt/cache/sh/p && mv /mnt/cache/sh/old /mnt/cache/sh/new
+again
+planned "$yes" "$(unrecorded sh/new; kept sh/stays)"
+array_is sh sh/new sh/stays
+recorded sh/new sh/stays
+counter STALEREMOVED 2
+outside_as_was
+
+# a link on the pool with no recorded copy, whose place on the array is taken: the same link there is recorded as its copy, all else stays
+for leads in "$OUT/hop" nowhere; do for kind in same link file folder; do
+    first "a link to ${leads##*/} to synchronize, where the array holds a $kind of its name" synchronizeCache yes "${KEEP[@]}"
+    outside
+    link 2020-01-02 nowhere /mnt/cache/sh/first
+    planned "$yes" "$(sync sh/first)"
+    link 2020-01-03 "$leads" /mnt/cache/sh/l
+    taken user0 $kind
+    had=$(find /mnt/user0/sh/l -printf '%P %y %l %T@ %U\n' | sort)
+    again
+    planned "$yes" "$(kept sh/first; unrecorded sh/l)"
+    if [ $kind = same ]; then
+        check "the copy" "$(links_in cache)" "$(links_in user0)"
+        recorded sh/first sh/l
+        counter SYNCCONFLICTFILES 0
+    else
+        check "what was there is as it was" "$had" "$(find /mnt/user0/sh/l -printf '%P %y %l %T@ %U\n' | sort)"
+        recorded sh/first
+        counter SYNCCONFLICTFILES 1
+        log_has 'Not synchronized: something else is already at "/mnt/user0/sh/l"; move it aside to synchronize "/mnt/cache/sh/l"'
+    fi
+    outside_as_was
+done; done
+
+first "a link that arrives at a link's place as it is copied keeps that place, also when both lead to one file" synchronizeCache yes "${KEEP[@]}"
+outside
+link 2020-01-02 nowhere /mnt/cache/sh/first
+planned "$yes" "$(sync sh/first)"
+link 2020-01-03 "$OUT/hop/in.txt" /mnt/cache/sh/l
+again
+standin rsync "ln -s $OUT/dir/in.txt /mnt/user0/sh/l"
+planned "$yes" "$(kept sh/first; unrecorded sh/l)"
+array_is sh sh/first sh/l
+check "the link that arrived" "$OUT/dir/in.txt" "$(readlink /mnt/user0/sh/l)"
+recorded sh/first
+counter SYNCCONFLICTFILES 1
+outside_as_was
+
+for tool in rsync move; do for edit in no pool array; do
+    first "a synchronized link to move off the pool ($tool, given another target since: $edit)" synchronizeCache yes movefilesTool $tool "${KEEP[@]}"
+    outside
+    link 2020-01-02 "$OUT/hop" /mnt/cache/sh/l
+    planned "$yes" "$(sync sh/l)"
+    # not ln -sfn, which follows the target it is given
+    [ $edit != pool ] || { rm /mnt/cache/sh/l && ln -s "$OUT/hop/in.txt" /mnt/cache/sh/l; }
+    [ $edit != array ] || ln -sfn by.hand /mnt/user0/sh/l
+    came=$(links_in cache)
+    again "${MOVES[@]}"
+    planned "$yes" "$(rows 'move from primary' cache user0 sh/l)"
+    recorded
+    if [ $edit = array ]; then
+        check "the link on the pool" "$came" "$(links_in cache)"
+        check "the link on the array" by.hand "$(readlink /mnt/user0/sh/l)"
+        counter MOVECONFLICTFILES 1
+    else
+        cache_is sh
+        check "the link on the array" "$came" "$(links_in user0)"
+        counter MOVEDFILES 1
+    fi
+    outside_as_was
+done; done
+
 finish

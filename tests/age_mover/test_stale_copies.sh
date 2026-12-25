@@ -305,6 +305,15 @@ counter STALEREMOVED 0
 counter STALENOTREMOVED 0
 log_has "[sh] kept 2 copies on user0 as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and \"/mnt/cache/sh\" holds no file of their size and date in their place"
 
+begin "a share whose copies were synchronized from another pool keeps the record line of a link to nowhere that is the same in its place" synchronizeCache yes
+kept sh/keep.txt
+ln -s nowhere /mnt/cache/sh/dl.txt && copy_of sh/dl.txt && line_of sh/dl.txt >>"$SYNC_RECORD"
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+: | list
+prune
+recorded user0/sh/dl.txt user0/sh/keep.txt
+log_lacks "copies on user0 as the share's files"
+
 begin "a share whose copies were synchronized from another pool keeps the copy of a file not the same in its place, unrecorded, so it stays when that file is deleted" synchronizeCache yes
 kept sh/a.txt sh/keep.txt
 # the file in a.txt's place on the share's pool is not the one its copy was synchronized from

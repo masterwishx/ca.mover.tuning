@@ -2546,8 +2546,8 @@ syncRecordForget() {
 syncRecordLost() {
     local key said
     while IFS= read -r key; do
-        if [ ! -d "/mnt/${key%%/*}" ] || [ -e "/mnt/$key" ]; then continue; fi
-        # [ -e ] is false also for a link leading nowhere or a copy stat cannot read: only stat's error tells a missing copy
+        if [ ! -d "/mnt/${key%%/*}" ] || is_there "/mnt/$key"; then continue; fi
+        # is_there is false also for a copy stat cannot read: only stat's error tells a missing copy
         syncRecordGone "${key#*/}" "/mnt/${key%%/*}"
         case $? in
         0) printf -- '-%s\n' "$key" ;;
@@ -2797,17 +2797,17 @@ syncRecordPrune() {
             entries=$((entries + 1))
             if [ -n "$other" ]; then
                 # its key stays only while the file in its place has the size and date its copy was synchronized with
-                if [ -e "$from/$path" ] && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then continue; fi
+                if is_there "$from/$path" && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then continue; fi
                 moved+=("$path")
-                if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then kept=$((kept + 1)); fi
+                if is_there "$root/$path"; then kept=$((kept + 1)); fi
                 continue
             fi
-            if [ -e "$from/$path" ] || [ -L "$from/$path" ]; then left=$((left + 1)); continue; fi
+            if is_there "$from/$path"; then left=$((left + 1)); continue; fi
             ! zfsHidden "/$share/$path" || continue
             for store in "${stores[@]}"; do
-                if [ -e "$store/$path" ] || [ -L "$store/$path" ]; then continue 2; fi
+                if is_there "$store/$path"; then continue 2; fi
             done
-            if [ -e "$root/$path" ] || [ -L "$root/$path" ]; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
+            if is_there "$root/$path"; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
         done < <(for at in "${!TEST_SYNCED[@]}"; do [ -z "${TEST_SYNCED[$at]}" ] || printf '%s\n' "$at"; done |
             awk -v P="$secondary/$share/" -v KEY="$SYNC_RECORD_KEY" '
             FILENAME == "-" { if (index($0, P) == 1) added[$0]; next }
@@ -2847,7 +2847,7 @@ syncRecordPrune() {
         fi
         for path in "${gone[@]}"; do
             ! softStopAsked || return 0
-            # [ -e ] is false also for a copy stat cannot read: only stat's error tells a copy that is gone
+            # is_there is false also for a copy stat cannot read: only stat's error tells a copy that is gone
             syncRecordGone "$path" "$root"
             case $? in
             1) continue ;;
@@ -3645,7 +3645,7 @@ putBackKept() {
     # with no suffix, $k is the copy itself
     [ -n "$KEPT_SUFFIX" ] || return 1
     is_there "$k" || return 1
-    if same_copy "$SOURCE/$1" "$k" || [ "$k" -ef "$DESTINATION/$1" ]; then
+    if same_copy "$SOURCE/$1" "$k" || same_inode "$k" "$DESTINATION/$1"; then
         logged rm -f -- "$k"
         return 1
     fi

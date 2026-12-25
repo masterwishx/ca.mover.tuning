@@ -14,18 +14,6 @@ mv_a="move from primary|/mnt/cache|/mnt/user0|sh/a.txt"
 sync_a="sync from primary|/mnt/cache|/mnt/user0|sh/a.txt"
 sync_n="sync from primary|/mnt/cache|/mnt/user0|sh/n.txt"
 
-# again [key value]...: the next run on the same config file, which keeps the lastCacheSync the last run set
-# shellcheck disable=SC1091,SC2034 # globals.sh is written at run time; age_mover's functions read these settings
-again() {
-    . "$T/globals.sh"
-    IS_CRON=1
-    while [ $# -ge 2 ]; do cfg_set "$T/cfg" "$1" "$2"; shift 2; done
-    getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err" || { echo "again: getMoverSettings failed on $T/cfg" >&2; exit 2; }
-    MOVER_PROGRESS=yes SYNC_RECORD_OK=yes
-}
-# first <case> [key value]...: begin, with the record usable as start() finds it
-# shellcheck disable=SC2034 # read by the planner and processTheMoves
-first() { begin "$@" && SYNC_RECORD_OK=yes; }
 # old_file <share/path> <line>: a file on the pool with that line, dated before every case's lastCacheSync
 old_file() { mk cache "$1" && printf '%s\n' "$2" >"/mnt/cache/$1" && touch -d "$OLD" "/mnt/cache/$1"; }
 # record_line <share/path>: its line in the sync record
