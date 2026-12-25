@@ -362,7 +362,7 @@ move_unhook() { mv "$T/move.real" /usr/libexec/unraid/move; }
 
 # a hook, run once, that stops the mover: one stop signals the run alone, as a kill of its pid does; the plugin's is
 # age_mover stop, run outside the run, which signals every process of it. The hook waits until that stop says it waits
-# for the run or has ended, and notes whether the run's pid file is still there
+# for the run or has ended, and notes whether the run's pid file is still there. $2: what the run's hook does first ($p: the run)
 stop_hook() {
     cat <<EOF
 rm -f "\$0"
@@ -370,7 +370,7 @@ p=\$PPID
 while [ "\$(cut -d' ' -f4 /proc/\$p/stat)" != $$ ]; do p=\$(cut -d' ' -f4 /proc/\$p/stat); done
 EOF
     # shellcheck disable=SC2016 # the hook expands its own $p
-    if [ "$1" = run ]; then echo 'kill -TERM "$p"'; return; fi
+    if [ "$1" = run ]; then printf '%s\n' "${2:-:}" 'kill -TERM "$p"'; return; fi
     cat <<EOF
 echo "\$p" >"$T/pid"
 # the run is this test's subshell, named as the test: the stop takes it, and it alone, for a mover

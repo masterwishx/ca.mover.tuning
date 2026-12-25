@@ -4111,7 +4111,8 @@ installStop() {
         mapfile -t pids < <(copyPids)
         [ ${#pids[@]} -eq 0 ] || kill -TERM "${pids[@]}" 2>/dev/null
         [ ${#pids[@]} -eq 0 ] || kill -CONT "${pids[@]}" 2>/dev/null
-        wait "$INSTALL_PID"
+        # no bare wait: bash can lose a copy that ends just as the stop comes, and then waits as long as the watcher lives
+        while kill -0 "$INSTALL_PID" 2>/dev/null; do wait "$INSTALL_PID"; done
     fi
     # one mktemp just made, before installLink noted it
     case $install_tmp in */"$(installTmpName '')"??????) INSTALL_TMPS+=("$install_tmp") ;; esac
