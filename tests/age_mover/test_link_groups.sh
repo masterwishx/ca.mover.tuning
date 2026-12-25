@@ -18,7 +18,7 @@ second_share() {
     mkdir -p "$T/shareOverrideConfig"
     printf '%s\n' 'moverOverride="yes"' "$@" >"$T/shareOverrideConfig/t.cfg"
 }
-# run.sh keeps $T for the next test file: no share of this one may reach it
+# no second share of one case may reach the next
 drop_second() { rm -rf "$T/shares/t.cfg" "$T/shares/u.cfg" "$T/shareOverrideConfig"; }
 # held_whole <count>: the group stayed, with its log line, and no row of it was refused
 held_whole() {

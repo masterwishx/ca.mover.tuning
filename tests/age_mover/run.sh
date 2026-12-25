@@ -75,6 +75,8 @@ rc=0
 for debug in 0 2; do
     for t in "$HERE"/test_*.sh; do
         echo "# $(basename "$t"), debug logging $([ "$debug" = 2 ] && echo on || echo off)"
+        # lib.sh's $T: no file may find what the one before it left there
+        rm -rf /tmp/age_mover_test
         AGE_MOVER_DEBUG=$debug runFile "$t" || rc=1
     done
 done
