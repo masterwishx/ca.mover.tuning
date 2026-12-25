@@ -313,10 +313,10 @@ for reaped in yes no; do
         disown "$run"
     else
         # its parent becomes a sleep, which reaps nothing
-        (watched_run 2>/dev/null & echo $! >"$T/run"; exec sleep 60) &
+        (watched_run 2>/dev/null & echo $! >"$T/run.pid"; exec sleep 60) &
         parent=$!
-        within_5s test -s "$T/run"
-        run=$(cat "$T/run")
+        within_5s test -s "$T/run.pid"
+        run=$(cat "$T/run.pid")
     fi
     within_5s copy_is T
     check "the copy is held within 5 s" yes "$(copy_is T && echo yes || echo no)"
@@ -335,7 +335,7 @@ for reaped in yes no; do
         kill -KILL "$w" "$parent" 2>/dev/null
         wait "$parent" 2>/dev/null
     fi
-    rm -rf "$T/copy" "$T/watcher" "$T/run"
+    rm -rf "$T/copy" "$T/watcher" "$T/run.pid"
 done
 
 begin "the plugin's stop of a run its parent has yet to reap"
