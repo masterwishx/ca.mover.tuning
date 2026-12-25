@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- fix: On Unraid 7.4, Pause now holds a forced move and Move Now without the filters when their files are small; before, files kept moving while the page said paused. (chodeus)
+- fix: On Unraid 7.4, mover stop now also ends a share's Move after the current file; before, it moved on after "mover: stopped" and left turbo write on. (chodeus)
+- fix: On Unraid 7.4, mover stop now also ends a run's copy, then its after script runs; before, the copy went on beside the script, or the script never ran. (chodeus)
+- fix: On Unraid 7.4, the cache watchdog now waits its hour after mover stop ends a forced move or a share's Move, too. (chodeus)
+- fix: After age_mover stop (and mover stop before Unraid 7.2.1), a busy server no longer moves more files once it says "mover: stopped". (chodeus)
+- fix: A share's Move takes symbolic links again; since 2026.12.18 they and their folders stayed behind. (chodeus)
+- fix: On Unraid 6, a run with Move files tool set to Move now moves files; before, it moved none. (chodeus)
+
 ## 2026.12.25a (beta)
 
 - feat: The debug package shows the cache watchdog's state: the hour it waits after a stop, and each pool's next try. (chodeus)
