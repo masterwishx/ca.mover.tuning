@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- feat: The debug package shows the cache watchdog's state: the hour it waits after a stop, and each pool's next try. (chodeus)
+- fix: Shares with an apostrophe, a backtick or a $ in their name now move; before, most stayed where they were and the log did not say so. (chodeus)
+- fix: A log folder with a space in its name no longer stops every move. (chodeus)
+- fix: A share whose Unraid settings file is empty or damaged is now skipped, with a notice; before, Move misplaced files could move its pool files to the array. (chodeus)
+- fix: Files that a Mac leaves on the flash drive (._share.cfg) no longer give a notice that a share was not moved. (chodeus)
+
 ## 2026.12.24a (beta)
 
 - feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
