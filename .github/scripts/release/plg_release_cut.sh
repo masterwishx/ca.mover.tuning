@@ -113,7 +113,10 @@ trap - ERR
 # The branch has done its job; left behind, its Unreleased would be carried into the next release PR. Only while it
 # is still what was merged: a refresh may have rebuilt it for a new PR since, and deleting it would close that PR.
 if [ -n "$PR_NUMBER" ]; then
-  { merged_head=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid) \
+  rc=0
+  git ls-remote --exit-code origin "refs/heads/release/$CHANNEL" >/dev/null || rc=$?
+  # 2: there is no such branch, as GitHub can delete it when the PR merges
+  [ "$rc" -eq 2 ] || { merged_head=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid) \
     && git push -q --force-with-lease="refs/heads/release/$CHANNEL:$merged_head" origin ":refs/heads/release/$CHANNEL"; } \
     || echo "::warning::left release/$CHANNEL in place"
 fi

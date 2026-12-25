@@ -11,8 +11,8 @@ PIDF=/var/run/mover.pid
 HOLD=/var/run/mover.with_scripts.pid
 SOFT=$(sed -n 's/^SOFTSTOPFILE="\(.*\)"$/\1/p' "$PLUGIN/cfg.sh")
 [ -n "$SOFT" ] || { echo "test_scripts.sh: no SOFTSTOPFILE read from $PLUGIN/cfg.sh" >&2; exit 2; }
-WDFROM=$(sed -n 's/^WATCHDOGFROM="\(.*\)"$/\1/p' "$AM")
-[ -n "$WDFROM" ] || { echo "test_scripts.sh: no WATCHDOGFROM read from $AM" >&2; exit 2; }
+WDFROM=$(sed -n 's/^WATCHDOGFROM="\(.*\)"$/\1/p' "$PLUGIN/cfg.sh")
+[ -n "$WDFROM" ] || { echo "test_scripts.sh: no WATCHDOGFROM read from $PLUGIN/cfg.sh" >&2; exit 2; }
 # plain_logger: a logger that notes each message in $T/syslog
 plain_logger() {
     cat >"$T/bin/logger" <<EOF

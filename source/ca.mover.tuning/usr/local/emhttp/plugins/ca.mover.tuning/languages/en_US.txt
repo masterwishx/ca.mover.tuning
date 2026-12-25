@@ -41,7 +41,7 @@ a file is hidden under it stop writes to the share, zfs unmount %s, move anythin
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it: stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there: keep both copies and compare them
 Settings file %s not found=Settings file %s not found
 Share %s skipped its folder on Primary could not be set up=Share %s skipped: its folder on Primary could not be set up
-Shares not moved, their override unreadable or empty %s=Shares not moved, their override unreadable or empty: %s
+Shares not moved, their settings unreadable, empty or invalid %s=Shares not moved, their settings unreadable, empty or invalid: %s
 Sync record %s not removed delete it and %s before the next run=Sync record %s not removed: delete it and %s before the next run
 Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=Sync record cannot be read or updated: set Resynchronize all Primary files to Secondary to Run once
 Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=Sync record's copy on the flash drive not removed: after a restart, set Resynchronize all Primary files to Secondary to Run once

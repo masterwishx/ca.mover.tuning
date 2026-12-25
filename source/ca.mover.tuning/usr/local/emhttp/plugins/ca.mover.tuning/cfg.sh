@@ -227,6 +227,13 @@ SCRIPTS_PIDFILE=/var/run/mover.with_scripts.pid
 # shellcheck disable=SC2034 # read by age_mover, debug_mover and with_scripts
 SOFTSTOPFILE="/var/run/moversoft.stop"
 
+# the cache watchdog's state, one file a pool (age_mover's watchdog_set), which Mover.tuning.page reads too
+# shellcheck disable=SC2034 # read by age_mover and debug_mover
+WATCHDOGSTAMP="/var/run/mover.watchdog"
+# the cache watchdog starts no run before this file's time (watchdog_hold), which Mover.tuning.page reads too
+# shellcheck disable=SC2034 # read by age_mover and debug_mover
+WATCHDOGFROM="/var/run/mover.watchdog_from"
+
 # prints the pid of the with_scripts that holds the moves, unless that is this process's parent; false otherwise
 scriptsHolder() {
     local pid

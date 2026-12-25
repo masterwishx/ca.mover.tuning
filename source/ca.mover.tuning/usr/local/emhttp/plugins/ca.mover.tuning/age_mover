@@ -39,9 +39,6 @@
 # If an error occurs in copying a file, the partial file, if present, is deleted and the
 # operation continues on to the next file.
 
-WATCHDOGSTAMP="/var/run/mover.watchdog"
-# the cache watchdog starts no run before this file's time (watchdog_hold), which Mover.tuning.page reads too
-WATCHDOGFROM="/var/run/mover.watchdog_from"
 # the Pause button: the run holds while it exists
 PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
@@ -484,15 +481,10 @@ skiplist_share_lines() {
     ' "$list"
 }
 
-# find's -path glob and the eval each strip one level, so a literal backslash
-# needs four. Order matters: backslash first, then '[', then the shell's own three,
-# whose escapes the eval consumes before find ever sees the name.
+# find's -path is a glob: a path's own \ and [ are escaped, the backslash first; its * and ? stay wildcards
 escape_find_path() {
-    FIND_PATH_ESC=${1//\\/\\\\\\\\}
+    FIND_PATH_ESC=${1//\\/\\\\}
     FIND_PATH_ESC=${FIND_PATH_ESC//[/\\[}
-    FIND_PATH_ESC=${FIND_PATH_ESC//\"/\\\"}
-    FIND_PATH_ESC=${FIND_PATH_ESC//\$/\\\$}
-    FIND_PATH_ESC=${FIND_PATH_ESC//\`/\\\`}
 }
 
 # Function for verbose output and logging
@@ -1617,8 +1609,8 @@ skipIfNotMounted() {
 }
 
 createFilteredFilelist() {
-    local why names
-    local -a leftOut=()
+    local why names find_log sparse_min
+    local -a leftOut=() folders find_cmd
     mvlogger "$(titleLine 'FILTERING FILES' '*')"
     STALE_TEMPS=$FILTERED_FILELIST.stale
 
@@ -1647,10 +1639,17 @@ createFilteredFilelist() {
         SHARETUNINGFILE="${MOVERTUNING_OVERRIDE_CFGFOLDER}/${SHARENAME}.cfg"
         # read as no override, it would move the share by the global settings
         why=$(overrideUnusable "$SHARETUNINGFILE")
+        [ -z "$why" ] || why="$(qp "$SHARETUNINGFILE") $why"
+        # without a valid mode, its pool files could count as misplaced, or find get no folder and walk the current one;
+        # the run before Unraid's move skips it below, as any share that is not cache:yes
+        syncedPass || [[ $SHAREUSECACHE =~ ^(yes|prefer|only|no)$ ]] ||
+            why="$(qp "$SHARECFG") gives no valid shareUseCache setting (yes, prefer, only or no)"
         if [ -n "$why" ]; then
-            mvlogger "Error: $(qp "$SHARETUNINGFILE") $why, so the share is not moved."
+            mvlogger "Error: $why, so the share is not moved."
             mvlogger "=> Skipping"
-            leftOut+=("$SHARENAME")
+            # with no folder on any storage it has nothing to move: its config can be a Mac's ._NAME.cfg
+            folders=(/mnt/*/"$SHARENAME")
+            [ ! -e "${folders[0]}" ] || leftOut+=("$SHARENAME")
             continue
         fi
         if overrideActive "$SHARETUNINGFILE"; then
@@ -1770,12 +1769,10 @@ createFilteredFilelist() {
         # Alterate SHAREPATH when RebalanceShare=true
         UNATTENDED_ROOTS=()
         if [[ "$REBALANCESHARES" == "yes" && -n "$UNATTENDEDSTORAGE" ]]; then
-            UNATTENDEDSTORAGE_SHAREPATH=""
             # Iterate over each unattended storage pool
             for dir in $UNATTENDEDSTORAGE; do
                 # Skip if the share folder doesn't exist in this dir
                 if [[ -d "/mnt/$dir/$SHARENAME" ]]; then
-                    UNATTENDEDSTORAGE_SHAREPATH+=" \"/mnt/$dir/$SHARENAME\""
                     UNATTENDED_ROOTS+=("/mnt/$dir/$SHARENAME")
                 fi
             done
@@ -1788,7 +1785,6 @@ createFilteredFilelist() {
         # Alterate SHAREPATH on Cache=prefer
         if [[ "$SHAREUSECACHE" == "prefer" ]]; then
             COUNT_SECONDARY_FILES=0
-            PREFER_SHAREPATH=""
             SKIPLIST_ROOTS=()
 
             if [[ -n "$SECONDARYSTORAGENAME" ]]; then
@@ -1799,7 +1795,6 @@ createFilteredFilelist() {
                     # Set the share path from the secondary storage share
                     SECONDARY_SHAREPATH="/mnt/$SECONDARYSTORAGENAME/$SHARENAME"
                     if [[ -d "$SECONDARY_SHAREPATH" ]]; then
-                        PREFER_SHAREPATH+=" \"$SECONDARY_SHAREPATH\""
                         SKIPLIST_ROOTS+=("$SECONDARY_SHAREPATH")
                         # Count the number of files in the secondary storage directory
                         tmp=$(find "$SECONDARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -print | wc -l)
@@ -1815,8 +1810,6 @@ createFilteredFilelist() {
                 else
                     for SECONDARY_SHAREPATH in /mnt/disk[0-9]/"$SHARENAME" /mnt/disk[1-9][0-9]/"$SHARENAME"; do
                         if [[ -d "$SECONDARY_SHAREPATH" ]]; then
-                            # Append the path to FINDSTR, ensuring it's quoted and separated by spaces
-                            PREFER_SHAREPATH+=" \"$SECONDARY_SHAREPATH\""
                             SKIPLIST_ROOTS+=("$SECONDARY_SHAREPATH")
                             # Count the number of files in the secondary storage directory
                             tmp=$(find "$SECONDARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -print | wc -l)
@@ -1824,7 +1817,7 @@ createFilteredFilelist() {
                         fi
                     done
                     # Check if no paths were found
-                    if [[ -z "$PREFER_SHAREPATH" && -z "$UNATTENDEDSTORAGE" ]]; then
+                    if [[ ${#SKIPLIST_ROOTS[@]} -eq 0 && -z "$UNATTENDEDSTORAGE" ]]; then
                         # Do not process this pool if path does not exist
                         mvlogger "Nothing to bring back: this cache:prefer share has no files on the array (no \"$SHARENAME\" folder on any array disk)."
                         mvlogger "=> Skipping"
@@ -1953,32 +1946,21 @@ createFilteredFilelist() {
             continue # Move to the next iteration of the loop
         fi
 
-        # Initialize FINDSTR with the base find command
-        FINDSTR="find"
-        # Alterate SHAREPATH when RebalanceShare=true
-        if [[ "$REBALANCESHARES" == "yes" && -n "$UNATTENDEDSTORAGE" ]]; then
-            FINDSTR+=" ${UNATTENDEDSTORAGE_SHAREPATH}"
-        fi
-
-        # Alter SHAREPATH on Cache=prefer
-        if [[ "$SHAREUSECACHE" == "prefer" ]]; then
-            FINDSTR+=" $PREFER_SHAREPATH"
-        # Alter SHAREPATH on Cache=yes
-        elif [[ "$SHAREUSECACHE" == "yes" && -d "$SHAREPATH" ]]; then
-            FINDSTR+=" \"${SHAREPATH}\""
-        fi
-
-        # after find's options; FINDSTR is eval'd, so the words go in quoted
-        SNAPDIR_WORDS=""
-        [ ${#SNAPDIR_PRUNES[@]} -eq 0 ] || printf -v SNAPDIR_WORDS ' %q' "${SNAPDIR_PRUNES[@]}"
-        if [[ "$MOVE_EMPTY_FOLDERS" == "yes" ]]; then
-            # Only search inside the share (skip the share root): files + empty dirs
-            FINDSTR+=" -mindepth 1$SNAPDIR_WORDS \( -type f -o -type d -empty \)"
+        # an array, as RSYNC_CMD: the shell never parses a share name, a path or a setting in find's words.
+        # A cache:only or cache:no share's files on its primary stay, so find walks only its unattended storage
+        if [ "$SHAREUSECACHE" = "prefer" ] || { [ "$SHAREUSECACHE" = "yes" ] && [ -d "$SHAREPATH" ]; }; then
+            find_cmd=(find "${SKIPLIST_ROOTS[@]}")
         else
-            FINDSTR+="$SNAPDIR_WORDS -type f"
+            find_cmd=(find "${UNATTENDED_ROOTS[@]}")
+        fi
+        if [[ "$MOVE_EMPTY_FOLDERS" == "yes" ]]; then
+            # Only search inside the share (skip the share root): files + empty dirs. find wants -mindepth before any test
+            find_cmd+=(-mindepth 1 "${SNAPDIR_PRUNES[@]}" '(' -type f -o -type d -empty ')')
+        else
+            find_cmd+=("${SNAPDIR_PRUNES[@]}" -type f)
         fi
         # a temporary copy an earlier run left goes to removeStaleTemps, never to the list
-        FINDSTR+=" \( -not \( -type f -name '$(installTmpName '??????')' \) -o -fprint0 \"\$STALE_TEMPS\" -false \)"
+        find_cmd+=('(' -not '(' -type f -name "$(installTmpName '??????')" ')' -o -fprint0 "$STALE_TEMPS" -false ')')
 
         # the list time, by which the planner judges the age: the change time (CTIME), else the access time (ATIME), else the modification time
         LISTTIME=%T@
@@ -2002,7 +1984,7 @@ createFilteredFilelist() {
         # Add Ignore Hidden Files to find string
         if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ "$IGNOREHIDDENFILES" == "yes" ]; then
             mvlogger "Skipping Hidden Files. File size are taken into account in the calculation of the threshold"
-            FINDSTR="$FINDSTR -not -path '*/\.*'"
+            find_cmd+=(-not -path '*/.*')
             # pipefail: a part-way find still hands du a valid list
             HIDDENFILES_RESERVED_SPACE=0
             # none yet in test mode, or for a cache:yes or cache:no share whose files Rebalance finds only on other storage
@@ -2015,9 +1997,9 @@ createFilteredFilelist() {
         fi
 
         # Add skipped files and folders
-        FINDSTR="$FINDSTR -not -name '.placeholder'" #do not move placeholders
+        find_cmd+=(-not -name '.placeholder') #do not move placeholders
         # a file deleted while still open, kept by FUSE until the last close: not data to move
-        FINDSTR="$FINDSTR -not -name '.fuse_hidden*'"
+        find_cmd+=(-not -name '.fuse_hidden*')
 
         # Add files from ignore list
         if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ -f "$SKIPFILESLIST" ] && [ -n "$(skiplist_share_lines "$PRIMARYSTORAGENAME" "$SHARENAME" "$SKIPFILESLIST" "${SKIPLIST_ROOTS[@]}")" ]; then
@@ -2044,7 +2026,7 @@ createFilteredFilelist() {
                     mvDebuglogger "${skipped_path} - is a Wildcard Pattern" "Skipped Path"
                     mvlogger "Skipping wildcard pattern: ${skipped_path} (size not tracked)"
                     escape_find_path "$skipped_path"
-                    FINDSTR="$FINDSTR -not -path \"$FIND_PATH_ESC\""
+                    find_cmd+=(-not -path "$FIND_PATH_ESC")
                     echo "$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME|skipped|9999999999|$PRIMARYSIZETHRESH|$POOLBYTEUSED|0|0|0|0|f|${skipped_path}" >>"$FILTERED_FILELIST"
                     continue
                 fi
@@ -2065,7 +2047,7 @@ createFilteredFilelist() {
                         mvDebuglogger "${skipped_path} - is a Folder" "Skipped Path"
                         # -path "dir/*" matches the contents only, never the dir node
                         escape_find_path "$skipped_path"
-                        FINDSTR="$FINDSTR -not -path \"$FIND_PATH_ESC\""
+                        find_cmd+=(-not -path "$FIND_PATH_ESC")
                         # Add /* at the end for better reading in Mover_action file
                         skipped_path="${skipped_path}/*"
                         filetype="d"
@@ -2075,7 +2057,7 @@ createFilteredFilelist() {
                     fi
 
                     escape_find_path "$skipped_path"
-                    FINDSTR="$FINDSTR -not -path \"$FIND_PATH_ESC\""
+                    find_cmd+=(-not -path "$FIND_PATH_ESC")
                 else
                     mvDebuglogger "${skipped_path} - does not exist?" "Skipped Path"
                     continue
@@ -2106,7 +2088,7 @@ createFilteredFilelist() {
             # split without pathname expansion: start() turns on nullglob, and a type may hold * ? or [
             read -ra SKIP_EXTS <<<"$SKIPFILETYPES"
             for ext in "${SKIP_EXTS[@]}"; do
-                FINDSTR="$FINDSTR -not -name '*.${ext//\'/\'\\\'\'}'"
+                find_cmd+=(-not -name "*.$ext")
                 [ -d "$PRIMARY_SHAREPATH" ] || continue
                 if SKIPPED_FILETYPES_DU="$(set -o pipefail; find "$PRIMARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -name "*.$ext" -print0 | du -c --block-size=1 --files0-from=- 2>/dev/null)" &&
                     SKIPPED_FILETYPES_RESERVED_SPACE=$(tail -n1 <<<"$SKIPPED_FILETYPES_DU" | cut -f1) && [ -n "$SKIPPED_FILETYPES_RESERVED_SPACE" ]; then
@@ -2119,43 +2101,18 @@ createFilteredFilelist() {
             mvlogger "    Ignored filetypes are using $(bytes_to_human $TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE)"
         fi
 
-        #Add Size to find string and pass to awk to modify some fields
-        # the device with the inode: ZFS numbers inodes per dataset and Btrfs per subvolume, so two files can share a number
-        FINDSTR="$FINDSTR -printf '$LISTTIME|%s|%S|%n|%D:%i|%y|%T@|%p|\0'"
-        FINDSTR="$FINDSTR | awk -v RS='\0' -v FS='|' \
-        -v SPARSENESS='$SPARSENESS' \
-        -v PRIMARYSTORAGENAME='$PRIMARYSTORAGENAME' \
-        -v SECONDARYSTORAGENAME='$SECONDARYSTORAGENAME' \
-        -v SHARENAME='$SHARENAME' \
-        -v SHAREUSECACHE='$SHAREUSECACHE' \
-        -v PRIMARYSIZETHRESH='$PRIMARYSIZETHRESH' \
-        -v POOLBYTEUSED='$POOLBYTEUSED'"
-
+        # in tenths: a file with at most this part of its size on disk (%S) is left out, a folder never; 0: no filter
+        sparse_min=0
         if [ "$MOVE_ALL" = "no" ] && [ "$SPARSENESS" -gt 0 ]; then
             mvlogger "Adding Sparseness size ${SPARSENESS}"
-            FINDSTR="$FINDSTR ' \$6 == \"d\" || \$3 > (SPARSENESS / 10) {"
-        else
-            FINDSTR="$FINDSTR ' {"
+            sparse_min=$SPARSENESS
         fi
-        # the path is field 8 up to the trailing separator; a name containing a pipe must stay whole
-        FINDSTR="$FINDSTR path = \$8; for (i = 9; i < NF; i++) path = path \"|\" \$i;"
-        # a line break in a name would split this newline-delimited row into a forged one: the name is skipped
-        FINDSTR="$FINDSTR if (path ~ /[\\n\\r]/) { gsub(/[\\n\\r]/, \"?\", path); print \"Skipping a name holding a line break: \" path > \"/dev/stderr\"; next }"
-        # Get size with du if on zfs mountpoint with compression enabled
-        #        if is_zfs_pool "$PRIMARYSTORAGENAME" && [ "$(zfs get compression -Hpo value "$PRIMARYSTORAGENAME/$SHARENAME")" == "on" ]; then
-        #            FINDSTR="$FINDSTR q = path; gsub(/\\047/, \"\\047\\\"\\047\\\"\\047\", q);
-        #                cmd = \"du -sh \\047\" q \"\\047 | numfmt --from=iec\";
-        #                cmd | getline result;
-        #                close(cmd);
-        #                sub(/\\n\$/, \"\", result);
-        #                \$2 = result;
-        #            "
-        #        fi
-        # field 5 is the list time, field 9 the modification time: a sync goes by the later of the two, the record by the latter
-        FINDSTR="$FINDSTR printf \"%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s\\n\", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE, \$1, PRIMARYSIZETHRESH, POOLBYTEUSED, \$2, \$7, \$4, \$5, \$6, path}'"
-
-        # Send FINDSTR to debug
-        mvDebuglogger "FINDSTR: $FINDSTR" "[$SHARENAME] share Find Function"
+        # the device with the inode: ZFS numbers inodes per dataset and Btrfs per subvolume, so two files can share a number
+        find_cmd+=(-printf "$LISTTIME"'|%s|%S|%n|%D:%i|%y|%T@|%p|\0')
+        if [ "$DEBUGLEVEL" != 0 ]; then
+            qpAll find_log "${find_cmd[@]}"
+            mvDebuglogger "Find cmd: $find_log" "[$SHARENAME] share Find Function"
+        fi
 
         # cache:prefer counted files to move from secondary storage for print next if commands only if secondary storage is not empty
         if [ "$SHAREUSECACHE" = "prefer" ]; then
@@ -2164,16 +2121,39 @@ createFilteredFilelist() {
 
         if [ -d "$SHAREPATH" ] || [[ "$SHAREUSECACHE" = "prefer" && "$COUNT_SECONDARY_FILES" -gt 0 ]] || [ "$REBALANCESHARES" = "yes" ]; then
             [ "$CTIME" == "yes" ] && mvlogger "Filtering $SHARENAME files... (can take a moment)"
-            eval "${FINDSTR}>>${FILTERED_FILELIST}"
+            "${find_cmd[@]}" | awk -v RS='\0' -v FS='|' \
+                -v SPARSE_MIN="$sparse_min" \
+                -v PRIMARYSTORAGENAME="$PRIMARYSTORAGENAME" \
+                -v SECONDARYSTORAGENAME="$SECONDARYSTORAGENAME" \
+                -v SHARENAME="$SHARENAME" \
+                -v SHAREUSECACHE="$SHAREUSECACHE" \
+                -v PRIMARYSIZETHRESH="$PRIMARYSIZETHRESH" \
+                -v POOLBYTEUSED="$POOLBYTEUSED" '
+                SPARSE_MIN && $6 != "d" && $3 <= SPARSE_MIN / 10 { next }
+                {
+                    # the path is field 8 up to the trailing separator; a name containing a pipe must stay whole
+                    path = $8
+                    for (i = 9; i < NF; i++) path = path "|" $i
+                    # a line break in a name would split this newline-delimited row into a forged one: the name is skipped
+                    if (path ~ /[\n\r]/) {
+                        gsub(/[\n\r]/, "?", path)
+                        print "Skipping a name holding a line break: " path > "/dev/stderr"
+                        next
+                    }
+                    # field 5 is the list time, field 9 the modification time: a sync goes by the later of the two, the record by the latter
+                    printf "%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s\n", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE,
+                        $1, PRIMARYSIZETHRESH, POOLBYTEUSED, $2, $7, $4, $5, $6, path
+                }' >>"$FILTERED_FILELIST"
             removeStaleTemps
             mvlogger "Updated Filtered filelist: $FILTERED_FILELIST for $SHARENAME"
         fi
     done
-    # one notification a run for the shares left out above, whose Errors are only in the log; a soft stop returns before it
+    # one notification a run for the shares left out above that have a folder, whose Errors are only in the log; a soft stop
+    # returns before it
     if [ ${#leftOut[@]} -gt 0 ]; then
         names=$(printf ', %s' "${leftOut[@]}")
-        mvlogger "Error: shares not moved, as their override cannot be read or holds no settings: ${names:2}"
-        noticeLine "Shares not moved, their override unreadable or empty: %s" "failure" "${names:2}"
+        mvlogger "Error: shares not moved, as their settings cannot be read, are empty or are not valid: ${names:2}"
+        noticeLine "Shares not moved, their settings unreadable, empty or invalid: %s" "failure" "${names:2}"
     fi
 
     sortFilelist
@@ -6132,8 +6112,8 @@ descends_from() {
     return 1
 }
 
-# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page; the keys are those watchdog_set
-# writes. A pool backs off while runs leave it at or above its level.
+# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page and debug_mover; the keys are those
+# watchdog_set writes. A pool backs off while runs leave it at or above its level.
 watchdog_get() {
     grep "^$2=" "$1" 2>/dev/null | cut -d '"' -f 2
 }

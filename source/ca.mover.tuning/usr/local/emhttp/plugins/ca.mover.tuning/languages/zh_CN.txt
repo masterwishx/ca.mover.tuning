@@ -38,7 +38,7 @@ a file is hidden under it stop writes to the share, zfs unmount %s, move anythin
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=已重新挂载，但对挂载期间写入 %s 的文件的检查被中断，其下可能有文件被遮盖：停止向该共享写入，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
 Settings file %s not found=未找到设置文件 %s
 Share %s skipped its folder on Primary could not be set up=共享 %s 已跳过：无法在主存储上设置其文件夹
-Shares not moved, their override unreadable or empty %s=共享未移动，其覆盖设置无法读取或为空：%s
+Shares not moved, their settings unreadable, empty or invalid %s=共享未移动，其设置无法读取、为空或无效：%s
 Sync record %s not removed delete it and %s before the next run=同步记录 %s 未删除：请在下次运行前删除它和 %s
 Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=同步记录无法读取或更新：请将“重新同步所有主存储文件到次存储”设为“运行一次”
 Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=U 盘上的同步记录副本未删除：重启后请将“重新同步所有主存储文件到次存储”设为“运行一次”
