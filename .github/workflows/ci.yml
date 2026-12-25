@@ -107,8 +107,6 @@ jobs:
   age-mover:
     name: age_mover tests
     runs-on: ubuntu-latest
-    # Docker's official image through ECR Public: Docker Hub refuses the shared runners' pulls at times
-    container: public.ecr.aws/docker/library/debian:bookworm-slim
     # the two logging passes take 16 to over 20 minutes together; this stops a hung suite
     timeout-minutes: 30
     steps:
@@ -118,8 +116,6 @@ jobs:
           persist-credentials: false
 
       - name: Run the age_mover tests
-        env:
-          AGE_MOVER_TEST: '1'
         run: bash tests/age_mover/run.sh
 
   # Dependabot's pull requests merge once the jobs above pass; release-notes runs only for the stable release PR.
