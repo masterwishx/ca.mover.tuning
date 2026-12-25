@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.25b (beta)
 
 - fix: On Unraid 7.4, Pause now holds a forced move and Move Now without the filters when their files are small; before, files kept moving while the page said paused. (chodeus)
 - fix: On Unraid 7.4, mover stop now also ends a share's Move after the current file; before, it moved on after "mover: stopped" and left turbo write on. (chodeus)
