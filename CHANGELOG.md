@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- End a run as it should when Unraid 7.4 stops it, and find Unraid 6's move (a306665d)
+- Tests: hold the file in hand until the test lets it go (80025bc4)
+- End a share's own Move after the file in hand when Unraid 7.4 stops it (5eddf602)
+- Let a share's own Move take symbolic links again (26398042)
+- Tests: pause a run once its second file has started (bfd94f72)
+- Let Pause hold a move that Unraid 7.4's mover runs (6a947d53)
+- Edit the age test's second file in a later second (6de15fe5)
+- Let a stop end the run when its copy has just ended (b7165c4b)
+- Tests: each file starts with an empty test folder (68aecdea)
+- Hold a run's processes while a stop signals them (b2ca1bf2)
+
 ## 2026.12.25a (beta)
 
 - feat: The debug package shows the cache watchdog's state: the hour it waits after a stop, and each pool's next try. (chodeus)
