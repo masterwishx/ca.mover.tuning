@@ -186,7 +186,7 @@ duExcludes() {
     done
 }
 
-# walkDeepFirst ARRAY [-d|-f] ROOT...: find -depth under the ROOTs (-d: folders alone; -f: files and folders alone).
+# walkDeepFirst ARRAY [-d|-f] ROOT...: find -depth under the ROOTs (-d: folders alone; -f: files, symbolic links, folders).
 # With zfsSnapdirPrunes words in ARRAY, which -depth ignores: the rest, then the folders deepest first. Status: the last failure's
 walkDeepFirst() {
     local -n skip=$1
@@ -195,7 +195,7 @@ walkDeepFirst() {
     shift
     case $1 in
     -d) sel=(-type d); other=(); shift ;;
-    -f) sel=(\( -type f -o -type d \)); other=(-type f); shift ;;
+    -f) sel=(-type "f,l,d"); other=(-type "f,l"); shift ;;
     esac
     if [ ${#skip[@]} -eq 0 ]; then
         find "$@" -depth "${sel[@]}"
