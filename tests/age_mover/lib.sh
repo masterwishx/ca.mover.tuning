@@ -348,17 +348,17 @@ standin() {
     hash -r
 }
 
-# move_hook <command>: Unraid's move runs the command first, until move_unhook
+# move_hook <command>: Unraid's move runs the command first, until move_unhook; the real one keeps the name a stopped run waits for
 move_hook() {
-    mv /usr/libexec/unraid/move "$T/move.real"
+    mkdir -p "$T/real" && mv /usr/libexec/unraid/move "$T/real/move"
     cat >/usr/libexec/unraid/move <<EOF
 #!/bin/bash
 $1
-exec "$T/move.real" "\$@"
+exec "$T/real/move" "\$@"
 EOF
     chmod 755 /usr/libexec/unraid/move
 }
-move_unhook() { mv "$T/move.real" /usr/libexec/unraid/move; }
+move_unhook() { mv "$T/real/move" /usr/libexec/unraid/move; }
 
 # a hook, run once, that stops the mover: one stop signals the run alone, as a kill of its pid does; the plugin's is
 # age_mover stop, run outside the run, which signals every process of it. The hook waits until that stop says it waits

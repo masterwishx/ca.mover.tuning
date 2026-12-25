@@ -237,40 +237,19 @@ moverProgressSetting() {
 # Variables from unraid mover.old empty() function
 DEBUGGING=""
 CFGPATH="/boot/config/shares"
-# move FOLDER: hands Unraid's move what is under FOLDER, an entry a call, until a soft stop; a hardlinked file's names there
-# go in one call, as Unraid's move links only those it gets together
+# move FOLDER: hands Unraid's move what is under FOLDER, an entry a call (moveEntry), until a soft stop
 move() {
-    local path key
-    local -a snap
+    local path
+    local -a snap MOVE_CMD=(/usr/libexec/unraid/move)
     local -A names=()
     # outside the walks: a warning written inside one would reach move as a name
     zfsSnapdirPrunes snap "$1"
     while IFS= read -r path; do
         [ ! -e "$SOFTSTOPFILE" ] || return
-        # gone since the walk read it, as a name that went with another of its file
-        key=$(stat -c '%d:%i:%h' -- "$path" 2>/dev/null) || continue
-        # a folder's count is of its subfolders
-        if [ "${key##*:}" -gt 1 ] && { [ -L "$path" ] || [ ! -d "$path" ]; }; then
-            # not listed yet, or a link was made or removed since
-            [ -n "${names[$key]+set}" ] || listHardlinks "$1"
-            # its file has had its turn
-            [ -n "${names[$key]}" ] || continue
-            path=${names[$key]%$'\n'}
-            names[$key]=""
-        fi
-        printf '%s\n' "$path" | /usr/libexec/unraid/move $DEBUGGING
+        moveEntry "$path" "$1"
     done < <(walkDeepFirst snap "$1" 2>/dev/null)
     # second pass to clean up leftover empty directories
-    walkDeepFirst snap -d "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
-}
-
-# for move: names gets the names of each hardlinked file under folder $1, a line each, by its device:inode:link count
-listHardlinks() {
-    local entry
-    names=()
-    while IFS= read -r -d '' entry; do
-        names[${entry%%/*}]+=/${entry#*/}$'\n'
-    done < <(find "$1" "${snap[@]}" ! -type d -links +1 -printf '%D:%i:%n%p\0' 2>/dev/null)
+    walkDeepFirst snap -d "$1" 2>/dev/null | "${MOVE_CMD[@]}"
 }
 
 # Detect execution method: MOVER_RUN_METHOD when the launcher names it, else the
@@ -5604,7 +5583,7 @@ runBeforeScript() {
             # a stop of the run alone (Unraid's stop) reaches the before script's processes too, as the plugin's stop does;
             # the EXIT trap runs the after script once the script has ended, and what it started, or after a minute more
             runStoppable "$BEFORESCRIPT"
-            [ -z "$STEP_LEFT" ] || mvlogger "Processes the before script started still run after a minute; the run ends without waiting for them"
+            [ -z "$STEP_LEFT" ] || mvlogger "Processes the before script started still run a minute after it ended; going on without them"
             mvlogger "Before script finished with result: $([ "$STEP_RC" = 0 ] && echo "OK" || echo "$STEP_RC")"
             [ -z "$STOPPED" ] || kill -s "$STOPPED" $$
         else
@@ -5968,7 +5947,7 @@ stop() {
         while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do
             [ -n "$said" ] || { said=1 && echo "mover: waiting for the run to end"; }
             [ $((waited += 1)) -le 60 ] || {
-                echo "mover: the run (pid $p) has not ended after a minute; if its after script is running, a second stop ends it"
+                echo "mover: the run (pid $p) has not ended after a minute; it may wait for the file in hand to move, and if its after script is running, a second stop ends it"
                 exit 1
             }
             sleep 1
@@ -6155,9 +6134,6 @@ watchdog_early_bytes() {
     [ "$step" -gt $(($2 / 20)) ] && step=$(($2 / 20))
     [ "$step" -gt 0 ] && echo $(($1 + step))
 }
-
-# after a stop: the watchdog starts no run for the next hour
-watchdog_hold() { touch -d '1 hour' "$WATCHDOGFROM"; }
 
 # the time (epoch) from which the watchdog may start a run, 0 with no stop since the server started
 watchdog_from() { stat -c %Y "$WATCHDOGFROM" 2>/dev/null || echo 0; }

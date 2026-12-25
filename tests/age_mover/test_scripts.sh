@@ -156,7 +156,7 @@ move_hook "kill -TERM \"\$(cat $PIDF)\""
 start_run
 ended 143
 # the file in hand, and whatever would follow it
-for _ in $(seq 50); do pgrep -f "unraid/move|$T/move.real" >/dev/null || break; sleep 0.1; done
+for _ in $(seq 50); do pgrep -f "unraid/move|$T/real/move" >/dev/null || break; sleep 0.1; done
 move_unhook
 ran "before $RUN" "after $RUN"
 on_disk1 3
@@ -384,7 +384,7 @@ ended 143 Terminated
 # the worker's line, in this case's notes whenever it ends
 noted worker
 ran "before $RUN" "worker ended" "after $RUN"
-log_lacks 'still run after a minute'
+log_lacks 'still run a minute after'
 gone "$PIDF"
 
 scripts_case "a stop of the run alone during the before script, whose worker ignores a TERM: a minute on, the run says so, runs the after script and ends"
@@ -398,7 +398,7 @@ noted before
 kill -TERM "$RUN"
 ended 143 Terminated
 ran "before $RUN" "after $RUN"
-log_has 'Processes the before script started still run after a minute; the run ends without waiting for them'
+log_has 'Processes the before script started still run a minute after it ended; going on without them'
 kill -KILL "$(cat "$T/worker.pid")"
 rm -f "$T/bin/sleep"
 hash -r
@@ -490,6 +490,9 @@ ws_ended() {
     kill -KILL "$WS_PID" 2>/dev/null
     wait "$WS_PID" 2>/dev/null
     check "with_scripts exited $1" "$1" "$?"
+    # its own bash's line for the step a stop had to KILL
+    # shellcheck disable=SC2016 # the text of cfg.sh's command
+    [ "$1" != 137 ] || sed -i '/ Killed  *setsid -- "$@"$/d' "$T/err"
     check "with_scripts wrote nothing on stderr${2:+ but $2}" "" "$(if [ -n "${2:-}" ]; then grep -vxF -- "$2" "$T/err"; else cat "$T/err"; fi)"
 }
 # written <file>: until the file holds something, at most 10 s
@@ -589,6 +592,73 @@ ws_ended 143 Terminated
 stop_out 'mover: stopped'
 array_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]:0:3}" 'After script finished with result: 143'
+gone "$HOLD"
+
+# in_hand <seconds>: Unraid's move takes that long for each call's first file, whatever signal it gets, as shfs ends the file
+# it has in hand, and notes that it has moved; $T/in_hand is there from the first
+in_hand() {
+    rm -f "$T/in_hand"
+    move_hook "trap '' TERM; echo 1 >$(printf %q "$T/in_hand"); sleep $1; echo 'a file moved' >>$(printf %q "$RAN")"
+}
+# turbo_slow <seconds>: mdcmd takes that long to put the write method back; turbo_back: it did, once
+turbo_slow() {
+    rm -f "$T/turbo"
+    cleaning_up "sleep $1; echo back >$(printf %q "$T/turbo")"
+}
+turbo_back() {
+    written "$T/turbo"
+    check 'the write method went back' back "$(cat "$T/turbo" 2>&1)"
+    log_count 1 'Restoring original turbo write mode Read/modify/write'
+    rm -f /usr/local/sbin/mdcmd "$T/cleaning.run"
+}
+
+cleared "with_scripts: Unraid's own stop during the per-share Move, the write method slow to go back: nothing moves after the file in hand, the after script runs once that has moved, the cache watchdog is held, and the write method goes back" yes \
+    enableTurbo yes
+turbo_slow 4
+in_hand 4
+ws_start "$SM" sh
+written "$T/in_hand"
+unraid_stop
+ws_ended 137
+cp "$T/out" "$MOVER_LOG"
+move_unhook
+ran 'before ' 'a file moved' 'after '
+one_left
+syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 137' "${SCRIPTS_LOG[@]:2}"
+held yes
+turbo_back
+gone "$HOLD"
+
+# as Unraid 7.4's mover, which bash ends only once the move in hand has
+cleared "with_scripts: Unraid's own stop during Unraid's mover, whose file in hand takes longer than the stop waits: the after script runs once it has moved, and the cache watchdog is held" yes
+rm -f "$T/in_hand"
+ws_start bash -c "echo \$\$ >$PIDF; trap 'exit 143' TERM; (trap '' TERM; echo 1 >$(printf %q "$T/in_hand"); sleep 4; echo 'a file moved' >>$(printf %q "$RAN")); :"
+written "$T/in_hand"
+unraid_stop
+ws_ended 137
+ran 'before ' 'a file moved' 'after '
+syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 137' "${SCRIPTS_LOG[@]:2}"
+held yes
+gone "$HOLD"
+
+# the 1 s waits of with_scripts and of the stop pass at once
+cleared "with_scripts: the plugin's stop during the per-share Move, whose file in hand takes longer than a minute: nothing moves after it, and the after script runs once it has moved" yes
+printf '#!/bin/bash\n[ "$*" = 1 ] || exec /bin/sleep "$@"\n' >"$T/bin/sleep"
+chmod 755 "$T/bin/sleep"
+hash -r
+in_hand 6
+ws_start "$SM" sh
+written "$T/in_hand"
+bash "$AM" stop >"$T/stop.out" 2>&1
+stop_out "${WAITED[0]}" \
+    "mover: the run (pid $WS_PID) has not ended after a minute; it may wait for the file in hand to move, and if its after script is running, a second stop ends it"
+ws_ended 143 Terminated
+move_unhook
+rm -f "$T/bin/sleep"
+hash -r
+ran 'before ' 'a file moved' 'after '
+one_left
+syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 143' "${SCRIPTS_LOG[@]:2}"
 gone "$HOLD"
 
 cleared "with_scripts: a soft stop during its before script lets it finish; no move starts, the after script runs, and the soft stop goes" yes \
@@ -699,6 +769,27 @@ ran 'before ' 'after '
 cache_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]:0:2}" 'Mover Tuning: the move did not start: a soft stop was asked for' 'The move exited 1' "${SCRIPTS_LOG[@]:2}"
 gone "$SOFT"
+gone "$HOLD"
+
+# the hook's grandparent, past dirname's stand-in, is the forgetrecord
+# shellcheck disable=SC2016 # the hook expands its own $PPID
+forget_stop='kill -TERM "$(ps -o ppid= -p "$PPID")"; sleep 0.5'
+cleared "with_scripts: Unraid's own stop of share_mover's forgetrecord: nothing moves, the after script runs, and the cache watchdog is held" yes
+printf '%s\n' "$forget_stop" >"$T/hook.forget"
+DIRECT=1 with_scripts 143 Terminated
+ran 'before ' 'after '
+cache_is sh sh/a.txt sh/b.txt
+syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 143' "${SCRIPTS_LOG[@]:2}"
+held yes
+gone "$HOLD"
+
+cleared "with_scripts: Unraid's own stop of its forgetrecord before Unraid's mover: no move starts, the after script runs, and the cache watchdog is held" yes
+printf '%s\n' "$forget_stop" >"$T/hook.forget"
+with_scripts 143
+ran 'before ' 'after '
+cache_is sh sh/a.txt sh/b.txt
+syslog_is "${SCRIPTS_LOG[@]}"
+held yes
 gone "$HOLD"
 
 # the before script arms the hook, which age_mover movesynced then runs as it loads

@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC1091 # lib.sh is sourced from this folder
-# Pause and Resume of a run of Unraid's mover that with_scripts started, and the stops of a paused one: the real age_mover pause,
-# its holder, resume and stop, on stand-ins of Unraid's mover and move.
+# Pause and Resume of a run with_scripts started, Unraid's mover or a share's own Move, and the stops of a paused one: the real
+# age_mover pause, its holder, resume and stop, and the real share_mover, on stand-ins of Unraid's mover and move.
 . "$(dirname "$0")/lib.sh"
 unraid_paths
 WS=$PLUGIN/with_scripts PIDF=/var/run/mover.pid STARTED=$T/started MOVED=$T/moved MOVER=$T/scripts/mover
@@ -27,13 +27,19 @@ EACH='for n in $(seq "$FILES"); do echo "$n" | "${0%/*}/move"; sleep 0.05; done'
 # shellcheck disable=SC2016 # as above
 ONE='seq "$FILES" | "${0%/*}/move"'
 
-# paused <case> <EACH's or ONE's moves>: the mover under with_scripts, paused once its second file has started
+# paused <case> <EACH's or ONE's moves>: the mover under with_scripts, paused once its second file has started. With share_mover
+# for the moves, the real one on a share of FILES entries, its folder included
 paused() {
+    local cmd=(bash "$MOVER")
     share "$1" yes
+    if [ "$2" = share_mover ]; then
+        cmd=("$PLUGIN/share_mover" sh)
+        mkdir /mnt/cache/sh && (cd /mnt/cache/sh && seq 2 "$FILES" | xargs touch)
+    fi
     rm -f "$PIDF" /var/run/mover.pause "$T/stop.out"
     : >"$STARTED" && : >"$MOVED"
     printf '#!/bin/bash\necho $$ >%q\ntrap "rm -f %q" EXIT\ntrap "exit 143" HUP INT TERM\n%s\n' "$PIDF" "$PIDF" "$2" >"$MOVER"
-    (cd "$T/cwd" && exec bash "$WS" bash "$MOVER") >"$T/out" 2>"$T/err" &
+    (cd "$T/cwd" && exec bash "$WS" "${cmd[@]}") >"$T/out" 2>"$T/err" &
     WS_PID=$!
     for _ in $(seq 100); do [ "$(wc -l <"$STARTED")" -lt 2 ] || break; sleep 0.1; done
     pause_holds
@@ -78,6 +84,17 @@ FILES=60 TENTHS=0
 paused "Unraid 7.4's stop of a paused run, a TERM to it alone, ends it before the KILL 2 s later" "$EACH"
 unraid_stop
 ended 143
+
+# as EACH's pause between two moves: a holder that looks for a move alone meets none
+standin stat 'case "$*" in *%d:%i:%h*) sleep 0.05 ;; esac'
+move_hook "exec $(printf %q "$T/scripts/move")"
+paused "a share's own Move, a move a file too: a pause holds it, and Unraid 7.4's stop then ends it before the KILL" share_mover
+n=$(wc -l <"$MOVED")
+unraid_stop
+ended 143
+check 'after the stop at most the file in hand moved' yes "$([ $(($(wc -l <"$MOVED") - n)) -le 1 ] && echo yes)"
+move_unhook
+rm "$T/bin/stat"
 
 FILES=9 TENTHS=25
 paused "the plugin's stop of a paused run ends it once its file in hand has moved" "$EACH"
