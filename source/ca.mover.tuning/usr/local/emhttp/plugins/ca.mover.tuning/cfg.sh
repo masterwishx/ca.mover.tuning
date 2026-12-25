@@ -249,6 +249,10 @@ listHardlinks() {
 # true while pid $1 is a mover: one of its arguments names one ("mover" alone is also inside every ca.mover.tuning path)
 isMoverPid() { grep -qszE '^(.*/)?(age_|share_)?mover(\.old)?$' "/proc/$1/cmdline"; }
 
+# true while process $1 runs. kill -0 also finds a zombie, one that has ended and that its parent has yet to reap: it has
+# no command line. mover.php reaps the run it waits for only once nothing holds that run's output any more
+livePid() { local arg=""; { read -rd '' arg <"/proc/$1/cmdline"; } 2>/dev/null; [ -n "$arg" ]; }
+
 # a run's pid, also Unraid's own mover's
 PIDFILE=/var/run/mover.pid
 

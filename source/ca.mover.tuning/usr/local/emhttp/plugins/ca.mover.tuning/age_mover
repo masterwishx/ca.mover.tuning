@@ -1428,7 +1428,7 @@ copyWatch() {
         read -rt 1 -u "$COPY_WATCH_FD"
         # bash can take the line and still time out: the text it took, left in REPLY, is the stop too
         [ $? -gt 128 ] && [ -z "$REPLY" ] || return 0
-        kill -0 "$4" 2>/dev/null || return 0
+        livePid "$4" || return 0
         [ "$1" = rsync ] && copyHold "$best"
         n=$((n + 1))
         if [ -z "$3" ] || [ -n "$HOLD_SINCE" ] || [ $((n % 5)) -ne 0 ]; then
@@ -5445,8 +5445,8 @@ runExit() {
         restore_turbo
         runOnceReset
         [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
-        # the after script waits for the file in hand, however large, and for another run started since that stop
-        while [ -n "$AFTER_DUE" ] && { otherMoves || liveNames -p "${hand[*]}" 2>/dev/null | grep -qxE 'move|rsync'; }; do sleep 1; done
+        # the file in hand ends first, however large; the after script waits for another run started since that stop, too
+        while liveNames -p "${hand[*]}" 2>/dev/null | grep -qxE 'move|rsync' || { [ -n "$AFTER_DUE" ] && otherMoves; }; do sleep 1; done
         runAfterScript
     )
     TURBO_WAS="" RUN_ONCE_DUE="" TOTALS_DUE="" AFTER_DUE=""
@@ -5959,7 +5959,7 @@ stop() {
     # a run cleaning ZFS datasets first finishes the step in hand and mounts the dataset back; its pid file keeps another
     # run from starting meanwhile
     for p in "$holder" "$pid"; do
-        while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do
+        while [ -n "$p" ] && livePid "$p"; do
             [ -n "$said" ] || { said=1 && echo "mover: waiting for the run to end"; }
             [ $((waited += 1)) -le 60 ] || {
                 echo "mover: the run (pid $p) has not ended after a minute; it may wait for the file in hand to move, and if its after script is running, a second stop ends it"
