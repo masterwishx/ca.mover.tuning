@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Leave out a share whose config gives no valid shareUseCache (fa53136)
+- Release: no warning when GitHub already deleted the release branch (972ddee)
+- Move the files of a share whose name holds ', $ or a backtick (cbb3e9e)
+- Show the cache watchdog's state in the debug file (b807bb8)
+
 ## 2026.12.24a (beta)
 
 - feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
