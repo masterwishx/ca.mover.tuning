@@ -468,7 +468,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 
 :mover_tune_movefilestool_plug:
 <p>Legt fest, welches Werkzeug zum Verschieben von Dateien unter Verwendung der Plugin‑Filter genutzt wird: <strong>Rsync</strong> oder <strong>Move</strong> (Unraid‑Standard).</p>
-<p><strong>Move</strong> – verwendet Unraid‑Move zum Verschieben, aber weiterhin <strong>Rsync</strong> zum Synchronisieren, für <strong>Falsch abgelegte Dateien verschieben</strong>, zum Verschieben einer Datei auf einen Primär‑Pool, der dieselbe Datei schon enthält, und zum Verschieben vom Primärspeicher, wenn der Sekundärspeicher schon eine Kopie einer synchronisierten Datei enthält: Unraid‑Move ließe diese liegen.</p>
+<p><strong>Move</strong> – verwendet Unraid‑Move zum Verschieben, aber weiterhin <strong>Rsync</strong> zum Synchronisieren, für symbolische Links, für <strong>Falsch abgelegte Dateien verschieben</strong>, zum Verschieben einer Datei auf einen Primär‑Pool, der dieselbe Datei schon enthält, und zum Verschieben vom Primärspeicher, wenn der Sekundärspeicher schon eine Kopie einer synchronisierten Datei enthält: Unraid‑Move kann diese liegen lassen.</p>
 <p><strong>Rsync</strong> – verwendet Rsync zum Verschieben und Synchronisieren.</p>
 <p><strong>Pausieren</strong> hält eine <strong>Rsync</strong>-Kopie sofort an; mit <strong>Move</strong> wartet es, bis die aktuelle Datei fertig ist.</p>
 :end

@@ -466,7 +466,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 
 :mover_tune_movefilestool_plug:
 <p>选择应用<strong>插件过滤器</strong>时用于移动文件的工具，可以在 <strong>Rsync</strong> 和 Unraid 内置的文件移动工具<strong>移动</strong>之间选择。</p>
-<p><strong>移动</strong> - 使用 Unraid 内置的文件移动工具移动文件，但文件同步和<strong>移动放错位置的文件</strong>仍使用 <strong>Rsync</strong>；将文件移到已有相同文件的主存储池时，以及次存储已有同步文件的副本而从主存储移出该文件时，也使用 <strong>Rsync</strong>，因为 Unraid 的工具会将其留在原处。</p>
+<p><strong>移动</strong> - 使用 Unraid 内置的文件移动工具移动文件，但文件同步、符号链接和<strong>移动放错位置的文件</strong>仍使用 <strong>Rsync</strong>；将文件移到已有相同文件的主存储池时，以及次存储已有同步文件的副本而从主存储移出该文件时，也使用 <strong>Rsync</strong>，因为 Unraid 的工具可能会将其留在原处。</p>
 <p><strong>Rsync</strong> - 文件移动和同步都使用 Rsync。</p>
 <p><strong>暂停</strong>会立即暂停 <strong>Rsync</strong> 复制；使用 <strong>Move</strong> 时，会等当前文件完成后再暂停。</p>
 :end
