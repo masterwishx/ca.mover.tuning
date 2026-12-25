@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Tests: name the stopped run's pid file run.pid (1f0628a3)
+- Leave nothing of a run behind when Unraid 7.4 stops it during a copy (cbf8ddcb)
+
 ## 2026.12.25b (beta)
 
 - fix: On Unraid 7.4, Pause now holds a forced move and Move Now without the filters when their files are small; before, files kept moving while the page said paused. (chodeus)
