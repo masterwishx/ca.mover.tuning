@@ -300,11 +300,9 @@ if grep -qs 'shareUseCache="yes\|shareUseCache="prefer"' "$SHARECFG"; then
             walkDeepFirst snap -f "${paths[@]}"
             restore_turbo
         else
-            MOVE=/usr/libexec/unraid/move
-            [ -f "$MOVE" ] || MOVE=$(which move)
             force_turbo
-            mvlogger "Complete Mover Command: $FINDSTR | $MOVE -d $LOGLEVEL"
-            MOVE_CMD=("$MOVE" -d "$LOGLEVEL") MOVE_RC=0
+            mvlogger "Complete Mover Command: $FINDSTR | $UNRAID_MOVE -d $LOGLEVEL"
+            MOVE_CMD=("$UNRAID_MOVE" -d "$LOGLEVEL") MOVE_RC=0
             declare -A names=()
             # the walk ends before the first move: find can fail on a name that went early, with another of its file. Its status
             # is the last entry

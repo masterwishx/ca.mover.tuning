@@ -176,6 +176,22 @@ log_count 2 'Restoring original turbo write mode Read/modify/write'
 rm -rf /usr/local/sbin/mdcmd /var/local/emhttp "$T/mdcmd.calls"
 array_is sh sh/s sh/s/1.txt
 
+# mdcmd notes a call as it ends: the one that forces turbo write on takes a second, and the stop comes in it
+begin "turbo write on, a stop of the run alone as mdcmd forces it on: the write method set last is the one before the run" enableTurbo yes
+mk cache sh/s/1.txt
+row 'move from primary' f sh/s/1.txt | list
+turbo_standin
+stop_hook run >"$T/stop.hook"
+cat >/usr/local/sbin/mdcmd <<EOF
+#!/bin/bash
+[ "\$3" != 1 ] || { bash $T/stop.hook; sleep 1; }
+echo "mdcmd \$*" >>$T/mdcmd.calls
+EOF
+run_moves 'processTheMoves did not return'
+put_back_once
+array_is
+cache_is sh sh/s sh/s/1.txt
+
 begin "turbo write on, mdcmd fails to force it" enableTurbo yes
 mk cache sh/s/1.txt
 row 'move from primary' f sh/s/1.txt | list

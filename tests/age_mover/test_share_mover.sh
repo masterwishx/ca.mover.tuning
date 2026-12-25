@@ -139,15 +139,16 @@ log_lacks 'left out'
 log_count 1 /mnt/cache/sh/.zfs/snapshot/s1/a.txt
 rm -f "$T/zfs" "$T/zfs.findmnt.fail"
 
-share 'no move at /usr/libexec/unraid, so the one in PATH' yes
-mk cache sh/a.txt
-mv /usr/libexec/unraid/move "$T/move.aside"
-cp "$T/move.aside" "$T/bin/move"
-run 0
-mv "$T/move.aside" /usr/libexec/unraid/move
-rm "$T/bin/move"
-log_has "Complete Mover Command: find \"/mnt/cache/sh\" -depth -type f,l,d | $T/bin/move -d 1"
-array_is sh sh/a.txt
+# Unraid 6.12's place, and the one before it
+for at in /usr/local/bin /usr/local/sbin; do
+    share "Unraid's move in $at" yes
+    mk cache sh/a.txt
+    mv /usr/libexec/unraid/move "$at/move"
+    run 0
+    mv "$at/move" /usr/libexec/unraid/move
+    log_has "Complete Mover Command: find \"/mnt/cache/sh\" -depth -type f,l,d | $at/move -d 1"
+    array_is sh sh/a.txt
+done
 
 # a move that fails: the run puts the write method back, then exits with move's status
 share 'turbo on, move fails' yes enableTurbo yes
@@ -163,7 +164,7 @@ share 'no move anywhere' yes
 mk cache sh/a.txt
 mv /usr/libexec/unraid/move "$T/move.aside"
 # shellcheck disable=SC2016 # the text of cfg.sh's move line
-line="${SM%/*}/cfg.sh: line $(grep -nF '| "${MOVE_CMD[@]}"' "${SM%/*}/cfg.sh" | cut -d: -f1): : command not found"
+line="${SM%/*}/cfg.sh: line $(grep -nF '| "${MOVE_CMD[@]}"' "${SM%/*}/cfg.sh" | cut -d: -f1): /usr/local/sbin/move: No such file or directory"
 # the file, then its folder
 run 127 "$line"$'\n'"$line"
 mv "$T/move.aside" /usr/libexec/unraid/move

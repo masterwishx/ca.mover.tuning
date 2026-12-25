@@ -240,7 +240,7 @@ CFGPATH="/boot/config/shares"
 # move FOLDER: hands Unraid's move what is under FOLDER, an entry a call (moveEntry), until a soft stop
 move() {
     local path
-    local -a snap MOVE_CMD=(/usr/libexec/unraid/move)
+    local -a snap MOVE_CMD=("$UNRAID_MOVE")
     local -A names=()
     # outside the walks: a warning written inside one would reach move as a name
     zfsSnapdirPrunes snap "$1"
@@ -3949,7 +3949,7 @@ unraidMoveRow() {
         entries_before[$p]=$n
     done
     folderDatesBefore "${present[@]}"
-    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | /usr/libexec/unraid/move "${MOVE_DEBUG_ARGS[@]}" 2>&1)
+    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | "$UNRAID_MOVE" "${MOVE_DEBUG_ARGS[@]}" 2>&1)
     folderDatesAfter
     for f in "${present[@]}"; do
         f=${f//\/.\//\/}
@@ -4081,13 +4081,17 @@ installNoReplace() {
     return "$rc"
 }
 
-# installNoReplace's stop: ends its copy, which a pause may hold, before the temporary names go
-installStop() {
+# ends this run's rsync, which a pause may hold
+copyStop() {
     local pids
+    mapfile -t pids < <(copyPids)
+    [ ${#pids[@]} -eq 0 ] || { kill -TERM "${pids[@]}"; kill -CONT "${pids[@]}"; } 2>/dev/null
+}
+
+# installNoReplace's stop: ends its copy before the temporary names go
+installStop() {
     if [ -n "$INSTALL_PID" ]; then
-        mapfile -t pids < <(copyPids)
-        [ ${#pids[@]} -eq 0 ] || kill -TERM "${pids[@]}" 2>/dev/null
-        [ ${#pids[@]} -eq 0 ] || kill -CONT "${pids[@]}" 2>/dev/null
+        copyStop
         # no bare wait: bash can lose a copy that ends just as the stop comes, and then waits as long as the watcher lives
         while kill -0 "$INSTALL_PID" 2>/dev/null; do wait "$INSTALL_PID"; done
     fi
@@ -5320,9 +5324,6 @@ processTheMoves() {
     done
     dataset_problems_notice
     if [ -n "$stopped" ]; then
-        # a second stop must not end the run, or its mdcmd, before the pid file goes
-        trap '' TERM HUP INT
-        last_restore_turbo
         # runExit is the EXIT trap too, where it is set: its second call finds nothing left to do
         runExit
         # as a stop at any other step ends the run: with_scripts then starts no move after movesynced
@@ -5407,6 +5408,8 @@ restore_turbo() {
         mvlogger "TEST MODE: Would restore original turbo write mode $name"
     else
         mvlogger "Restoring original turbo write mode $name"
+        # a stop can leave force_turbo's still running, which must not end last; 5 s at most
+        for _ in {1..50}; do pgrep -x mdcmd >/dev/null || break; sleep 0.1; done
         # the plugin's stop signals mdcmd before the run: one it ends first leaves the EXIT trap to try again
         /usr/local/sbin/mdcmd set md_write_method "$m" || {
             mvlogger "Could not restore original turbo write mode $name: mdcmd exited $?"
@@ -5424,17 +5427,29 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the Run once resets, its notice and the after
-# script while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, a child started lives on), then dropRunFiles
+# true while a run other than this one ($$) moves, or a with_scripts holds the moves
+otherMoves() { { moverRunning && [ "$(moverPid)" != $$ ]; } || heldByScripts; }
+
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): each of these while it is due, in this order, then dropRunFiles
 runExit() {
+    local hand
+    # a second stop must not end the run, or its mdcmd, before the pid file goes
     trap '' HUP INT TERM
-    restore_turbo
-    runOnceReset
-    if [ -n "$TOTALS_DUE" ]; then
-        watchdog_hold
-        runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
-    fi
-    runAfterScript
+    [ -z "$TOTALS_DUE" ] || watchdog_hold
+    # Unraid 7.4's stop signals the run alone, so the rsync of a row in hand would go on
+    [ -z "$COPY_WATCH" ] || copyStop
+    # by group and command line, not copyPids: a stop of every process ends the parents that lead to the run
+    mapfile -t hand < <(pgrep -g 0 -f "$UNRAID_MOVE|rsync --archive --xattrs ")
+    # in a subshell, which lives on when that stop KILLs the run 2 s later
+    (
+        restore_turbo
+        runOnceReset
+        [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
+        # the after script waits for the file in hand, however large, and for another run started since that stop
+        while [ -n "$AFTER_DUE" ] && { otherMoves || liveNames -p "${hand[*]}" 2>/dev/null | grep -qxE 'move|rsync'; }; do sleep 1; done
+        runAfterScript
+    )
+    TURBO_WAS="" RUN_ONCE_DUE="" TOTALS_DUE="" AFTER_DUE=""
     dropRunFiles
 }
 

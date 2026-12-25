@@ -64,6 +64,8 @@ ended() {
 noted() { for _ in $(seq 100); do grep -qs "^$1 " "$RAN" && return; sleep 0.1; done; }
 # stopped: until the plugin's stop ends, at most 10 s
 stopped() { for _ in $(seq 100); do grep -qs 'mover: stopped' "$T/stop.out" && return; sleep 0.1; done; }
+# waiting: until the plugin's stop says that it waits for the run, at most 10 s
+waiting() { for _ in $(seq 100); do grep -qs 'mover: waiting' "$T/stop.out" && return; sleep 0.1; done; }
 # over: until the run ends; one still there after 20 s is killed, so a run left held fails its case and does not hang the test
 over() {
     for _ in $(seq 200); do kill -0 "$RUN" 2>/dev/null || return; sleep 0.1; done
@@ -149,16 +151,14 @@ log_lacks 'Not moved'
 run_once no
 held yes
 
-scripts_case 'a stop of the run alone while a disk is emptied: nothing moves after the file in hand, and the after script runs'
+scripts_case 'a stop of the run alone while a disk is emptied: nothing moves after the file in hand, and the after script runs once that has moved'
 emptying
 mk disk1 sh/f.txt sh/g.txt sh/d/h.txt
-move_hook "kill -TERM \"\$(cat $PIDF)\""
+move_hook "kill -TERM \"\$(cat $PIDF)\"; sleep 1; echo 'a file moved' >>$(printf %q "$RAN")"
 start_run
 ended 143
-# the file in hand, and whatever would follow it
-for _ in $(seq 50); do pgrep -f "unraid/move|$T/real/move" >/dev/null || break; sleep 0.1; done
 move_unhook
-ran "before $RUN" "after $RUN"
+ran "before $RUN" 'a file moved' "after $RUN"
 on_disk1 3
 held yes
 
@@ -555,7 +555,7 @@ written "$T/move.pid"
 kill -STOP "$WS_PID"
 bash "$AM" stop >"$T/stop.out" 2>&1 &
 stopper=$!
-for _ in $(seq 100); do grep -qs 'mover: waiting' "$T/stop.out" && break; sleep 0.1; done
+waiting
 check 'the move got no TERM from the stop' '' "$(cat "$T/terms" 2>/dev/null)"
 kill -CONT "$WS_PID"
 wait "$stopper"
@@ -611,6 +611,99 @@ turbo_back() {
     log_count 1 'Restoring original turbo write mode Read/modify/write'
     rm -f /usr/local/sbin/mdcmd "$T/cleaning.run"
 }
+
+scripts_case "Unraid's own stop during a copy by rsync, the write method slow to go back: the run ends by force, but its copy ends, the after script runs after it, the cache watchdog is held, and the write method goes back" \
+    enableTurbo yes
+turbo_slow
+standin rsync "trap 'echo the copy ended >>$(printf %q "$RAN"); exit 20' TERM; echo 1 >$(printf %q "$T/in_hand"); sleep 60 & wait"
+rm -f "$T/in_hand"
+start_run
+written "$T/in_hand"
+unraid_stop
+let_go
+ended 137
+noted after
+no_copy_left
+# the pid file went with the stop
+ran "before $RUN" 'the copy ended' 'after '
+cache_is sh sh/a.txt sh/b.txt
+held yes
+turbo_back
+
+scripts_case "the plugin's stop during a copy by rsync that takes a second to end: the after script runs after it, and waits for no other program's rsync"
+# as Unraid's File Manager runs its own: in the process group of a run started from the web page, without a parent
+mkdir -p "$T/other" && cp "$(command -v sleep)" "$T/other/rsync"
+("$T/other/rsync" 60 >/dev/null 2>&1 & echo $! >"$T/other/pid")
+standin rsync "trap 'sleep 1; echo the copy ended >>$(printf %q "$RAN"); exit 20' TERM; echo 1 >$(printf %q "$T/in_hand"); sleep 60 & wait"
+rm -f "$T/in_hand"
+start_run
+written "$T/in_hand"
+bash "$AM" stop >"$T/stop.out" 2>&1
+ended 143
+alive "the other program's rsync" "$(cat "$T/other/pid")" yes
+kill "$(cat "$T/other/pid")"
+ran "before $RUN" 'the copy ended' "after $RUN"
+cache_is sh sh/a.txt sh/b.txt
+held yes
+gone "$PIDF"
+
+scripts_case "Unraid's own stop while Unraid's move has a file in hand that takes longer than the stop waits: the run ends by force, but the after script runs once that has moved" \
+    movefilesTool move
+in_hand
+start_run
+written "$T/in_hand"
+unraid_stop
+let_go
+ended 137
+noted after
+move_unhook
+ran "before $RUN" 'a file moved' 'after '
+one_left
+held yes
+
+# the stopped run's file stays in hand until the other's before script has started, which takes 2 s more; between
+# with_scripts' steps no pid file names a mover
+for other in "Mover Tuning run" with_scripts; do
+    scripts_case "Unraid's own stop while Unraid's move has a file in hand, and a $other starts before that has moved: the stopped run's after script runs once the other has ended" \
+        movefilesTool move
+    rm -f "$T/in_hand" "$T/other_runs"
+    script before "[ ! -e '$T/in_hand' ] || { echo 1 >'$T/other_runs'; sleep 2; }"
+    move_hook "echo 1 >'$T/in_hand'; for _ in {1..600}; do [ ! -e '$T/other_runs' ] || break; sleep 0.1; done"
+    start_run
+    written "$T/in_hand"
+    stopped_run=$RUN
+    unraid_stop
+    ended 137
+    if [ "$other" = with_scripts ]; then
+        ws_start bash -c "echo 'the other moves' >>$(printf %q "$RAN")"
+        ws_ended 0
+        other_ran=('before ' 'the other moves' 'after ')
+    else
+        start_run
+        ended 0
+        other_ran=("before $RUN" "after $RUN")
+    fi
+    for _ in $(seq 100); do [ "$(grep -c '^after' "$RAN")" -lt 2 ] || break; sleep 0.1; done
+    move_unhook
+    ran "before $stopped_run" "${other_ran[@]}" 'after '
+done
+
+scripts_case "the plugin's stop while Unraid's move has a file in hand: the after script runs once that has moved, and the stop waits for it" movefilesTool move
+in_hand
+start_run
+written "$T/in_hand"
+bash "$AM" stop >"$T/stop.out" 2>&1 &
+stopper=$!
+waiting
+let_go
+wait "$stopper"
+ended 143
+move_unhook
+ran "before $RUN" 'a file moved' "after $RUN"
+stop_out "${WAITED[@]}"
+one_left
+held yes
+gone "$PIDF"
 
 cleared "with_scripts: Unraid's own stop during the per-share Move, the write method slow to go back: nothing moves after the file in hand, the after script runs once that has moved, the cache watchdog is held, and the write method goes back" yes \
     enableTurbo yes

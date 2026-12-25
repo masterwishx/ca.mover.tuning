@@ -207,6 +207,9 @@ walkDeepFirst() {
     return "$rc"
 }
 
+# Unraid's move: Unraid 6.12 has it in /usr/local/bin, older versions in /usr/local/sbin
+for UNRAID_MOVE in /usr/libexec/unraid/move /usr/local/bin/move /usr/local/sbin/move; do [ ! -e "$UNRAID_MOVE" ] || break; done
+
 # moveEntry PATH ROOT...: hands Unraid's move (MOVE_CMD) PATH, or all the names under the ROOTs of its hardlinked file in one
 # call, as move links only those it gets together. names (declare -A) and snap (zfsSnapdirPrunes) are the caller's
 # shellcheck disable=SC2004 # names is associative

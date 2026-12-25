@@ -12,10 +12,10 @@ ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other /mnt/other2 /mnt/n
 # and one at a stand-in's path or above it the host's own under the stand-in; an unreadable mount table refuses too
 no_host_mount() {
     awk '$5 ~ "^/(mnt|tmp)(/|$)" || $5 ~ "^/usr(/bin(/php)?|/libexec(/unraid(/move)?)?)?$" ||
-        $5 ~ "^/usr/local(/emhttp(/webGui(/scripts(/notify)?)?)?)?$" { exit 1 }' /proc/self/mountinfo
+        $5 ~ "^/usr/local(/s?bin(/move)?|/emhttp(/webGui(/scripts(/notify)?)?)?)?$" { exit 1 }' /proc/self/mountinfo
 }
 if [ "${AGE_MOVER_TEST:-}" != 1 ] || [ ! -e /.dockerenv ] || ! no_host_mount; then
-    echo "lib.sh deletes ${ROOTS[*]} and folders in /tmp, and writes /usr/bin/php, /usr/libexec/unraid/move and /usr/local/emhttp/webGui/scripts/notify: start" \
+    echo "lib.sh deletes ${ROOTS[*]} and folders in /tmp, and writes /usr/bin/php, Unraid's move and /usr/local/emhttp/webGui/scripts/notify: start" \
         "the tests with tests/age_mover/run.sh" >&2
     exit 2
 fi
