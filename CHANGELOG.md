@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.26
 
 - feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
 - feat: Improved debug package detail for cache watchdog. (chodeus)
