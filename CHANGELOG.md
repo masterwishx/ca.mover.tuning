@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Remove the copy of a share's only recorded file when a folder took its name (6a8e0b96)
+- Remove the copy of a file whose name a folder took (3d99ec96)
+- Synchronize symbolic links as links (492c4dbd)
+- Say in the help which symbolic links move with Rsync (2f40b239)
+- Test that a symbolic link never reaches the file-in-use check (742848ba)
+- Move symbolic links as links (c585072c)
+
 ## 2026.12.26
 
 - feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
