@@ -105,8 +105,10 @@ jobs:
               COLOR=8311585
               ;;
             workflow_run)
-              # "PR opened" gives the branch, not the pull request: it is the open one from there that changed last.
-              PR="$(gh api -X GET "repos/${REPO}/pulls" -f state=open -f head="${HEAD}" -f sort=updated -f direction=desc --jq '.[0] // empty')"
+              # "PR opened" gives only the branch: GitHub fills in a run-name later. Take its pull request that changed
+              # last, an open one first: some are merged seconds after they are opened.
+              PR="$(gh api -X GET "repos/${REPO}/pulls" -f state=all -f head="${HEAD}" -f sort=updated -f direction=desc --jq '
+                (map(select(.state == "open")) + .)[0] // empty')"
               use_pull_requests "${PR}"
 
               REOPENED="$(gh api --paginate "repos/${REPO}/issues/$(jq .number <<<"${PR}")/events?per_page=100" --jq '
