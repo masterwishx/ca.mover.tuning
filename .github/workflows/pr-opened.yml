@@ -1,0 +1,14 @@
+name: PR opened
+
+# Only starts the Discord notifier: a pull_request run from a fork gets no webhook, the notifier's run does
+on:
+  pull_request:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'

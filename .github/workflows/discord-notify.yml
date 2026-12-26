@@ -7,6 +7,9 @@ on:
     types: [opened, closed, reopened]
   push: # announces merged pull requests: a pull_request run from a fork gets no webhook
     branches: [master, beta]
+  workflow_run: # zizmor: ignore[dangerous-triggers] announces opened and reopened ones, for the same reason; runs no pull request code
+    workflows: ["PR opened"]
+    types: [requested] # not completed: a first-time contributor's run waits for approval
   workflow_dispatch:
 
 permissions: {}
@@ -15,7 +18,7 @@ jobs:
   notify_discord:
     runs-on: ubuntu-latest
     permissions:
-      pull-requests: read # finds the pull request a push merged
+      pull-requests: read # finds the pull request to announce
 
     steps:
       - name: Send Discord Notification
@@ -37,6 +40,9 @@ jobs:
           ISSUE_TITLE: ${{ github.event.issue.title || '' }}
           ISSUE_URL: ${{ github.event.issue.html_url || '' }}
           ISSUE_BODY: ${{ github.event.issue.body || '' }}
+
+          # The branch of an opened or reopened pull request
+          HEAD: ${{ github.event.workflow_run.head_repository.owner.login }}:${{ github.event.workflow_run.head_branch }}
 
         run: |
           # -----------------------------------------------------
@@ -61,6 +67,21 @@ jobs:
           }
 
           # -----------------------------------------------------
+          # Take title, link and text from these pull requests. A release PR is left out: its release is announced
+          # -----------------------------------------------------
+          use_pull_requests() {
+            local prs
+            prs="$(jq 'select((.head.repo.full_name == env.REPO and (.head.ref | startswith("release/"))) | not)' <<<"$1")"
+            if [ -z "${prs}" ]; then
+              echo "No pull request to announce"
+              exit 0
+            fi
+            TITLE="$(truncate "$(jq -rs 'map(.title) | join(" + ")' <<<"${prs}")" 256)"
+            URL="$(jq -rs '.[0].html_url' <<<"${prs}")"
+            BODY="$(truncate "$(jq -rs '.[0].body // ""' <<<"${prs}")" 300)"
+          }
+
+          # -----------------------------------------------------
           # Determine event type
           # -----------------------------------------------------
           case "${EVENT}" in
@@ -73,21 +94,32 @@ jobs:
               COLOR=3447003
               ;;
             push)
-              # A push can merge two stacked pull requests. A release PR is left out: its release is announced.
+              # A push can merge two stacked pull requests.
+              # Not commits/<sha>/pulls: it can miss a merge for some seconds, and names only one of two merged together.
               PRS="$(gh api --paginate "repos/${REPO}/pulls?state=closed&base=${GITHUB_REF_NAME}&per_page=100" --jq '
-                .[] | select(.merge_commit_sha == env.GITHUB_SHA)
-                  | select((.head.repo.full_name == env.REPO and (.head.ref | startswith("release/"))) | not)')"
-              if [ -z "${PRS}" ]; then
-                echo "This push merged no pull request to announce"
-                exit 0
-              fi
+                .[] | select(.merge_commit_sha == env.GITHUB_SHA)')"
+              use_pull_requests "${PRS}"
 
               ICON="🎉"
               CONTENT="Pull Request Merged"
-              TITLE="$(truncate "$(jq -rs 'map(.title) | join(" + ")' <<<"${PRS}")" 256)"
-              URL="$(jq -rs '.[0].html_url' <<<"${PRS}")"
-              BODY="$(truncate "$(jq -rs '.[0].body // ""' <<<"${PRS}")" 300)"
               COLOR=8311585
+              ;;
+            workflow_run)
+              # "PR opened" gives the branch, not the pull request: it is the open one from there that changed last.
+              PR="$(gh api -X GET "repos/${REPO}/pulls" -f state=open -f head="${HEAD}" -f sort=updated -f direction=desc --jq '.[0] // empty')"
+              use_pull_requests "${PR}"
+
+              REOPENED="$(gh api --paginate "repos/${REPO}/issues/$(jq .number <<<"${PR}")/events?per_page=100" --jq '
+                .[] | select(.event == "reopened") | .id')"
+              if [ -z "${REOPENED}" ]; then
+                ICON="🔀"
+                CONTENT="Pull Request Opened"
+                COLOR=5763719
+              else
+                ICON="🔁"
+                CONTENT="Pull Request Reopened"
+                COLOR=9807270
+              fi
               ;;
             issues)
               URL="${ISSUE_URL}"
