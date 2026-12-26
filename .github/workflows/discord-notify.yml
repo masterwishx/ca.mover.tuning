@@ -3,10 +3,10 @@ name: Universal Discord Notifier
 on:
   release:
     types: [published]
-  pull_request:
-    types: [opened, closed, reopened]
   issues:
     types: [opened, closed, reopened]
+  push: # announces merged pull requests: a pull_request run from a fork gets no webhook
+    branches: [master, beta]
   workflow_dispatch:
 
 permissions: {}
@@ -14,11 +14,14 @@ permissions: {}
 jobs:
   notify_discord:
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read # finds the pull request a push merged
 
     steps:
       - name: Send Discord Notification
         env:
           WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           ACTION: ${{ github.event.action || '' }}
           ACTOR: ${{ github.actor }}
@@ -30,12 +33,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
           RELEASE_NAME: ${{ github.event.release.name || '' }}
 
-          # PR / Issue info
-          PR_TITLE: ${{ github.event.pull_request.title || '' }}
-          PR_URL: ${{ github.event.pull_request.html_url || '' }}
-          PR_BODY: ${{ github.event.pull_request.body || '' }}
-          PR_MERGED: ${{ github.event.pull_request.merged || '' }}
-
+          # Issue info
           ISSUE_TITLE: ${{ github.event.issue.title || '' }}
           ISSUE_URL: ${{ github.event.issue.html_url || '' }}
           ISSUE_BODY: ${{ github.event.issue.body || '' }}
@@ -50,10 +48,16 @@ jobs:
           fi
 
           # -----------------------------------------------------
-          # Truncate bodies to 300 characters (not bytes)
+          # Drop HTML comments and shorten a long text, at a space if one is near the limit
           # -----------------------------------------------------
           truncate() {
-            printf '%s' "$1" | python3 -c 'import sys; sys.stdout.write(sys.stdin.read()[:300])'
+            printf '%s' "$1" | python3 -c '
+          import re, sys
+          text = re.sub(r"<!--.*?-->", "", sys.stdin.read(), flags=re.S).strip()
+          limit = int(sys.argv[1])
+          if len(text) > limit:
+              text = re.sub(r"\s+\S{0,30}$", "", text[:limit - 1]) + "…"
+          sys.stdout.write(text)' "$2"
           }
 
           # -----------------------------------------------------
@@ -65,36 +69,30 @@ jobs:
               CONTENT="New Release Published"
               TITLE="${RELEASE_NAME:-Release ${RELEASE_TAG}}"
               URL="${RELEASE_URL}"
-              BODY="$(truncate "${RELEASE_BODY}")"
+              BODY="$(truncate "${RELEASE_BODY}" 4000)" # Discord takes 4096
               COLOR=3447003
               ;;
-            pull_request)
-              URL="${PR_URL}"
-              TITLE="${PR_TITLE}"
-              BODY="$(truncate "${PR_BODY}")"
-
-              if [ "${ACTION}" = "opened" ]; then
-                ICON="🔀"
-                CONTENT="Pull Request Opened"
-                COLOR=5763719
-              elif [ "${ACTION}" = "closed" ] && [ "${PR_MERGED}" = "true" ]; then
-                ICON="🎉"
-                CONTENT="Pull Request Merged"
-                COLOR=8311585
-              elif [ "${ACTION}" = "reopened" ]; then
-                ICON="🔁"
-                CONTENT="Pull Request Reopened"
-                COLOR=9807270
-              else
-                ICON="❌"
-                CONTENT="Pull Request Closed"
-                COLOR=10038562
+            push)
+              # A push can merge two stacked pull requests. A release PR is left out: its release is announced.
+              PRS="$(gh api "repos/${REPO}/pulls?state=closed&base=${GITHUB_REF_NAME}&sort=updated&direction=desc" --jq '
+                map(select(.merge_commit_sha == env.GITHUB_SHA)
+                  | select((.head.repo.full_name == env.REPO and (.head.ref | startswith("release/"))) | not))')"
+              if [ "${PRS}" = "[]" ]; then
+                echo "This push merged no pull request to announce"
+                exit 0
               fi
+
+              ICON="🎉"
+              CONTENT="Pull Request Merged"
+              TITLE="$(truncate "$(jq -r 'map(.title) | join(" + ")' <<<"${PRS}")" 256)"
+              URL="$(jq -r '.[0].html_url' <<<"${PRS}")"
+              BODY="$(truncate "$(jq -r '.[0].body // ""' <<<"${PRS}")" 300)"
+              COLOR=8311585
               ;;
             issues)
               URL="${ISSUE_URL}"
               TITLE="${ISSUE_TITLE}"
-              BODY="$(truncate "${ISSUE_BODY}")"
+              BODY="$(truncate "${ISSUE_BODY}" 300)"
 
               if [ "${ACTION}" = "opened" ]; then
                 ICON="🐞"
@@ -169,10 +167,17 @@ jobs:
           )
 
           # -----------------------------------------------------
-          # Send to Discord
+          # Send to Discord. Only a 429 is tried again: Discord has posted nothing then, and says how long to wait
           # -----------------------------------------------------
-          curl --fail-with-body --silent --show-error \
-               --connect-timeout 10 --max-time 30 \
-               -H "Content-Type: application/json" \
-               -d "${JSON}" \
-               "${WEBHOOK}"
+          until REPLY="$(curl --fail-with-body --silent --show-error \
+                              --connect-timeout 10 --max-time 30 \
+                              -H "Content-Type: application/json" \
+                              -d "${JSON}" \
+                              -w ' HTTP %{http_code}' \
+                              "${WEBHOOK}")"; do
+            echo "${REPLY}"
+            [[ "${REPLY}" == *" HTTP 429" ]] || exit 1
+            PAUSE="$(jq '.retry_after | ceil + 1' <<<"${REPLY% HTTP 429}")"
+            [ "$((SECONDS + PAUSE))" -lt 600 ] || exit 1 # ten minutes in all
+            sleep "${PAUSE}"
+          done

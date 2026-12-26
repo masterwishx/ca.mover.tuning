@@ -205,5 +205,12 @@ jobs:
             '{content: "❌ Release run failed", embeds: [{title: $title, url: $url, description: "The Release run failed: see its log.",
               color: 10038562, timestamp: $timestamp,
               fields: [{name: "Repository", value: $repo, inline: true}, {name: "Actor", value: $actor, inline: true}]}]}')
-          curl --fail-with-body --silent --show-error --connect-timeout 10 --max-time 30 \
-            -H "Content-Type: application/json" -d "$json" "$WEBHOOK"
+          # sent again only after a 429, as in discord-notify.yml
+          until reply=$(curl --fail-with-body --silent --show-error --connect-timeout 10 --max-time 30 \
+            -H "Content-Type: application/json" -d "$json" -w ' HTTP %{http_code}' "$WEBHOOK"); do
+            echo "$reply"
+            [[ "$reply" == *" HTTP 429" ]] || exit 1
+            pause=$(jq '.retry_after | ceil + 1' <<<"${reply% HTTP 429}")
+            [ "$((SECONDS + pause))" -lt 600 ] || exit 1
+            sleep "$pause"
+          done
