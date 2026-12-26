@@ -476,7 +476,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 
 :mover_tune_movefilestool_plug:
 <p>Change l’outil utilisé pour déplacer les fichiers avec filtres.</p>
-<p><strong>Move</strong> — utilise l’outil interne Unraid pour déplacer, Rsync pour synchroniser, pour les liens symboliques, pour <strong>Déplacer les fichiers mal placés</strong>, pour déplacer un fichier vers un pool primaire qui contient déjà le même fichier, et pour déplacer depuis le Primaire quand le Secondaire contient déjà une copie d’un fichier synchronisé : l’outil Unraid peut les laisser en place.</p>
+<p><strong>Move</strong> — utilise l’outil interne Unraid pour déplacer, Rsync pour synchroniser, pour les liens symboliques dont la place est libre, pour <strong>Déplacer les fichiers mal placés</strong>, pour déplacer un fichier vers un pool primaire qui contient déjà le même fichier, et pour déplacer depuis le Primaire quand le Secondaire contient déjà une copie d’un fichier synchronisé : l’outil Unraid peut les laisser en place.</p>
 <p><strong>Rsync</strong> — utilise Rsync pour déplacer et synchroniser.</p>
 <p><strong>Pause</strong> suspend aussitôt une copie <strong>Rsync</strong> ; avec <strong>Move</strong>, la pause attend la fin du fichier en cours.</p>
 :end

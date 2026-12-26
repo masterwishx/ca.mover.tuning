@@ -469,7 +469,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 
 :mover_tune_movefilestool_plug:
 <p>This will change the tool used for moving files with <strong>plugin filters</strong>, allowing you to select between <strong>Rsync</strong> or <strong>Move</strong> Unraid's built-in file-moving utility.</p>
-<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files, for symbolic links, for <strong>Move misplaced files</strong>, for moving a file onto a Primary pool that already holds the same file, and off Primary when Secondary already holds a copy of a synchronized file: Unraid's tool can leave those in place.</p>
+<p><strong>Move</strong> - Use Unraid's built-in file-moving tool for moving, but continue to use <strong>Rsync</strong> for syncing files, for symbolic links whose place is free, for <strong>Move misplaced files</strong>, for moving a file onto a Primary pool that already holds the same file, and off Primary when Secondary already holds a copy of a synchronized file: Unraid's tool can leave those in place.</p>
 <p><strong>Rsync</strong> - Use Rsync for both moving and syncing files.</p>
 <p><strong>Pause</strong> holds an <strong>Rsync</strong> copy at once; with <strong>Move</strong> it waits until the current file is done.</p>
 :end
