@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.26a (beta)
 
 - fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
 - fix: Synchronize now copies symbolic links too, as links. (chodeus)
