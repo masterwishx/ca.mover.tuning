@@ -74,19 +74,19 @@ jobs:
               ;;
             push)
               # A push can merge two stacked pull requests. A release PR is left out: its release is announced.
-              PRS="$(gh api "repos/${REPO}/pulls?state=closed&base=${GITHUB_REF_NAME}&sort=updated&direction=desc" --jq '
-                map(select(.merge_commit_sha == env.GITHUB_SHA)
-                  | select((.head.repo.full_name == env.REPO and (.head.ref | startswith("release/"))) | not))')"
-              if [ "${PRS}" = "[]" ]; then
+              PRS="$(gh api --paginate "repos/${REPO}/pulls?state=closed&base=${GITHUB_REF_NAME}&per_page=100" --jq '
+                .[] | select(.merge_commit_sha == env.GITHUB_SHA)
+                  | select((.head.repo.full_name == env.REPO and (.head.ref | startswith("release/"))) | not)')"
+              if [ -z "${PRS}" ]; then
                 echo "This push merged no pull request to announce"
                 exit 0
               fi
 
               ICON="🎉"
               CONTENT="Pull Request Merged"
-              TITLE="$(truncate "$(jq -r 'map(.title) | join(" + ")' <<<"${PRS}")" 256)"
-              URL="$(jq -r '.[0].html_url' <<<"${PRS}")"
-              BODY="$(truncate "$(jq -r '.[0].body // ""' <<<"${PRS}")" 300)"
+              TITLE="$(truncate "$(jq -rs 'map(.title) | join(" + ")' <<<"${PRS}")" 256)"
+              URL="$(jq -rs '.[0].html_url' <<<"${PRS}")"
+              BODY="$(truncate "$(jq -rs '.[0].body // ""' <<<"${PRS}")" 300)"
               COLOR=8311585
               ;;
             issues)
