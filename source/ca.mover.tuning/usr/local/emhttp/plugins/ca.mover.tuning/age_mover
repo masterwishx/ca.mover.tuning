@@ -2803,6 +2803,8 @@ syncRecordPrune() {
                 continue
             fi
             if is_file "$from/$path"; then left=$((left + 1)); continue; fi
+            # a folder in its place shows that the pool is there, as a file left would
+            [ ! -d "$from/$path" ] || left=$((left + 1))
             ! zfsHidden "/$share/$path" || continue
             for store in "${stores[@]}"; do
                 if is_file "$store/$path"; then continue 2; fi

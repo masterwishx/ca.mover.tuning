@@ -206,6 +206,16 @@ counter STALEREMOVED 3
 counter STALENOTREMOVED 0
 log_lacks 'Kept "/mnt/user0/sh/c"'
 
+begin "a folder that took the name of a share's only recorded file shows that the pool is there: the copy goes" synchronizeCache yes
+stale sh/f
+mk cache sh/f/in.txt
+: | list
+prune
+array_is sh
+recorded
+counter STALEREMOVED 1
+counter STALENOTREMOVED 0
+
 begin "a copy put back since the scan keeps its key, for the next run to check" synchronizeCache yes
 kept sh/keep.txt
 stale sh/back.txt
