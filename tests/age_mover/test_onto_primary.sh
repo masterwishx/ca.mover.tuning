@@ -49,7 +49,7 @@ ELAPSED_TIME=' 1 sec' reportTotals
 notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 2 files not moved. 1 problem: 2 files not moved to Primary: something else is in their place there.' \
     '• 2 files not moved to Primary: something else is in their place there' \
     '' "$DETAILS")"
-log_has '2 files were not moved to the primary storage: something else is already in their place there, and the share shows that. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
+log_has '2 files were not moved to the primary storage: something else is already in their place or on their way there. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
 
 start "a move after one left for a different file during its transfer still moves"
 mk other sh/x/f.txt sh/y/f.txt
@@ -1023,7 +1023,7 @@ for c in empty gone mounted; do
 done
 
 # a cache:prefer share's find walks only the secondary, so the move itself clears the folders it lands in
-start "a move onto the primary removes a temporary copy an earlier run left in its folder, and nothing else"
+start "a move onto the primary removes the temporary copies, of a file and of a link, an earlier run left in its folder, and nothing else"
 mk disk1 sh/p/f.txt sh/p/g.txt sh/q/h.txt
 mk cache sh/o.txt sh/p/.ca.mover.tuning.Ab12C
 printf 'part\n' >/mnt/cache/sh/p/.ca.mover.tuning.Ab12Cd
@@ -1034,11 +1034,11 @@ mkdir /mnt/cache/sh/p/.ca.mover.tuning.Fo12Ld
         row 'move from secondary' f sh/q/h.txt
 } | list
 run_moves
-cache_is sh sh/o.txt sh/p sh/p/f.txt sh/p/g.txt sh/p/.ca.mover.tuning.Ab12C sh/p/.ca.mover.tuning.Xy34Zw \
-    sh/p/.ca.mover.tuning.Fo12Ld sh/q sh/q/h.txt
+cache_is sh sh/o.txt sh/p sh/p/f.txt sh/p/g.txt sh/p/.ca.mover.tuning.Ab12C sh/p/.ca.mover.tuning.Fo12Ld sh/q sh/q/h.txt
 check "the link's target keeps its content" x "$(cat /mnt/cache/sh/o.txt)"
-log_count 1 'a temporary copy an earlier run left'
+log_count 2 'a temporary copy an earlier run left'
 log_has 'Removed "/mnt/cache/sh/p/.ca.mover.tuning.Ab12Cd", a temporary copy an earlier run left'
+log_has 'Removed "/mnt/cache/sh/p/.ca.mover.tuning.Xy34Zw", a temporary copy an earlier run left'
 counter MOVEDFILES 3
 
 start "a move onto the primary whose file is already there removes a temporary copy an earlier run left beside it"

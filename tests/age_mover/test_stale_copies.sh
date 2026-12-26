@@ -10,8 +10,8 @@ mkdir -p "$T/eiostat"
 cat >"$T/eiostat/stat" <<EOF
 #!/bin/bash
 case "\$*" in
-*"%.9Y -- /mnt/user0/sh/eio.txt" | *"%i -- /mnt/other2/sh/moved.txt") echo "stat: cannot stat '\${*: -1}': Input/output error" >&2; exit 1 ;;
-*"%i -- /mnt/user0/sh/back.txt") echo 1; exit ;;
+*"%.9Y -- /mnt/user0/sh/eio.txt" | *"%F -- /mnt/other2/sh/moved.txt") echo "stat: cannot stat '\${*: -1}': Input/output error" >&2; exit 1 ;;
+*"%F -- /mnt/user0/sh/back.txt") echo regular file; exit ;;
 esac
 exec -a stat $(printf %q "$(command -v stat)") "\$@"
 EOF
@@ -191,6 +191,31 @@ log_has "'/mnt/user0/sh/gl/f.txt': Too many levels of symbolic links"
 # other2's folder, which [ -d ] cannot see either, is checked
 log_has "Warning: kept \"/mnt/user0/sh/moved.txt\", as its file cannot be checked: stat: cannot stat '/mnt/other2/sh/moved.txt': Input/output error"
 
+begin "a folder that took a recorded file's name is not that file: on the primary or another pool, the copy goes; at the copy's place, the record line does" synchronizeCache yes
+kept sh/keep.txt
+stale sh/f sh/o sh/c
+ln -s nowhere /mnt/user0/sh/l && line_of sh/l >>"$SYNC_RECORD"
+mk cache sh/f/in.txt sh/l/in.txt
+mk other sh/o/in.txt
+rm /mnt/user0/sh/c && mk user0 sh/c/in.txt
+: | list
+prune
+array_is sh sh/c sh/c/in.txt sh/keep.txt
+recorded user0/sh/keep.txt
+counter STALEREMOVED 3
+counter STALENOTREMOVED 0
+log_lacks 'Kept "/mnt/user0/sh/c"'
+
+begin "a folder that took the name of a share's only recorded file shows that the pool is there: the copy goes" synchronizeCache yes
+stale sh/f
+mk cache sh/f/in.txt
+: | list
+prune
+array_is sh
+recorded
+counter STALEREMOVED 1
+counter STALENOTREMOVED 0
+
 begin "a copy put back since the scan keeps its key, for the next run to check" synchronizeCache yes
 kept sh/keep.txt
 stale sh/back.txt
@@ -304,6 +329,15 @@ origin "cache|$(stat -c %.9W /mnt/cache/sh)"
 counter STALEREMOVED 0
 counter STALENOTREMOVED 0
 log_has "[sh] kept 2 copies on user0 as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and \"/mnt/cache/sh\" holds no file of their size and date in their place"
+
+begin "a share whose copies were synchronized from another pool keeps the record line of a link to nowhere that is the same in its place" synchronizeCache yes
+kept sh/keep.txt
+ln -s nowhere /mnt/cache/sh/dl.txt && copy_of sh/dl.txt && line_of sh/dl.txt >>"$SYNC_RECORD"
+printf 'other|1.000000000||user0/sh\n' >>"$SYNC_RECORD"
+: | list
+prune
+recorded user0/sh/dl.txt user0/sh/keep.txt
+log_lacks "copies on user0 as the share's files"
 
 begin "a share whose copies were synchronized from another pool keeps the copy of a file not the same in its place, unrecorded, so it stays when that file is deleted" synchronizeCache yes
 kept sh/a.txt sh/keep.txt
