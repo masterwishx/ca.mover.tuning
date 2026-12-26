@@ -157,13 +157,13 @@ run_moves
 cache_is sh sh/.hidden
 log_has 'Not deleting top-level folder: contains 1 file(s), 0 subfolder(s): /mnt/cache/sh'
 
-# find counts no symlink, so the folder looks empty and only rmdir keeps it
-begin "topFolder, only a symlink left in the top folder" cleanFolders topFolder
+# find counts no named pipe, so the folder looks empty and only rmdir keeps it
+begin "topFolder, only a named pipe left in the top folder" cleanFolders topFolder
 mk cache sh/only/f.txt
-ln -s /nowhere /mnt/cache/sh/dangling
+mkfifo /mnt/cache/sh/pipe
 row 'move from primary' f sh/only/f.txt | list
 run_moves
-cache_is sh sh/dangling
+cache_is sh sh/pipe
 log_lacks 'top-level'
 [ "${AGE_MOVER_DEBUG:-0}" != 2 ] || dlog_has 'Failed to delete top-level folder (may not be empty): /mnt/cache/sh'
 
@@ -386,13 +386,13 @@ dataset_top() {
 same_in_test_mode "topFolder, the top folder is a ZFS dataset mountpoint" "$(printf '%s\n' \
     'Deleted empty folder: /mnt/cache/sh/only' 'Skipping deletion of ZFS dataset mountpoint: /mnt/cache/sh')" dataset_top cleanFolders topFolder
 
-# no file or folder is left in the top folder, but rmdir refuses it for the symlink
-top_symlink() {
+# no file or folder is left in the top folder, but rmdir refuses it for the named pipe
+top_pipe() {
     mk cache sh/only/f.txt
-    ln -s gone /mnt/cache/sh/link
+    mkfifo /mnt/cache/sh/pipe
     row 'move from primary' f sh/only/f.txt | list
 }
-same_in_test_mode "topFolder, the top folder keeps only a symlink" 'Deleted empty folder: /mnt/cache/sh/only' top_symlink \
+same_in_test_mode "topFolder, the top folder keeps only a named pipe" 'Deleted empty folder: /mnt/cache/sh/only' top_pipe \
     cleanFolders topFolder
 [ "${AGE_MOVER_DEBUG:-0}" != 2 ] || dlog_has 'TEST MODE: Would fail to delete top-level folder (not empty): /mnt/cache/sh'
 
@@ -418,11 +418,16 @@ for tool in rsync move; do
         dlog_has '"/mnt/cache/sh/p/e" would be gone from the source: the walk starts at its parent "/mnt/cache/sh/p"'
 done
 
-# rmdir, in move or the walk, refuses a folder a dataset is mounted on, and one that holds a symlink
+# rmdir, in move or the walk, refuses a folder a dataset is mounted on, and one that holds a named pipe or a symbolic link
 empty_mountpoint_row() {
     mkdir -p /mnt/cache/sh/p/e
     echo /mnt/cache/sh/p/e >"$T/zfs"
     row 'move from primary' d sh/p/e | list
+}
+pipe_beside_row() {
+    mkdir -p /mnt/cache/sh/g/p/e
+    mkfifo /mnt/cache/sh/g/p/pipe
+    row 'move from primary' d sh/g/p/e | list
 }
 symlink_beside_row() {
     mkdir -p /mnt/cache/sh/g/p/e
@@ -435,9 +440,12 @@ for tool in rsync move; do
         movefilesTool "$tool"
     want=""
     [ "$tool" = move ] || want='Deleted empty moved folder: /mnt/cache/sh/g/p/e'
-    same_in_test_mode "topFolder, a folder row whose parent holds a symlink ($tool)" "$want" symlink_beside_row \
+    same_in_test_mode "topFolder, a folder row whose parent holds a named pipe ($tool)" "$want" pipe_beside_row \
         cleanFolders topFolder movefilesTool "$tool"
     [ "${AGE_MOVER_DEBUG:-0}" != 2 ] || dlog_has 'TEST MODE: Would fail to delete moved folder (not empty): /mnt/cache/sh/g/p'
+    same_in_test_mode "topFolder, a folder row whose parent holds a symbolic link ($tool)" \
+        "${want:+$want$'\n'}Not deleting folder: contains 1 file(s), 0 subfolder(s): /mnt/cache/sh/g/p" symlink_beside_row \
+        cleanFolders topFolder movefilesTool "$tool"
 done
 
 # the second folder row's folder is gone before its turn, and the first row's walk deleted its parent
