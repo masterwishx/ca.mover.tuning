@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026.12.26
+
+- feat: A Stop button on Main and the Mover Tuning tab ends a Mover Tuning run once the current file is done. (luuvasara)
+- feat: Improved debug package detail for cache watchdog. (chodeus)
+- fix: On Unraid 7.4, mover stop now fully ends a run or a share's Move, and the after script still runs. (chodeus)
+- fix: On Unraid 7.4, Pause now holds a forced move and Move Now without the filters when their files are small. (chodeus)
+- fix: After age_mover stop (and mover stop before Unraid 7.2.1), nothing moves any more once it says "mover: stopped". (chodeus)
+- fix: After you stop a run, the cache watchdog waits an hour before it starts another. (chodeus)
+- fix: Stop while disks are emptied now ends the run after the current file, not after the whole share folder. (chodeus)
+- fix: A Run once setting resets when its work is done, even if you stop the run in a later step. (chodeus)
+- fix: A share's Move takes symbolic links again. (chodeus)
+- fix: Shares with an apostrophe, a backtick or a $ in their name now move. (chodeus)
+- fix: A log folder with a space in its name no longer stops every move. (chodeus)
+- fix: A share whose Unraid settings file is empty or damaged is now skipped, with a notice. (chodeus)
+- fix: Files that a Mac leaves on the flash drive (._share.cfg) no longer give a notice that a share was not moved. (chodeus)
+- fix: On Unraid 6, a run with Move files tool set to Move now moves files. (chodeus)
+
 ## 2026.12.25c (beta)
 
 - fix: On Unraid 7.4, mover stop during a copy no longer leaves parts of the run behind until a reboot; they also showed wrong progress for later runs. (chodeus)
