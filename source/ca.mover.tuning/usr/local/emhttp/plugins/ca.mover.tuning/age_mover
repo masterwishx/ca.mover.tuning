@@ -2665,16 +2665,16 @@ syncRecordBornAfter() {
     return 1
 }
 
-# 0 when name $1 is in none of the folders $2...; 2, with stat's error in the caller's said, when one cannot check it.
-# stat's error, not a test, tells a deleted file from one a failing pool cannot read
+# 0 when none of the folders $2... holds name $1, a folder of that name aside; 2, with stat's error in the caller's said, when
+# one cannot check it. stat's error, not a test, tells a deleted file from one a failing pool cannot read
 syncRecordGone() {
     local rel=$1 dir
     shift
     for dir; do
-        said=$(LC_ALL=C stat -c %i -- "$dir/$rel" 2>&1)
+        said=$(LC_ALL=C stat -c %F -- "$dir/$rel" 2>&1)
         case $said in
-        *": No such file or directory" | *": Not a directory") ;;
-        *[!0-9]*) return 2 ;;
+        directory | *": No such file or directory" | *": Not a directory") ;;
+        *": "*) return 2 ;;
         *) return 1 ;;
         esac
     done
@@ -2797,17 +2797,17 @@ syncRecordPrune() {
             entries=$((entries + 1))
             if [ -n "$other" ]; then
                 # its key stays only while the file in its place has the size and date its copy was synchronized with
-                if is_there "$from/$path" && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then continue; fi
+                if is_file "$from/$path" && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then continue; fi
                 moved+=("$path")
-                if is_there "$root/$path"; then kept=$((kept + 1)); fi
+                if is_file "$root/$path"; then kept=$((kept + 1)); fi
                 continue
             fi
-            if is_there "$from/$path"; then left=$((left + 1)); continue; fi
+            if is_file "$from/$path"; then left=$((left + 1)); continue; fi
             ! zfsHidden "/$share/$path" || continue
             for store in "${stores[@]}"; do
-                if is_there "$store/$path"; then continue 2; fi
+                if is_file "$store/$path"; then continue 2; fi
             done
-            if is_there "$root/$path"; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
+            if is_file "$root/$path"; then stale+=("$entry"$'\t'"$path"); else gone+=("$path"); fi
         done < <(for at in "${!TEST_SYNCED[@]}"; do [ -z "${TEST_SYNCED[$at]}" ] || printf '%s\n' "$at"; done |
             awk -v P="$secondary/$share/" -v KEY="$SYNC_RECORD_KEY" '
             FILENAME == "-" { if (index($0, P) == 1) added[$0]; next }
@@ -2847,7 +2847,7 @@ syncRecordPrune() {
         fi
         for path in "${gone[@]}"; do
             ! softStopAsked || return 0
-            # is_there is false also for a copy stat cannot read: only stat's error tells a copy that is gone
+            # is_file is false also for a copy stat cannot read: only stat's error tells a copy that is gone
             syncRecordGone "$path" "$root"
             case $? in
             1) continue ;;

@@ -433,6 +433,47 @@ recorded sh/new sh/stays
 counter STALEREMOVED 2
 outside_as_was
 
+# a run holds the folder's files for the link's copy in their way, which it then removes; only for a file newer than the last sync
+# does rsync make the folder in its place
+for next in sync rsync move; do
+    first "the files of a folder that was a link reach the array the run after its copy goes (by $next)" synchronizeCache yes "${KEEP[@]}"
+    outside
+    link 2020-01-02 "$OUT/dir" /mnt/cache/sh/l
+    link 2020-01-03 nowhere /mnt/cache/sh/stays
+    planned "$yes" "$(sync sh/l sh/stays)"
+    rm /mnt/cache/sh/l && mk cache sh/l/own.txt && touch -d 2020-01-01 /mnt/cache/sh/l/own.txt
+    again
+    planned "$yes" "$(unrecorded sh/l/own.txt; kept sh/stays)"
+    array_is sh sh/stays
+    recorded sh/stays
+    counter SYNCCONFLICTFILES 1
+    counter STALEREMOVED 1
+    if [ $next = sync ]; then
+        again
+        planned "$yes" "$(unrecorded sh/l/own.txt; kept sh/stays)"
+        recorded sh/l/own.txt sh/stays
+    else
+        again movefilesTool $next "${MOVES[@]}"
+        planned "$yes" "$(rows 'move from primary' cache user0 sh/l/own.txt sh/stays)"
+        cache_is sh sh/l
+        recorded
+    fi
+    array_is sh sh/l sh/l/own.txt sh/stays
+    outside_as_was
+done
+first "a file newer than the last sync, in a folder that was a link, reaches the array at once" synchronizeCache yes "${KEEP[@]}"
+outside
+link 2020-01-02 "$OUT/dir" /mnt/cache/sh/l
+link 2020-01-03 nowhere /mnt/cache/sh/stays
+planned "$yes" "$(sync sh/l sh/stays)"
+rm /mnt/cache/sh/l && mk cache sh/l/own.txt
+again
+planned "$yes" "$(kept sh/stays; sync sh/l/own.txt)"
+array_is sh sh/l sh/l/own.txt sh/stays
+recorded sh/l/own.txt sh/stays
+counter SYNCCONFLICTFILES 0
+outside_as_was
+
 # a link on the pool with no recorded copy, whose place on the array is taken: the same link there is recorded as its copy, all else stays
 for leads in "$OUT/hop" nowhere; do for kind in same link file folder; do
     first "a link to ${leads##*/} to synchronize, where the array holds a $kind of its name" synchronizeCache yes "${KEEP[@]}"

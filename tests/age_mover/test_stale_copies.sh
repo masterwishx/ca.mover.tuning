@@ -10,8 +10,8 @@ mkdir -p "$T/eiostat"
 cat >"$T/eiostat/stat" <<EOF
 #!/bin/bash
 case "\$*" in
-*"%.9Y -- /mnt/user0/sh/eio.txt" | *"%i -- /mnt/other2/sh/moved.txt") echo "stat: cannot stat '\${*: -1}': Input/output error" >&2; exit 1 ;;
-*"%i -- /mnt/user0/sh/back.txt") echo 1; exit ;;
+*"%.9Y -- /mnt/user0/sh/eio.txt" | *"%F -- /mnt/other2/sh/moved.txt") echo "stat: cannot stat '\${*: -1}': Input/output error" >&2; exit 1 ;;
+*"%F -- /mnt/user0/sh/back.txt") echo regular file; exit ;;
 esac
 exec -a stat $(printf %q "$(command -v stat)") "\$@"
 EOF
@@ -190,6 +190,21 @@ log_has "Warning: kept \"/mnt/user0/sh/gl/f.txt\", as it cannot be checked: stat
 log_has "'/mnt/user0/sh/gl/f.txt': Too many levels of symbolic links"
 # other2's folder, which [ -d ] cannot see either, is checked
 log_has "Warning: kept \"/mnt/user0/sh/moved.txt\", as its file cannot be checked: stat: cannot stat '/mnt/other2/sh/moved.txt': Input/output error"
+
+begin "a folder that took a recorded file's name is not that file: on the primary or another pool, the copy goes; at the copy's place, the record line does" synchronizeCache yes
+kept sh/keep.txt
+stale sh/f sh/o sh/c
+ln -s nowhere /mnt/user0/sh/l && line_of sh/l >>"$SYNC_RECORD"
+mk cache sh/f/in.txt sh/l/in.txt
+mk other sh/o/in.txt
+rm /mnt/user0/sh/c && mk user0 sh/c/in.txt
+: | list
+prune
+array_is sh sh/c sh/c/in.txt sh/keep.txt
+recorded user0/sh/keep.txt
+counter STALEREMOVED 3
+counter STALENOTREMOVED 0
+log_lacks 'Kept "/mnt/user0/sh/c"'
 
 begin "a copy put back since the scan keeps its key, for the next run to check" synchronizeCache yes
 kept sh/keep.txt
