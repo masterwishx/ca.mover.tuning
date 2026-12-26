@@ -133,6 +133,8 @@ plan_log_has "1 files representing 2B $HELD_LINE"
 cache_is sh sh/a.txt sh/c.txt sh2 sh2/b.txt
 array_is sh sh/c.txt
 log_has "Set last sync date in $T/cfg"
+# in a later second than a.txt: rows of one second go by inode number
+while [ "$EPOCHSECONDS" -le "$(stat -c %Y /mnt/cache/sh/a.txt)" ]; do sleep 0.1; done
 printf 'edited\n' >/mnt/cache/sh/c.txt
 rm -rf "$T/record" && : >"$T/record"
 planned "$yes" "keep on primary|/mnt/cache|none|sh/a.txt"$'\n'"sync from primary|/mnt/cache|/mnt/user0|sh/c.txt"

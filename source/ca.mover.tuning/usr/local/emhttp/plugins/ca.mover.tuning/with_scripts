@@ -23,7 +23,7 @@ trap 'rm -f "$SOFTSTOPFILE"; dropScriptsHold' EXIT
 # step CMD [ARG...]: CMD, which a stop ends, one noted in STOPPED before it starts too (runStoppable)
 step() {
     runStoppable "$@"
-    [ -z "$STEP_LEFT" ] || logger -t move "Processes $1 started still run a minute after the stop; going on without them"
+    [ -z "$STEP_LEFT" ] || logger -t move "Processes $1 started still run a minute after it ended; going on without them"
 }
 
 run_script() {
@@ -68,7 +68,7 @@ moves() {
     moveStarts || return 1
     if [ "${1##*/}" != share_mover ]; then
         step "${0%/*}/age_mover" forgetrecord
-        [ "$STEP_RC" = 0 ] || return 1
+        [ "$STEP_RC" = 0 ] || return "$STEP_RC"
         moveStarts || return 1
     fi
     MT_SCRIPTS_PID=$$ step "$@"
@@ -84,6 +84,8 @@ moves() {
 [ -e "$SOFTSTOPFILE" ] || run_script Before "${MT_BEFORE_SCRIPT:-}"
 moves "$@"
 rc=$?
+# a stop of the move alone, as Unraid's (a TERM, then a KILL): the cache watchdog waits its hour, as after the plugin's own stop
+case $rc in 137 | 143) watchdog_hold ;; esac
 # the after script runs after a stop too: a stop from here until it starts is only noted, one during it ends it
 stopped=""
 trap 'stopped=HUP' HUP

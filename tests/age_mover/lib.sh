@@ -12,10 +12,10 @@ ROOTS=(/mnt/cache /mnt/user0 /mnt/disk1 /mnt/disk2 /mnt/other /mnt/other2 /mnt/n
 # and one at a stand-in's path or above it the host's own under the stand-in; an unreadable mount table refuses too
 no_host_mount() {
     awk '$5 ~ "^/(mnt|tmp)(/|$)" || $5 ~ "^/usr(/bin(/php)?|/libexec(/unraid(/move)?)?)?$" ||
-        $5 ~ "^/usr/local(/emhttp(/webGui(/scripts(/notify)?)?)?)?$" { exit 1 }' /proc/self/mountinfo
+        $5 ~ "^/usr/local(/s?bin(/move)?|/emhttp(/webGui(/scripts(/notify)?)?)?)?$" { exit 1 }' /proc/self/mountinfo
 }
 if [ "${AGE_MOVER_TEST:-}" != 1 ] || [ ! -e /.dockerenv ] || ! no_host_mount; then
-    echo "lib.sh deletes ${ROOTS[*]} and folders in /tmp, and writes /usr/bin/php, /usr/libexec/unraid/move and /usr/local/emhttp/webGui/scripts/notify: start" \
+    echo "lib.sh deletes ${ROOTS[*]} and folders in /tmp, and writes /usr/bin/php, Unraid's move and /usr/local/emhttp/webGui/scripts/notify: start" \
         "the tests with tests/age_mover/run.sh" >&2
     exit 2
 fi
@@ -280,7 +280,7 @@ MOVER_STATUS=$T/mover.ini STATS_FILE=$T/stats MOVER_ACTIONLIST=$T/actions SOFTST
 PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg MOVERTUNING_OVERRIDE_CFGFOLDER=$T/shareOverrideConfig
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
 SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz POOLCFG_DIR=$T/pools
-SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept SCRIPTS_PIDFILE=$T/scripts.pid
+SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept SCRIPTS_PIDFILE=$T/scripts.pid WATCHDOGFROM=$T/wd_from
 eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
 export MT_CFG_LOCK=$T/cfg.lock # cfg.sh's config lock, in the test folder
@@ -348,9 +348,21 @@ standin() {
     hash -r
 }
 
+# move_hook <command>: Unraid's move runs the command first, until move_unhook; the real one keeps the name a stopped run waits for
+move_hook() {
+    mkdir -p "$T/real" && mv /usr/libexec/unraid/move "$T/real/move"
+    cat >/usr/libexec/unraid/move <<EOF
+#!/bin/bash
+$1
+exec "$T/real/move" "\$@"
+EOF
+    chmod 755 /usr/libexec/unraid/move
+}
+move_unhook() { mv "$T/real/move" /usr/libexec/unraid/move; }
+
 # a hook, run once, that stops the mover: one stop signals the run alone, as a kill of its pid does; the plugin's is
 # age_mover stop, run outside the run, which signals every process of it. The hook waits until that stop says it waits
-# for the run or has ended, and notes whether the run's pid file is still there
+# for the run or has ended, and notes whether the run's pid file is still there. $2: what the run's hook does first ($p: the run)
 stop_hook() {
     cat <<EOF
 rm -f "\$0"
@@ -358,16 +370,30 @@ p=\$PPID
 while [ "\$(cut -d' ' -f4 /proc/\$p/stat)" != $$ ]; do p=\$(cut -d' ' -f4 /proc/\$p/stat); done
 EOF
     # shellcheck disable=SC2016 # the hook expands its own $p
-    if [ "$1" = run ]; then echo 'kill -TERM "$p"'; return; fi
+    if [ "$1" = run ]; then printf '%s\n' "${2:-:}" 'kill -TERM "$p"'; return; fi
     cat <<EOF
 echo "\$p" >"$T/pid"
 # the run is this test's subshell, named as the test: the stop takes it, and it alone, for a mover
-( setsid bash -c '. "$PLUGIN/cfg.sh"; . "$T/funcs.sh"; RUN=\$0; isMoverPid() { [ "\$1" = "\$RUN" ]; }; PIDFILE="$T/pid" SCRIPTS_PIDFILE="$T/scripts.pid" MOVER_STATUS="$T/mover.ini" PAUSEFILE="$T/pause" MOVINGFILE="$T/moving"; stop' "\$p" \\
+( setsid bash -c '. "$PLUGIN/cfg.sh"; . "$T/funcs.sh"; RUN=\$0; isMoverPid() { [ "\$1" = "\$RUN" ]; }; PIDFILE="$T/pid" SCRIPTS_PIDFILE="$T/scripts.pid" MOVER_STATUS="$T/mover.ini" PAUSEFILE="$T/pause" MOVINGFILE="$T/moving" WATCHDOGFROM="$T/wd_from"; stop' "\$p" \\
     </dev/null >"$T/stop.out" 2>&1 & )
 for _ in \$(seq 100); do grep -qs -e 'mover: stopped' -e 'mover: waiting' "$T/stop.out" && break; sleep 0.1; done
 [ ! -f "$T/pid" ] || echo kept >"$T/pid.kept"
 EOF
 }
+# unraid_stop: as Unraid 7.4's mover stop: a TERM to the pid in Unraid's pid file, and to it alone, a KILL if it still runs
+# 2 s later, then the pid file goes
+unraid_stop() {
+    local pid
+    pid=$(cat /var/run/mover.pid)
+    kill -TERM "$pid"
+    for _ in {1..20}; do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -KILL "$pid" 2>/dev/null
+    rm -f /var/run/mover.pid
+}
+# a stand-in's words that keep it until let_go, a minute at most
+UNTIL_LET_GO="for _ in {1..600}; do [ ! -e $T/let_go ] || break; sleep 0.1; done"
+# let_go: the stand-ins kept until now go on, after a second in which what must wait for them would show that it does not
+let_go() { sleep 1; touch "$T/let_go"; }
 
 # mk <root> <share/path>...: a 2-byte file at /mnt/<root>/<path>
 mk() {

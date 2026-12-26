@@ -38,7 +38,7 @@ a file is hidden under it stop writes to the share, zfs unmount %s, move anythin
 mounted again, but the look for a file written to %s as it was mounted was cut short, so one may be hidden under it stop writes to the share, zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=已重新挂载，但对挂载期间写入 %s 的文件的检查被中断，其下可能有文件被遮盖：停止向该共享写入，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
 Settings file %s not found=未找到设置文件 %s
 Share %s skipped its folder on Primary could not be set up=共享 %s 已跳过：无法在主存储上设置其文件夹
-Shares not moved, their override unreadable or empty %s=共享未移动，其覆盖设置无法读取或为空：%s
+Shares not moved, their settings unreadable, empty or invalid %s=共享未移动，其设置无法读取、为空或无效：%s
 Sync record %s not removed delete it and %s before the next run=同步记录 %s 未删除：请在下次运行前删除它和 %s
 Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=同步记录无法读取或更新：请将“重新同步所有主存储文件到次存储”设为“运行一次”
 Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=U 盘上的同步记录副本未删除：重启后请将“重新同步所有主存储文件到次存储”设为“运行一次”
@@ -197,6 +197,10 @@ Smallest first=最小的优先
 Speed=速度
 Starting with Unraid 721, Mover Tuning plugin behavior has changed=从 Unraid 7.2.1 开始，Mover Tuning 插件的行为已改变
 Start Mover Tuning=启动 Mover Tuning
+Stop=停止
+Stop Mover Tuning=停止 Mover Tuning？
+Stop Mover Tuning without cutting off a file=停止 Mover Tuning，但不中断正在移动的文件
+Stopping=正在停止
 Summary=摘要
 Sync files based on maximum size=按最大大小同步文件
 Sync files that are smaller than this size In MiB=同步小于此大小的文件（MiB）
@@ -208,6 +212,7 @@ The saved freeing threshold is %1, above the moving threshold of %2 The mover st
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=已保存的全部移动阈值为 %1，不高于移动阈值 %2。一旦池使用率超过 %1，cache:yes 共享上的所有文件都会被移动，并忽略跳过列表和过滤器。此页面现在显示 %3，保存后将使用该值。
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=全局全部移动阈值 %1 不高于此共享的移动阈值 %2，因此此共享上的所有文件从 %1 起都会被移动。
 The move did not start it cannot remove %s, and with that file a later Mover Tuning run could remove a file the move puts on the secondary storage Remove it, then start the move again=移动未启动：无法删除 %s，有此文件时，之后的 Mover Tuning 运行可能会删除此次移动放到次存储上的文件。请删除它，然后重新开始移动。
+The run ends once the current file is done and the after script, if you set one, has run Nothing else is moved until the next scheduled run or a cache watchdog trigger=当前文件完成并运行 Mover 后置脚本（如已设置）后，本次运行结束。在下一次计划运行或缓存看门狗触发之前，不会再移动其他文件。
 Top Folder=顶层文件夹
 Transfer complete=传输完成
 Unknown=未知
@@ -260,7 +265,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_watchdog_plug:
-<p>每 5 分钟检查一次每个 cache:<strong>yes</strong> 共享的主存储（<em>缓存</em>）池。达到<strong>看门狗触发阈值</strong>时，启动一次正常的 Mover Tuning 运行，每个存储池每小时最多一次，并发送一条通知；奇偶校验或磁盘重建期间也会运行。</p>
+<p>每 5 分钟检查一次每个 cache:<strong>yes</strong> 共享的主存储（<em>缓存</em>）池。达到<strong>看门狗触发阈值</strong>时，启动一次正常的 Mover Tuning 运行，每个存储池每小时最多一次，且在停止运行后的一小时内不会启动，并发送一条通知；奇偶校验或磁盘重建期间也会运行。</p>
 <p>它是安全保障，因此请保持计划开启。</p>
 <p>如果一次运行无法让存储池降到触发阈值以下，看门狗会延长下次运行前的等待：2 小时，然后 4 小时、8 小时……最长 24 小时。存储池降到触发阈值以下后，等待即重置。</p>
 <p>如果等待期间存储池继续填充，看门狗会提前运行：新文件占用其上次运行后剩余空间的一半，或存储池的 5%（取较小者）时即运行，但距该次运行至少一小时。<strong>看门狗触发阈值</strong>下方的状态会显示在此之前还需增加多少。</p>
@@ -502,17 +507,17 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :mover_tune_rebalanceshares_plug:
 > 将共享中位于该共享未使用的磁盘或存储池上的文件（例如在更改其主存储或次存储之后）移到其主存储或次存储。它不会在磁盘之间分散文件。详见 <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#move-misplaced-files" target="_blank" rel="noopener noreferrer">README</a>。
 >
-> <strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、停止或致命错误不会重置它。
+> <strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、致命错误或在移动完成前停止都不会重置它。
 :end
 
 :mover_tune_resynchronizecache_plug:
 <p>不论日期，重新同步进行同步的共享中留在主存储上的文件：次存储上大小或修改时间不同的副本会被替换（过滤条件和同步最大大小仍然适用）。如果某次运行警告无法读取同步记录，请在此选择<strong>运行一次</strong>。这可能需要很长时间。</p>
-<p><strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、停止或致命错误不会重置它；复制失败时它会再保留一次运行。</p>
+<p><strong>运行一次</strong>会在运行后恢复为<strong>否</strong>。测试模式、致命错误或在移动完成前停止都不会重置它；复制失败时它会再保留一次运行。</p>
 :end
 
 :mover_tune_removestalecopies_plug:
 <p>当进行同步的共享中的文件在主存储上被删除或重命名时，之后的运行会删除其在次存储上未变化的副本。</p>
-<p><strong>是</strong>：当共享一次有超过 100 个、或超过 10 个且超过十分之一的已同步文件不见时，保留该共享的副本并发出警告。<strong>运行一次</strong>：也删除这些副本，然后恢复为<strong>是</strong>。测试模式、停止或致命错误不会重置它；同步记录出现问题（日志会发出警告）时也可能不会重置。<strong>否</strong>：不删除任何副本。</p>
+<p><strong>是</strong>：当共享一次有超过 100 个、或超过 10 个且超过十分之一的已同步文件不见时，保留该共享的副本并发出警告。<strong>运行一次</strong>：也删除这些副本，然后恢复为<strong>是</strong>。测试模式、致命错误或在删除完成前停止都不会重置它；同步记录出现问题（日志会发出警告）时也可能不会重置。<strong>否</strong>：不删除任何副本。</p>
 :end
 
 :mover_tune_moveroverride_plug:

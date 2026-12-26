@@ -39,9 +39,6 @@
 # If an error occurs in copying a file, the partial file, if present, is deleted and the
 # operation continues on to the next file.
 
-WATCHDOGSTAMP="/var/run/mover.watchdog"
-# the Pause button: the run holds while it exists
-PAUSEFILE="/var/run/mover.pause"
 # while files move: the run's pid, then the seconds pauses have held it
 MOVINGFILE="/var/run/mover.moving"
 HOLD_SINCE=""
@@ -163,6 +160,8 @@ NOTSYNCED=0
 # "FILE|KEY" lines, one each time getMoverSettings reads a setting as Run once (or syncRecordPrune uses one up): the end
 # of the run resets only these
 RUN_ONCE_READ=""
+# set once the moves end with no soft stop asked, or none is planned, until runOnceReset
+RUN_ONCE_DUE=""
 # a config file each time getMoverSettings reads its own Synchronize as Yes: a run that synced sets lastCacheSync only in these
 SYNC_MARK_READ=""
 # set by movesynced alone; read through syncedPass
@@ -238,13 +237,19 @@ moverProgressSetting() {
 # Variables from unraid mover.old empty() function
 DEBUGGING=""
 CFGPATH="/boot/config/shares"
+# move FOLDER: hands Unraid's move what is under FOLDER, an entry a call (moveEntry), until a soft stop
 move() {
-    local -a snap
-    # outside the pipes: a warning written inside one would reach move as a name
+    local path
+    local -a snap MOVE_CMD=("$UNRAID_MOVE")
+    local -A names=()
+    # outside the walks: a warning written inside one would reach move as a name
     zfsSnapdirPrunes snap "$1"
-    walkDeepFirst snap "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+    while IFS= read -r path; do
+        [ ! -e "$SOFTSTOPFILE" ] || return
+        moveEntry "$path" "$1"
+    done < <(walkDeepFirst snap "$1" 2>/dev/null)
     # second pass to clean up leftover empty directories
-    walkDeepFirst snap -d "$1" 2>/dev/null | /usr/libexec/unraid/move $DEBUGGING
+    walkDeepFirst snap -d "$1" 2>/dev/null | "${MOVE_CMD[@]}"
 }
 
 # Detect execution method: MOVER_RUN_METHOD when the launcher names it, else the
@@ -453,15 +458,10 @@ skiplist_share_lines() {
     ' "$list"
 }
 
-# find's -path glob and the eval each strip one level, so a literal backslash
-# needs four. Order matters: backslash first, then '[', then the shell's own three,
-# whose escapes the eval consumes before find ever sees the name.
+# find's -path is a glob: a path's own \ and [ are escaped, the backslash first; its * and ? stay wildcards
 escape_find_path() {
-    FIND_PATH_ESC=${1//\\/\\\\\\\\}
+    FIND_PATH_ESC=${1//\\/\\\\}
     FIND_PATH_ESC=${FIND_PATH_ESC//[/\\[}
-    FIND_PATH_ESC=${FIND_PATH_ESC//\"/\\\"}
-    FIND_PATH_ESC=${FIND_PATH_ESC//\$/\\\$}
-    FIND_PATH_ESC=${FIND_PATH_ESC//\`/\\\`}
 }
 
 # Function for verbose output and logging
@@ -1151,6 +1151,14 @@ resetRunOnceMoverSettings() {
     done < <(printf '%s' "$RUN_ONCE_READ" | sort -u)
 }
 
+# the resets once due, also for a run stopped after its moves; a test mode run and movesynced do not do what Run once asks, so
+# it stays set
+runOnceReset() {
+    [ -n "$RUN_ONCE_DUE" ] && [ "$TESTMODE" != yes ] && ! syncedPass || return 0
+    RUN_ONCE_DUE=""
+    resetRunOnceMoverSettings
+}
+
 # after a failed copy (NOTSYNCED), Resynchronize still on Run once stays on it for one more run: noted in RESYNC_KEPT and taken
 # out of RUN_ONCE_READ; a second failing run, or one that cannot note it, leaves it to the reset
 resyncKeptOnce() {
@@ -1181,7 +1189,7 @@ unraid_empty_disks() {
     EMPTYING=$(grep '^shareUserEmptying=' /boot/config/share.cfg | cut -d'"' -f2)
     if [ -z "$EMPTYING" ]; then
         mvDebuglogger "No disks configured in shareUserEmptying - skipping unraid_empty_disks()" "Empty Disks"
-    # a soft stop moves nothing more; one asked during the step ends it before the next share folder
+    # a soft stop moves nothing more; one asked during the step ends it once the file in hand is done
     elif [ -e "$SOFTSTOPFILE" ]; then
         mvDebuglogger "Soft stop requested - skipping unraid_empty_disks()" "Empty Disks"
     elif [ "$TESTMODE" = "yes" ]; then
@@ -1195,14 +1203,11 @@ unraid_empty_disks() {
             [ -z "$DISK" ] && continue
             # we can only empty share directories
             for SHAREPATH in /mnt/"$DISK"/*; do
-                if [ -e "$SOFTSTOPFILE" ]; then
-                    mvDebuglogger "Soft stop requested - leaving unraid_empty_disks()" "Empty Disks"
-                    break 2
-                fi
                 SHARE=$(basename "$SHAREPATH")
                 if [[ -d "$SHAREPATH" && -f "$CFGPATH/$SHARE.cfg" ]]; then
                     move "$SHAREPATH"
                 fi
+                ! softStopAsked || break 2
             done
 
             # output list of files which could not be moved
@@ -1294,11 +1299,11 @@ copyPids() {
     done
 }
 
-# Lets the stopped copies of run $1 go on, its rsync (copyWatch holds it) and its move (holdMoves does), as Resume and
-# a soft stop do, in case the process that held them was killed; the holder lets them go on itself within a second
+# Lets the stopped copies of run $1 go on, its rsync (copyWatch holds it) and its move, and the run itself (holdMoves holds
+# both), as Resume and a soft stop do, in case the process that held them was killed; the holder does so itself within a second
 runGoesOn() {
     local p
-    for p in $(pgrep -x rsync) $(pgrep -x move); do
+    for p in "$1" $(pgrep -x rsync) $(pgrep -x move); do
         descends_from "$p" "$1" && kill -CONT "$p" 2>/dev/null
     done
 }
@@ -1423,7 +1428,7 @@ copyWatch() {
         read -rt 1 -u "$COPY_WATCH_FD"
         # bash can take the line and still time out: the text it took, left in REPLY, is the stop too
         [ $? -gt 128 ] && [ -z "$REPLY" ] || return 0
-        kill -0 "$4" 2>/dev/null || return 0
+        livePid "$4" || return 0
         [ "$1" = rsync ] && copyHold "$best"
         n=$((n + 1))
         if [ -z "$3" ] || [ -n "$HOLD_SINCE" ] || [ $((n % 5)) -ne 0 ]; then
@@ -1581,8 +1586,8 @@ skipIfNotMounted() {
 }
 
 createFilteredFilelist() {
-    local why names
-    local -a leftOut=()
+    local why names find_log sparse_min
+    local -a leftOut=() folders find_cmd
     mvlogger "$(titleLine 'FILTERING FILES' '*')"
     STALE_TEMPS=$FILTERED_FILELIST.stale
 
@@ -1611,10 +1616,17 @@ createFilteredFilelist() {
         SHARETUNINGFILE="${MOVERTUNING_OVERRIDE_CFGFOLDER}/${SHARENAME}.cfg"
         # read as no override, it would move the share by the global settings
         why=$(overrideUnusable "$SHARETUNINGFILE")
+        [ -z "$why" ] || why="$(qp "$SHARETUNINGFILE") $why"
+        # without a valid mode, its pool files could count as misplaced, or find get no folder and walk the current one;
+        # the run before Unraid's move skips it below, as any share that is not cache:yes
+        syncedPass || [[ $SHAREUSECACHE =~ ^(yes|prefer|only|no)$ ]] ||
+            why="$(qp "$SHARECFG") gives no valid shareUseCache setting (yes, prefer, only or no)"
         if [ -n "$why" ]; then
-            mvlogger "Error: $(qp "$SHARETUNINGFILE") $why, so the share is not moved."
+            mvlogger "Error: $why, so the share is not moved."
             mvlogger "=> Skipping"
-            leftOut+=("$SHARENAME")
+            # with no folder on any storage it has nothing to move: its config can be a Mac's ._NAME.cfg
+            folders=(/mnt/*/"$SHARENAME")
+            [ ! -e "${folders[0]}" ] || leftOut+=("$SHARENAME")
             continue
         fi
         if overrideActive "$SHARETUNINGFILE"; then
@@ -1734,12 +1746,10 @@ createFilteredFilelist() {
         # Alterate SHAREPATH when RebalanceShare=true
         UNATTENDED_ROOTS=()
         if [[ "$REBALANCESHARES" == "yes" && -n "$UNATTENDEDSTORAGE" ]]; then
-            UNATTENDEDSTORAGE_SHAREPATH=""
             # Iterate over each unattended storage pool
             for dir in $UNATTENDEDSTORAGE; do
                 # Skip if the share folder doesn't exist in this dir
                 if [[ -d "/mnt/$dir/$SHARENAME" ]]; then
-                    UNATTENDEDSTORAGE_SHAREPATH+=" \"/mnt/$dir/$SHARENAME\""
                     UNATTENDED_ROOTS+=("/mnt/$dir/$SHARENAME")
                 fi
             done
@@ -1752,7 +1762,6 @@ createFilteredFilelist() {
         # Alterate SHAREPATH on Cache=prefer
         if [[ "$SHAREUSECACHE" == "prefer" ]]; then
             COUNT_SECONDARY_FILES=0
-            PREFER_SHAREPATH=""
             SKIPLIST_ROOTS=()
 
             if [[ -n "$SECONDARYSTORAGENAME" ]]; then
@@ -1763,7 +1772,6 @@ createFilteredFilelist() {
                     # Set the share path from the secondary storage share
                     SECONDARY_SHAREPATH="/mnt/$SECONDARYSTORAGENAME/$SHARENAME"
                     if [[ -d "$SECONDARY_SHAREPATH" ]]; then
-                        PREFER_SHAREPATH+=" \"$SECONDARY_SHAREPATH\""
                         SKIPLIST_ROOTS+=("$SECONDARY_SHAREPATH")
                         # Count the number of files in the secondary storage directory
                         tmp=$(find "$SECONDARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -print | wc -l)
@@ -1779,8 +1787,6 @@ createFilteredFilelist() {
                 else
                     for SECONDARY_SHAREPATH in /mnt/disk[0-9]/"$SHARENAME" /mnt/disk[1-9][0-9]/"$SHARENAME"; do
                         if [[ -d "$SECONDARY_SHAREPATH" ]]; then
-                            # Append the path to FINDSTR, ensuring it's quoted and separated by spaces
-                            PREFER_SHAREPATH+=" \"$SECONDARY_SHAREPATH\""
                             SKIPLIST_ROOTS+=("$SECONDARY_SHAREPATH")
                             # Count the number of files in the secondary storage directory
                             tmp=$(find "$SECONDARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -print | wc -l)
@@ -1788,7 +1794,7 @@ createFilteredFilelist() {
                         fi
                     done
                     # Check if no paths were found
-                    if [[ -z "$PREFER_SHAREPATH" && -z "$UNATTENDEDSTORAGE" ]]; then
+                    if [[ ${#SKIPLIST_ROOTS[@]} -eq 0 && -z "$UNATTENDEDSTORAGE" ]]; then
                         # Do not process this pool if path does not exist
                         mvlogger "Nothing to bring back: this cache:prefer share has no files on the array (no \"$SHARENAME\" folder on any array disk)."
                         mvlogger "=> Skipping"
@@ -1917,32 +1923,21 @@ createFilteredFilelist() {
             continue # Move to the next iteration of the loop
         fi
 
-        # Initialize FINDSTR with the base find command
-        FINDSTR="find"
-        # Alterate SHAREPATH when RebalanceShare=true
-        if [[ "$REBALANCESHARES" == "yes" && -n "$UNATTENDEDSTORAGE" ]]; then
-            FINDSTR+=" ${UNATTENDEDSTORAGE_SHAREPATH}"
-        fi
-
-        # Alter SHAREPATH on Cache=prefer
-        if [[ "$SHAREUSECACHE" == "prefer" ]]; then
-            FINDSTR+=" $PREFER_SHAREPATH"
-        # Alter SHAREPATH on Cache=yes
-        elif [[ "$SHAREUSECACHE" == "yes" && -d "$SHAREPATH" ]]; then
-            FINDSTR+=" \"${SHAREPATH}\""
-        fi
-
-        # after find's options; FINDSTR is eval'd, so the words go in quoted
-        SNAPDIR_WORDS=""
-        [ ${#SNAPDIR_PRUNES[@]} -eq 0 ] || printf -v SNAPDIR_WORDS ' %q' "${SNAPDIR_PRUNES[@]}"
-        if [[ "$MOVE_EMPTY_FOLDERS" == "yes" ]]; then
-            # Only search inside the share (skip the share root): files + empty dirs
-            FINDSTR+=" -mindepth 1$SNAPDIR_WORDS \( -type f -o -type d -empty \)"
+        # an array, as RSYNC_CMD: the shell never parses a share name, a path or a setting in find's words.
+        # A cache:only or cache:no share's files on its primary stay, so find walks only its unattended storage
+        if [ "$SHAREUSECACHE" = "prefer" ] || { [ "$SHAREUSECACHE" = "yes" ] && [ -d "$SHAREPATH" ]; }; then
+            find_cmd=(find "${SKIPLIST_ROOTS[@]}")
         else
-            FINDSTR+="$SNAPDIR_WORDS -type f"
+            find_cmd=(find "${UNATTENDED_ROOTS[@]}")
+        fi
+        if [[ "$MOVE_EMPTY_FOLDERS" == "yes" ]]; then
+            # Only search inside the share (skip the share root): files + empty dirs. find wants -mindepth before any test
+            find_cmd+=(-mindepth 1 "${SNAPDIR_PRUNES[@]}" '(' -type f -o -type d -empty ')')
+        else
+            find_cmd+=("${SNAPDIR_PRUNES[@]}" -type f)
         fi
         # a temporary copy an earlier run left goes to removeStaleTemps, never to the list
-        FINDSTR+=" \( -not \( -type f -name '$(installTmpName '??????')' \) -o -fprint0 \"\$STALE_TEMPS\" -false \)"
+        find_cmd+=('(' -not '(' -type f -name "$(installTmpName '??????')" ')' -o -fprint0 "$STALE_TEMPS" -false ')')
 
         # the list time, by which the planner judges the age: the change time (CTIME), else the access time (ATIME), else the modification time
         LISTTIME=%T@
@@ -1966,7 +1961,7 @@ createFilteredFilelist() {
         # Add Ignore Hidden Files to find string
         if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ "$IGNOREHIDDENFILES" == "yes" ]; then
             mvlogger "Skipping Hidden Files. File size are taken into account in the calculation of the threshold"
-            FINDSTR="$FINDSTR -not -path '*/\.*'"
+            find_cmd+=(-not -path '*/.*')
             # pipefail: a part-way find still hands du a valid list
             HIDDENFILES_RESERVED_SPACE=0
             # none yet in test mode, or for a cache:yes or cache:no share whose files Rebalance finds only on other storage
@@ -1979,9 +1974,9 @@ createFilteredFilelist() {
         fi
 
         # Add skipped files and folders
-        FINDSTR="$FINDSTR -not -name '.placeholder'" #do not move placeholders
+        find_cmd+=(-not -name '.placeholder') #do not move placeholders
         # a file deleted while still open, kept by FUSE until the last close: not data to move
-        FINDSTR="$FINDSTR -not -name '.fuse_hidden*'"
+        find_cmd+=(-not -name '.fuse_hidden*')
 
         # Add files from ignore list
         if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ -f "$SKIPFILESLIST" ] && [ -n "$(skiplist_share_lines "$PRIMARYSTORAGENAME" "$SHARENAME" "$SKIPFILESLIST" "${SKIPLIST_ROOTS[@]}")" ]; then
@@ -2008,7 +2003,7 @@ createFilteredFilelist() {
                     mvDebuglogger "${skipped_path} - is a Wildcard Pattern" "Skipped Path"
                     mvlogger "Skipping wildcard pattern: ${skipped_path} (size not tracked)"
                     escape_find_path "$skipped_path"
-                    FINDSTR="$FINDSTR -not -path \"$FIND_PATH_ESC\""
+                    find_cmd+=(-not -path "$FIND_PATH_ESC")
                     echo "$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHARENAME|skipped|9999999999|$PRIMARYSIZETHRESH|$POOLBYTEUSED|0|0|0|0|f|${skipped_path}" >>"$FILTERED_FILELIST"
                     continue
                 fi
@@ -2029,7 +2024,7 @@ createFilteredFilelist() {
                         mvDebuglogger "${skipped_path} - is a Folder" "Skipped Path"
                         # -path "dir/*" matches the contents only, never the dir node
                         escape_find_path "$skipped_path"
-                        FINDSTR="$FINDSTR -not -path \"$FIND_PATH_ESC\""
+                        find_cmd+=(-not -path "$FIND_PATH_ESC")
                         # Add /* at the end for better reading in Mover_action file
                         skipped_path="${skipped_path}/*"
                         filetype="d"
@@ -2039,7 +2034,7 @@ createFilteredFilelist() {
                     fi
 
                     escape_find_path "$skipped_path"
-                    FINDSTR="$FINDSTR -not -path \"$FIND_PATH_ESC\""
+                    find_cmd+=(-not -path "$FIND_PATH_ESC")
                 else
                     mvDebuglogger "${skipped_path} - does not exist?" "Skipped Path"
                     continue
@@ -2070,7 +2065,7 @@ createFilteredFilelist() {
             # split without pathname expansion: start() turns on nullglob, and a type may hold * ? or [
             read -ra SKIP_EXTS <<<"$SKIPFILETYPES"
             for ext in "${SKIP_EXTS[@]}"; do
-                FINDSTR="$FINDSTR -not -name '*.${ext//\'/\'\\\'\'}'"
+                find_cmd+=(-not -name "*.$ext")
                 [ -d "$PRIMARY_SHAREPATH" ] || continue
                 if SKIPPED_FILETYPES_DU="$(set -o pipefail; find "$PRIMARY_SHAREPATH" "${SNAPDIR_PRUNES[@]}" -type f -name "*.$ext" -print0 | du -c --block-size=1 --files0-from=- 2>/dev/null)" &&
                     SKIPPED_FILETYPES_RESERVED_SPACE=$(tail -n1 <<<"$SKIPPED_FILETYPES_DU" | cut -f1) && [ -n "$SKIPPED_FILETYPES_RESERVED_SPACE" ]; then
@@ -2083,43 +2078,18 @@ createFilteredFilelist() {
             mvlogger "    Ignored filetypes are using $(bytes_to_human $TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE)"
         fi
 
-        #Add Size to find string and pass to awk to modify some fields
-        # the device with the inode: ZFS numbers inodes per dataset and Btrfs per subvolume, so two files can share a number
-        FINDSTR="$FINDSTR -printf '$LISTTIME|%s|%S|%n|%D:%i|%y|%T@|%p|\0'"
-        FINDSTR="$FINDSTR | awk -v RS='\0' -v FS='|' \
-        -v SPARSENESS='$SPARSENESS' \
-        -v PRIMARYSTORAGENAME='$PRIMARYSTORAGENAME' \
-        -v SECONDARYSTORAGENAME='$SECONDARYSTORAGENAME' \
-        -v SHARENAME='$SHARENAME' \
-        -v SHAREUSECACHE='$SHAREUSECACHE' \
-        -v PRIMARYSIZETHRESH='$PRIMARYSIZETHRESH' \
-        -v POOLBYTEUSED='$POOLBYTEUSED'"
-
+        # in tenths: a file with at most this part of its size on disk (%S) is left out, a folder never; 0: no filter
+        sparse_min=0
         if [ "$MOVE_ALL" = "no" ] && [ "$SPARSENESS" -gt 0 ]; then
             mvlogger "Adding Sparseness size ${SPARSENESS}"
-            FINDSTR="$FINDSTR ' \$6 == \"d\" || \$3 > (SPARSENESS / 10) {"
-        else
-            FINDSTR="$FINDSTR ' {"
+            sparse_min=$SPARSENESS
         fi
-        # the path is field 8 up to the trailing separator; a name containing a pipe must stay whole
-        FINDSTR="$FINDSTR path = \$8; for (i = 9; i < NF; i++) path = path \"|\" \$i;"
-        # a line break in a name would split this newline-delimited row into a forged one: the name is skipped
-        FINDSTR="$FINDSTR if (path ~ /[\\n\\r]/) { gsub(/[\\n\\r]/, \"?\", path); print \"Skipping a name holding a line break: \" path > \"/dev/stderr\"; next }"
-        # Get size with du if on zfs mountpoint with compression enabled
-        #        if is_zfs_pool "$PRIMARYSTORAGENAME" && [ "$(zfs get compression -Hpo value "$PRIMARYSTORAGENAME/$SHARENAME")" == "on" ]; then
-        #            FINDSTR="$FINDSTR q = path; gsub(/\\047/, \"\\047\\\"\\047\\\"\\047\", q);
-        #                cmd = \"du -sh \\047\" q \"\\047 | numfmt --from=iec\";
-        #                cmd | getline result;
-        #                close(cmd);
-        #                sub(/\\n\$/, \"\", result);
-        #                \$2 = result;
-        #            "
-        #        fi
-        # field 5 is the list time, field 9 the modification time: a sync goes by the later of the two, the record by the latter
-        FINDSTR="$FINDSTR printf \"%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s\\n\", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE, \$1, PRIMARYSIZETHRESH, POOLBYTEUSED, \$2, \$7, \$4, \$5, \$6, path}'"
-
-        # Send FINDSTR to debug
-        mvDebuglogger "FINDSTR: $FINDSTR" "[$SHARENAME] share Find Function"
+        # the device with the inode: ZFS numbers inodes per dataset and Btrfs per subvolume, so two files can share a number
+        find_cmd+=(-printf "$LISTTIME"'|%s|%S|%n|%D:%i|%y|%T@|%p|\0')
+        if [ "$DEBUGLEVEL" != 0 ]; then
+            qpAll find_log "${find_cmd[@]}"
+            mvDebuglogger "Find cmd: $find_log" "[$SHARENAME] share Find Function"
+        fi
 
         # cache:prefer counted files to move from secondary storage for print next if commands only if secondary storage is not empty
         if [ "$SHAREUSECACHE" = "prefer" ]; then
@@ -2128,16 +2098,39 @@ createFilteredFilelist() {
 
         if [ -d "$SHAREPATH" ] || [[ "$SHAREUSECACHE" = "prefer" && "$COUNT_SECONDARY_FILES" -gt 0 ]] || [ "$REBALANCESHARES" = "yes" ]; then
             [ "$CTIME" == "yes" ] && mvlogger "Filtering $SHARENAME files... (can take a moment)"
-            eval "${FINDSTR}>>${FILTERED_FILELIST}"
+            "${find_cmd[@]}" | awk -v RS='\0' -v FS='|' \
+                -v SPARSE_MIN="$sparse_min" \
+                -v PRIMARYSTORAGENAME="$PRIMARYSTORAGENAME" \
+                -v SECONDARYSTORAGENAME="$SECONDARYSTORAGENAME" \
+                -v SHARENAME="$SHARENAME" \
+                -v SHAREUSECACHE="$SHAREUSECACHE" \
+                -v PRIMARYSIZETHRESH="$PRIMARYSIZETHRESH" \
+                -v POOLBYTEUSED="$POOLBYTEUSED" '
+                SPARSE_MIN && $6 != "d" && $3 <= SPARSE_MIN / 10 { next }
+                {
+                    # the path is field 8 up to the trailing separator; a name containing a pipe must stay whole
+                    path = $8
+                    for (i = 9; i < NF; i++) path = path "|" $i
+                    # a line break in a name would split this newline-delimited row into a forged one: the name is skipped
+                    if (path ~ /[\n\r]/) {
+                        gsub(/[\n\r]/, "?", path)
+                        print "Skipping a name holding a line break: " path > "/dev/stderr"
+                        next
+                    }
+                    # field 5 is the list time, field 9 the modification time: a sync goes by the later of the two, the record by the latter
+                    printf "%s|%s|%s|%s|%d|%d|%d|%d|%d|%d|%s|%s|%s\n", PRIMARYSTORAGENAME, SECONDARYSTORAGENAME, SHARENAME, SHAREUSECACHE,
+                        $1, PRIMARYSIZETHRESH, POOLBYTEUSED, $2, $7, $4, $5, $6, path
+                }' >>"$FILTERED_FILELIST"
             removeStaleTemps
             mvlogger "Updated Filtered filelist: $FILTERED_FILELIST for $SHARENAME"
         fi
     done
-    # one notification a run for the shares left out above, whose Errors are only in the log; a soft stop returns before it
+    # one notification a run for the shares left out above that have a folder, whose Errors are only in the log; a soft stop
+    # returns before it
     if [ ${#leftOut[@]} -gt 0 ]; then
         names=$(printf ', %s' "${leftOut[@]}")
-        mvlogger "Error: shares not moved, as their override cannot be read or holds no settings: ${names:2}"
-        noticeLine "Shares not moved, their override unreadable or empty: %s" "failure" "${names:2}"
+        mvlogger "Error: shares not moved, as their settings cannot be read, are empty or are not valid: ${names:2}"
+        noticeLine "Shares not moved, their settings unreadable, empty or invalid: %s" "failure" "${names:2}"
     fi
 
     sortFilelist
@@ -3956,7 +3949,7 @@ unraidMoveRow() {
         entries_before[$p]=$n
     done
     folderDatesBefore "${present[@]}"
-    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | /usr/libexec/unraid/move "${MOVE_DEBUG_ARGS[@]}" 2>&1)
+    MOVE_OUT=$(printf '%s\n' "${SYNCED_FILES_ARR[@]//\/.\//\/}" | "$UNRAID_MOVE" "${MOVE_DEBUG_ARGS[@]}" 2>&1)
     folderDatesAfter
     for f in "${present[@]}"; do
         f=${f//\/.\//\/}
@@ -4088,14 +4081,19 @@ installNoReplace() {
     return "$rc"
 }
 
-# installNoReplace's stop: ends its copy, which a pause may hold, before the temporary names go
-installStop() {
+# ends this run's rsync, which a pause may hold
+copyStop() {
     local pids
+    mapfile -t pids < <(copyPids)
+    [ ${#pids[@]} -eq 0 ] || { kill -TERM "${pids[@]}"; kill -CONT "${pids[@]}"; } 2>/dev/null
+}
+
+# installNoReplace's stop: ends its copy before the temporary names go
+installStop() {
     if [ -n "$INSTALL_PID" ]; then
-        mapfile -t pids < <(copyPids)
-        [ ${#pids[@]} -eq 0 ] || kill -TERM "${pids[@]}" 2>/dev/null
-        [ ${#pids[@]} -eq 0 ] || kill -CONT "${pids[@]}" 2>/dev/null
-        wait "$INSTALL_PID"
+        copyStop
+        # no bare wait: bash can lose a copy that ends just as the stop comes, and then waits as long as the watcher lives
+        while kill -0 "$INSTALL_PID" 2>/dev/null; do wait "$INSTALL_PID"; done
     fi
     # one mktemp just made, before installLink noted it
     case $install_tmp in */"$(installTmpName '')"??????) INSTALL_TMPS+=("$install_tmp") ;; esac
@@ -4690,6 +4688,7 @@ processTheMoves() {
     fi
     # folders alone are still work; a run with none still removes stale copies and renews the record's copy when due
     if [ $((TOTALFILES + TOTALFOLDERS)) -eq 0 ]; then
+        RUN_ONCE_DUE=yes
         syncRecordFinish
         return
     fi
@@ -5305,6 +5304,7 @@ processTheMoves() {
             moverStatusWrite
         done <<<"$(awk -F'|' -v a="$ACTION_PASS" '$11 == a' "$MOVER_ACTIONLIST")"
     done
+    [ -e "$SOFTSTOPFILE" ] || RUN_ONCE_DUE=yes
 
     [ "$INUSEFILES" -gt 0 ] && mvlogger "$INUSEFILES files were in use and stay on the source until a later run"
     [ "$UNCHECKEDFILES" -gt 0 ] && mvlogger "$UNCHECKEDFILES files could not be checked for use and stay on the source until a later run"
@@ -5324,9 +5324,6 @@ processTheMoves() {
     done
     dataset_problems_notice
     if [ -n "$stopped" ]; then
-        # a second stop must not end the run, or its mdcmd, before the pid file goes
-        trap '' TERM HUP INT
-        last_restore_turbo
         # runExit is the EXIT trap too, where it is set: its second call finds nothing left to do
         runExit
         # as a stop at any other step ends the run: with_scripts then starts no move after movesynced
@@ -5411,6 +5408,8 @@ restore_turbo() {
         mvlogger "TEST MODE: Would restore original turbo write mode $name"
     else
         mvlogger "Restoring original turbo write mode $name"
+        # a stop can leave force_turbo's still running, which must not end last; 5 s at most
+        for _ in {1..50}; do pgrep -x mdcmd >/dev/null || break; sleep 0.1; done
         # the plugin's stop signals mdcmd before the run: one it ends first leaves the EXIT trap to try again
         /usr/local/sbin/mdcmd set md_write_method "$m" || {
             mvlogger "Could not restore original turbo write mode $name: mdcmd exited $?"
@@ -5428,13 +5427,29 @@ last_restore_turbo() { restore_turbo || TURBO_WAS=""; }
 # one when not given
 dropRunFiles() { [ "$(cat "$PIDFILE" 2>/dev/null)" != "${1-$$}" ] || rm -f "$PIDFILE" "$MOVER_STATUS" "$PAUSEFILE" "$MOVINGFILE"; }
 
-# A run's EXIT trap, at its end, an exit or a signal (not a KILL): the write method, the run's notice and the after script
-# while each is due, in that order (Unraid's stop KILLs a run 2 s after its TERM, and a child started lives on), then dropRunFiles
+# true while a run other than this one ($$) moves, or a with_scripts holds the moves
+otherMoves() { { moverRunning && [ "$(moverPid)" != $$ ]; } || heldByScripts; }
+
+# A run's EXIT trap, at its end, an exit or a signal (not a KILL): each of these while it is due, in this order, then dropRunFiles
 runExit() {
+    local hand
+    # a second stop must not end the run, or its mdcmd, before the pid file goes
     trap '' HUP INT TERM
-    restore_turbo
-    [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
-    runAfterScript
+    [ -z "$TOTALS_DUE" ] || watchdog_hold
+    # Unraid 7.4's stop signals the run alone, so the rsync of a row in hand would go on
+    [ -z "$COPY_WATCH" ] || copyStop
+    # by group and command line, not copyPids: a stop of every process ends the parents that lead to the run
+    mapfile -t hand < <(pgrep -g 0 -f "$UNRAID_MOVE|rsync --archive --xattrs ")
+    # in a subshell, which lives on when that stop KILLs the run 2 s later
+    (
+        restore_turbo
+        runOnceReset
+        [ -z "$TOTALS_DUE" ] || runNotice "$(translate_text "Mover Tuning stopped before the end of its run.")"
+        # the file in hand ends first, however large; the after script waits for another run started since that stop, too
+        while liveNames -p "${hand[*]}" 2>/dev/null | grep -qxE 'move|rsync' || { [ -n "$AFTER_DUE" ] && otherMoves; }; do sleep 1; done
+        runAfterScript
+    )
+    TURBO_WAS="" RUN_ONCE_DUE="" TOTALS_DUE="" AFTER_DUE=""
     dropRunFiles
 }
 
@@ -5583,7 +5598,7 @@ runBeforeScript() {
             # a stop of the run alone (Unraid's stop) reaches the before script's processes too, as the plugin's stop does;
             # the EXIT trap runs the after script once the script has ended, and what it started, or after a minute more
             runStoppable "$BEFORESCRIPT"
-            [ -z "$STEP_LEFT" ] || mvlogger "Processes the before script started still run after a minute; the run ends without waiting for them"
+            [ -z "$STEP_LEFT" ] || mvlogger "Processes the before script started still run a minute after it ended; going on without them"
             mvlogger "Before script finished with result: $([ "$STEP_RC" = 0 ] && echo "OK" || echo "$STEP_RC")"
             [ -z "$STOPPED" ] || kill -s "$STOPPED" $$
         else
@@ -5642,8 +5657,12 @@ planAndMove() {
 
 }
 
-# a full run's steps after its moves: Unraid's disk emptying, the after script and the Run once resets
+# a full run's steps after its moves: the Run once resets, Unraid's disk emptying and the after script
 runAfterSteps() {
+    runOnceReset
+
+    mvDebuglogger "Reset run-once settings completed" "run-once settings END"
+
     # Empty Disks if needed
     unraid_empty_disks
 
@@ -5653,19 +5672,13 @@ runAfterSteps() {
 
     mvDebuglogger "after script completed" "after script END"
 
-    #Reset run-once settings; a test mode run synced and rebalanced nothing, so it keeps them
-    if [ ! -e "$SOFTSTOPFILE" ] && [ "$TESTMODE" != "yes" ]; then
-        resetRunOnceMoverSettings
-    fi
-
-    mvDebuglogger "Reset run-once settings completed" "run-once settings END"
-
 }
 
 # a run's end: turbo write restored, its pid, stop and status files removed, the elapsed time logged
 closeRun() {
     last_restore_turbo
     mvlogger "Cleaning lock and stop files"
+    [ ! -e "$SOFTSTOPFILE" ] || watchdog_hold
     # under with_scripts (movesynced) a soft stop is the chain's: with_scripts reads it, then removes it at its end
     syncedPass || rm -f "$SOFTSTOPFILE"
     dropRunFiles
@@ -5936,6 +5949,7 @@ stop() {
         echo "mover: not running"
         exit 0
     fi
+    watchdog_hold
     # with_scripts ends its step in hand, starts no move and runs its after script; a run outside it is signalled here
     [ -z "$holder" ] || kill -TERM "$holder"
     if [ -n "$pid" ] && ! { [ -n "$holder" ] && descends_from "$pid" "$holder"; }; then
@@ -5945,10 +5959,10 @@ stop() {
     # a run cleaning ZFS datasets first finishes the step in hand and mounts the dataset back; its pid file keeps another
     # run from starting meanwhile
     for p in "$holder" "$pid"; do
-        while [ -n "$p" ] && kill -0 "$p" 2>/dev/null; do
+        while [ -n "$p" ] && livePid "$p"; do
             [ -n "$said" ] || { said=1 && echo "mover: waiting for the run to end"; }
             [ $((waited += 1)) -le 60 ] || {
-                echo "mover: the run (pid $p) has not ended after a minute; if its after script is running, a second stop ends it"
+                echo "mover: the run (pid $p) has not ended after a minute; it may wait for the file in hand to move, and if its after script is running, a second stop ends it"
                 exit 1
             }
             sleep 1
@@ -5962,24 +5976,23 @@ stop() {
 
 softstop() {
     echo "Soft Stop Requested"
-    # between with_scripts' steps: it starts no move, then runs its after script
-    if ! moverRunning && heldByScripts; then
-        touch "$SOFTSTOPFILE"
-        exit
-    fi
-    if ! moverRunning; then
+    if moverRunning; then
+        # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
+        if ! isTuningPid "$(moverPid)"; then
+            echo "mover: only a Mover Tuning run can be soft stopped"
+            exit 1
+        fi
+    # between with_scripts' steps no run is there: it starts no move, then runs its after script
+    elif ! heldByScripts; then
         echo "mover: not running"
         exit 0
     fi
-    # only a Mover Tuning run reads the soft stop file; for any other it would stay behind and block a later pause
-    if ! isTuningPid "$(moverPid)"; then
-        echo "mover: only a Mover Tuning run can be soft stopped"
-        exit 1
-    fi
     touch "$SOFTSTOPFILE"
+    # closeRun starts the hour again at the run's end
+    watchdog_hold
     # a paused run goes on to finish its current file, then stops
     rm -f "$PAUSEFILE"
-    runGoesOn "$(moverPid)"
+    ! moverRunning || runGoesOn "$(moverPid)"
     exit
 }
 
@@ -6007,23 +6020,33 @@ holdMovesStart() {
     setsid "$AGEMOVER" holdmoves "$pid" </dev/null >/dev/null 2>&1 &
 }
 
-# Holds the move processes of wrapped run $1 while a pause is asked. Each hands its file to shfs, which finishes it, so
-# move stops between files. They go on at Resume or the run's end, whoever ends it: Unraid 7.4's mover stop signals
-# only the run, and a stopped move would keep the array from stopping.
+# Holds wrapped run $1 and the move it has in hand (shfs finishes that one's file) while a pause is asked. Both go on at Resume,
+# at a stop's signal (Unraid 7.4's KILL comes 2 s later) or at the run's end: a stopped move would keep the array from stopping
 holdMoves() {
     local run=$1 pid
-    HELD_PIDS=()
-    trap '[ ${#HELD_PIDS[@]} -eq 0 ] || kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
+    HELD_PIDS=("$run")
+    trap 'kill -CONT "${HELD_PIDS[@]}" 2>/dev/null' EXIT
     trap 'exit 0' HUP INT TERM
     # wrappedRun again, so not even a hand-typed holdmoves can hold a run Unraid started
-    while pauseFor "$run" && [ "$(moverPid)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run"; do
+    while pauseFor "$run" && [ "$(moverPid)" = "$run" ] && kill -0 "$run" 2>/dev/null && wrappedRun "$run" && ! stopWaits "$run"; do
+        # each second again: a Resume followed by a Pause finds this holder still here
+        kill -STOP "$run" 2>/dev/null
         for pid in $(pgrep -x move); do
             descends_from "$pid" "$run" || continue
-            [[ " ${HELD_PIDS[*]} " == *" $pid "* ]] && continue
-            kill -STOP "$pid" 2>/dev/null && HELD_PIDS+=("$pid")
+            [[ " ${HELD_PIDS[*]} " == *" $pid "* ]] || HELD_PIDS+=("$pid")
+            kill -STOP "$pid" 2>/dev/null
         done
         sleep 1
     done
+}
+
+# whether a HUP, INT or TERM waits for process $1, as one sent to a stopped process does
+stopWaits() {
+    local name mask
+    while read -r name mask; do
+        [ "$name" != ShdPnd: ] || return $((16#$mask & 0x4003 ? 0 : 1))
+    done <"/proc/$1/status"
+    return 1
 }
 
 resume() {
@@ -6092,8 +6115,8 @@ descends_from() {
     return 1
 }
 
-# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page; the keys are those watchdog_set
-# writes. A pool backs off while runs leave it at or above its level.
+# Per-pool watchdog state in "$WATCHDOGSTAMP.<pool>", also read by Mover.tuning.page and debug_mover; the keys are those
+# watchdog_set writes. A pool backs off while runs leave it at or above its level.
 watchdog_get() {
     grep "^$2=" "$1" 2>/dev/null | cut -d '"' -f 2
 }
@@ -6127,6 +6150,9 @@ watchdog_early_bytes() {
     [ "$step" -gt 0 ] && echo $(($1 + step))
 }
 
+# the time (epoch) from which the watchdog may start a run, 0 with no stop since the server started
+watchdog_from() { stat -c %Y "$WATCHDOGFROM" 2>/dev/null || echo 0; }
+
 # Succeeds when, at $2 bytes used and time $3, state file $1's early level is reached and its earlyfrom has come
 watchdog_early_due() {
     local early from
@@ -6138,7 +6164,7 @@ watchdog_early_due() {
 # Cache watchdog, run by cron every 5 minutes (updateCron.php): starts a run between scheduled runs when the
 # primary pool of a cache:yes share reaches watchdogThreshold. Must stay silent and cheap when there is nothing to do.
 watchdog() {
-    local threshold global moving override share pool level state now next early cooldown first=""
+    local threshold global moving override share pool level state now next early cooldown from stopped first=""
     local -A pools=() used=() due=() backoff=()
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" watchdog)" = "yes" ] || exit 0
     grep -qs '^mdState="STARTED"' /var/local/emhttp/var.ini || exit 0
@@ -6212,6 +6238,8 @@ watchdog() {
         exit 0
     fi
     [ -n "$first" ] || exit 0
+    from=$(watchdog_from)
+    [ "$now" -ge "$from" ] || exit 0
     # mover.php decides whether the run may start (a run already active; a parity check stops only scheduled runs), so announce and start the
     # cooldown only once this launch's run holds the pid file, as mover.php's own runMover waits for it
     /usr/local/emhttp/plugins/ca.mover.tuning/mover.php watchdog start &
@@ -6260,6 +6288,12 @@ watchdog() {
     done
     # a test-mode run moves nothing, so it says nothing about whether the pool can be freed
     [ "$(cfg_read "$MOVERTUNINGCFGFILE" testmode)" = yes ] && exit 0
+    # nor does one that a stop ended
+    stopped=$(watchdog_from)
+    if [ "$stopped" -gt "$from" ]; then
+        [ "$LOGLEVEL" = 1 ] && logger -t move -- "Cache watchdog: the run was stopped, so the watchdog starts no other before $(date -d "@$stopped" +%H:%M)."
+        exit 0
+    fi
     # a run that leaves a pool at or above its level could not free it: back off, doubling up to a day; one it cannot
     # measure keeps its state as the run's start wrote it, and the refresh above if it is backing off
     for pool in "${!due[@]}"; do
