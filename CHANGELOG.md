@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
+- fix: Synchronize now copies symbolic links too, as links. (chodeus)
+- fix: The old copy of a synchronized file is now removed when a folder takes its name, so the folder's files can follow. (chodeus)
+
 ## 2026.12.26a (beta)
 
 - fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
