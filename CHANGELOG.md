@@ -2,12 +2,9 @@
 
 ## Unreleased
 
-- Remove the copy of a share's only recorded file when a folder took its name (6a8e0b96)
-- Remove the copy of a file whose name a folder took (3d99ec96)
-- Synchronize symbolic links as links (492c4dbd)
-- Say in the help which symbolic links move with Rsync (2f40b239)
-- Test that a symbolic link never reaches the file-in-use check (742848ba)
-- Move symbolic links as links (c585072c)
+- fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
+- fix: Synchronize now copies symbolic links too, as links. (chodeus)
+- fix: The old copy of a synchronized file is now removed when a folder takes its name, so the folder's files can follow. (chodeus)
 
 ## 2026.12.26
 
