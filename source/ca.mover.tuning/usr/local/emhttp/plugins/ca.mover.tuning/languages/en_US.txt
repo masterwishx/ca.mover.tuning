@@ -114,6 +114,7 @@ If you want Mover Tuning to fully manage scheduling, disable it in Mover Setting
 Ignore All hidden files and directories=
 Ignore files and folders listed inside of a text file=
 Ignore file types=
+Ignore symbolic links=
 Largest first=
 Let scheduled mover run during a parity check rebuild=Let scheduled mover run during a parity check / rebuild
 Log files=
@@ -451,6 +452,10 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 <p>Very few will use this, keep set to No.</p>
 <p>Removes any files or directories that start with a (<strong><em> . </em></strong>).</p>
 <p>Adds (<strong><em> -not -path '*/\.*' </em></strong>) to the end of the find command.</p>
+:end
+
+:mover_tune_ignoresymlinks_plug:
+> **Yes** leaves the symbolic links of cache:**yes** and cache:**prefer** shares where they are, with no effect on what they lead to.
 :end
 
 :mover_tune_omovercfg_plug:

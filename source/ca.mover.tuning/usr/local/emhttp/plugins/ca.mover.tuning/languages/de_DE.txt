@@ -112,6 +112,7 @@ If you want Mover Tuning to fully manage scheduling, disable it in Mover Setting
 Ignore All hidden files and directories=Alle versteckten Dateien und Ordner ignorieren
 Ignore files and folders listed inside of a text file=Dateien und Ordner ignorieren, die in einer Textdatei aufgelistet sind
 Ignore file types=Dateitypen ignorieren
+Ignore symbolic links=Symbolische Links ignorieren
 Largest first=Größte zuerst
 Let scheduled mover run during a parity check rebuild=Zeitplan für Datenverschiebung während Paritätsprüfung/Wiederherstellung erlauben
 Log files=Protokolldateien
@@ -450,6 +451,10 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 <p>Nur wenige benötigen diese Option – normalerweise auf <strong>Nein</strong> lassen.</p>
 <p>Entfernt alle Dateien/Ordner, die mit einem Punkt (<strong>.</strong>) beginnen.</p>
 <p>Fügt dem <em>find</em>‑Befehl (<strong>-not -path '*/\.*'</strong>) hinzu.</p>
+:end
+
+:mover_tune_ignoresymlinks_plug:
+> **Ja** lässt symbolische Links in Freigaben mit cache:**yes** oder cache:**prefer**, wo sie sind, ohne Auswirkung auf ihre Ziele.
 :end
 
 :mover_tune_omovercfg_plug:

@@ -1225,6 +1225,18 @@ _(Ignore All hidden files and directories)_:
 :end
 </blockquote>
 
+_(Ignore symbolic links)_:
+: <select name='ignoreSymlinks' size='1'>
+<?=mk_option($cfg['ignoreSymlinks'],"no",_('No'))?>
+<?=mk_option($cfg['ignoreSymlinks'],"yes",_('Yes'))?>
+</select>
+
+:mover_tune_ignoresymlinks_plug:
+
+> **Yes** leaves the symbolic links of cache:**yes** and cache:**prefer** shares where they are, with no effect on what they lead to.
+
+:end
+
 _(Move All from Primary->Secondary (cache:yes) shares when disk is above a certain percentage)_:
 : <select name='omovercfg' size='1' onchange='$(".myomthresh").toggleAttr("disabled")'>
 <?=mk_option($cfg['omovercfg'],"no",_('No'))?>

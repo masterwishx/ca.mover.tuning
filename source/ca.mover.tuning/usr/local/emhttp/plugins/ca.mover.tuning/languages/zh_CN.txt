@@ -111,6 +111,7 @@ If you want Mover Tuning to fully manage scheduling, disable it in Mover Setting
 Ignore All hidden files and directories=忽略隐藏文件和目录
 Ignore files and folders listed inside of a text file=忽略列表中的文件和文件夹
 Ignore file types=忽略指定文件类型
+Ignore symbolic links=忽略符号链接
 Largest first=最大的优先
 Let scheduled mover run during a parity check rebuild=允许计划的 Mover 在奇偶校验/重建期间运行
 Log files=日志文件
@@ -448,6 +449,10 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 <p>很少有用户需要使用此功能，建议保持为“否”。</p>
 <p>忽略所有以点号 (<strong><em>.</em></strong>) 开头的文件或目录。</p>
 <p>等同于在 find 命令末尾添加 (<strong><em>-not -path '*/\.*'</em></strong>)。</p>
+:end
+
+:mover_tune_ignoresymlinks_plug:
+> **是** 将 cache:**yes** 和 cache:**prefer** 共享的符号链接留在原处，不影响其指向的内容。
 :end
 
 :mover_tune_omovercfg_plug:

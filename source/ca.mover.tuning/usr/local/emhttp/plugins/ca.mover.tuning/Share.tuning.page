@@ -455,6 +455,19 @@ _(Ignore All hidden files and directories)_:
 
 :end
 
+_(Ignore symbolic links)_:
+: <select name='ignoreSymlinks'>
+  <?= mk_option($cfg['ignoreSymlinks'], '', _('Use global')) ?>
+  <?= mk_option($cfg['ignoreSymlinks'], "no", _('No')) ?>
+  <?= mk_option($cfg['ignoreSymlinks'], "yes", _('Yes')) ?>
+  </select>
+
+:mover_tune_ignoresymlinks_plug:
+
+> **Yes** leaves the symbolic links of cache:**yes** and cache:**prefer** shares where they are, with no effect on what they lead to.
+
+:end
+
 </div>
 </div>
 
@@ -746,6 +759,19 @@ _(Ignore All hidden files and directories)_:
 :mover_tune_share_ignorehidden_plug:
 
 > Select **Yes** to skip all hidden files and directories (starting with **"."**).
+
+:end
+
+_(Ignore symbolic links)_:
+: <select name='ignoreSymlinks'>
+  <?= mk_option($cfg['ignoreSymlinks'], '', _('Use global')) ?>
+  <?= mk_option($cfg['ignoreSymlinks'], "no", _('No')) ?>
+  <?= mk_option($cfg['ignoreSymlinks'], "yes", _('Yes')) ?>
+  </select>
+
+:mover_tune_ignoresymlinks_plug:
+
+> **Yes** leaves the symbolic links of cache:**yes** and cache:**prefer** shares where they are, with no effect on what they lead to.
 
 :end
 
