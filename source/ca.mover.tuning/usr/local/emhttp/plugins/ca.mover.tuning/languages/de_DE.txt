@@ -430,7 +430,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_filelistv_plug:
-<p>Vollständiger Pfad zu einer Datei mit Dateien und Ordnern, die der Mover dort lässt, wo sie sind: auf dem Primärspeicher (Cache) bei Freigaben mit cache:<strong>yes</strong> und auf dem Sekundärspeicher (Array) bei Freigaben mit cache:<strong>prefer</strong>.</p>
+<p>Vollständiger Pfad zu einer Datei mit Dateien und Ordnern, die der Mover dort lässt, wo sie sind: auf dem Primärspeicher (Cache) bei Freigaben mit cache:<strong>yes</strong> und auf dem Sekundärspeicher (Array) bei Freigaben mit cache:<strong>prefer</strong>. Ein Verschieben, das die Filter ignoriert, etwa <strong>Alles verschieben</strong>, nimmt trotzdem auch die aufgeführten Dateien und Ordner mit.</p>
 <p>Einträge beginnen mit dem Pfad des Primär‑Pools der Freigabe (<em>/mnt/cache_ssd/Files/...</em>, wie in den Beispielen unten) oder mit ihrem User‑Share‑Pfad (<em>/mnt/user/Files/...</em>). Pfade auf dem Sekundärspeicher wie <em>/mnt/disk1/Files/...</em> werden nicht unterstützt.</p>
 <p><strong>Dateiliste</strong> Beispiel: <em>/mnt/user/Files/mover_ignore.txt</em> – eine Zeile pro Eintrag.</p>
 <p><strong>Ordner</strong> Beispiel: <em>/mnt/cache_ssd/Files/MyFolder</em> – kein (<em>*</em>) oder (<em>/</em>) am Ende.</p>
@@ -454,7 +454,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_ignoresymlinks_plug:
-> **Ja** lässt symbolische Links in Freigaben mit cache:**yes** oder cache:**prefer**, wo sie sind, ohne Auswirkung auf ihre Ziele.
+> **Ja** lässt symbolische Links in Freigaben mit cache:**yes** oder cache:**prefer**, wo sie sind, ohne Auswirkung auf ihre Ziele. Ein Verschieben, das die Filter ignoriert, etwa **Alles verschieben**, nimmt trotzdem auch die Links mit.
 :end
 
 :mover_tune_omovercfg_plug:
