@@ -2,9 +2,7 @@
 
 ## Unreleased
 
-- Say in the help that what ignored links lead to can still move (9d299eba)
-- Say in the help that Move All still moves ignored links and files (4369dbd8)
-- Add an option to leave symbolic links where they are (2620bc54)
+- feat: A new filter, Ignore symbolic links (off by default), leaves links where they are; set it globally or per share. (chodeus)
 
 ## 2026.12.26a (beta)
 
