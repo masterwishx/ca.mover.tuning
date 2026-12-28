@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Say in the help that what ignored links lead to can still move (9d299eba)
+- Say in the help that Move All still moves ignored links and files (4369dbd8)
+- Add an option to leave symbolic links where they are (2620bc54)
+
 ## 2026.12.26a (beta)
 
 - fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
