@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- feat: A new filter, Ignore symbolic links (off by default), leaves links where they are; set it globally or per share. (chodeus)
+
 ## 2026.12.26a (beta)
 
 - fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
