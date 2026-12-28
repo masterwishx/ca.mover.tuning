@@ -43,13 +43,14 @@ while IFS= read -r p; do
         echo "move: $p No such file or directory"
         continue
     fi
-    # as Unraid 7.4.1's move: a file whose target exists stays, whatever the target, and the exit code is still 0
-    if [ ! -d "$p" ] && { [ -e "$to/$rel" ] || [ -L "$to/$rel" ]; }; then
+    # as Unraid 7.4.1's move: a file whose target exists stays, whatever the target, and the exit code is still 0. -L comes
+    # first, as -d and -e follow a link
+    if { [ -L "$p" ] || [ ! -d "$p" ]; } && { [ -L "$to/$rel" ] || [ -e "$to/$rel" ]; }; then
         echo "move: $p File exists"
         continue
     fi
     mkdir -p "$to/${rel%/*}"
-    if [ -d "$p" ] && [ ! -L "$p" ]; then
+    if [ ! -L "$p" ] && [ -d "$p" ]; then
         mkdir -p "$to/$rel" && rmdir "$p" 2>/dev/null
     else
         i=$(stat -c %i "$p")
@@ -416,7 +417,7 @@ row() {
     *) from=/mnt/other to=/mnt/user0 ;;
     esac
     from=${ROW_FROM:-$from} to=${ROW_TO:-$to}
-    for p in "$from/$3" "/mnt/other/$3" ""; do [ -e "$p" ] && break; done
+    for p in "$from/$3" "/mnt/other/$3" ""; do [ -e "$p" ] || [ -L "$p" ] && break; done
     [ -n "$p" ] || { echo "row: no $3 under $from or /mnt/other" | tee -a "$T/row_error" >&2; return 1; }
     read -r m i n s < <(stat -c '%Y %d:%i %h %s' "$p")
     printf 'cache|%s|yes|%s|%s|0|0|0|%s|%s|%s|%s|%s|%s|%s\n' "${3%%/*}" "${6:-$m}" "$s" "${4:-$n}" "${5:-$i}" "$1" "$from" "$to" "$2" "$3"
@@ -491,6 +492,18 @@ planned() {
     check "nothing is written to /mnt/none" no "$([ -e /mnt/none ] && echo yes || echo no)"
     rm -rf "$POOLCFG_DIR"
 }
+# again [key value]...: the next run on the same config file, which keeps the lastCacheSync the last run set
+# shellcheck disable=SC1091,SC2034 # globals.sh is written at run time; age_mover's functions read these settings
+again() {
+    . "$T/globals.sh"
+    IS_CRON=1
+    while [ $# -ge 2 ]; do cfg_set "$T/cfg" "$1" "$2"; shift 2; done
+    getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err" || { echo "again: getMoverSettings failed on $T/cfg" >&2; exit 2; }
+    MOVER_PROGRESS=yes SYNC_RECORD_OK=yes
+}
+# first <case> [key value]...: begin, with the record usable as start() finds it
+# shellcheck disable=SC2034 # read by the planner and processTheMoves
+first() { begin "$@" && SYNC_RECORD_OK=yes; }
 
 # a share override makes getMoverSettings read Unraid's /boot/config/ident.cfg: a mount at /boot (the flash drive) refuses
 ident_cfg() {
