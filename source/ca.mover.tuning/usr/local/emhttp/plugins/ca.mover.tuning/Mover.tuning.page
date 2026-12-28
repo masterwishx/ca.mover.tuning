@@ -1233,7 +1233,7 @@ _(Ignore symbolic links)_:
 
 :mover_tune_ignoresymlinks_plug:
 
-> **Yes** leaves the symbolic links of cache:**yes** and cache:**prefer** shares where they are, with no effect on what they lead to. A move that ignores the filters, such as **Move All**, still takes the links.
+> **Yes** leaves the symbolic links of cache:**yes** and cache:**prefer** shares where they are. The files and folders they lead to can still move. A move that ignores the filters, such as **Move All**, still takes the links.
 
 :end
 

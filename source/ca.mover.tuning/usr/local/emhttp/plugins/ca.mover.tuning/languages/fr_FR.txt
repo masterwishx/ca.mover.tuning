@@ -462,7 +462,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_ignoresymlinks_plug:
-> **Oui** laisse en place les liens symboliques des parts cache:**yes** et cache:**prefer**, sans effet sur leurs cibles. Un déplacement qui ignore les filtres, comme **Tout déplacer**, prend quand même les liens.
+> **Oui** laisse en place les liens symboliques des parts cache:**yes** et cache:**prefer**. Les fichiers et dossiers vers lesquels ils pointent peuvent toujours être déplacés. Un déplacement qui ignore les filtres, comme **Tout déplacer**, prend quand même les liens.
 :end
 
 :mover_tune_omovercfg_plug:

@@ -452,7 +452,7 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 :end
 
 :mover_tune_ignoresymlinks_plug:
-> **是** 将 cache:**yes** 和 cache:**prefer** 共享的符号链接留在原处，不影响其指向的内容。无视过滤条件的移动（例如 **全部移动**）仍会移动这些链接。
+> **是** 将 cache:**yes** 和 cache:**prefer** 共享的符号链接留在原处。它们指向的文件和文件夹仍可能被移动。无视过滤条件的移动（例如 **全部移动**）仍会移动这些链接。
 :end
 
 :mover_tune_omovercfg_plug:

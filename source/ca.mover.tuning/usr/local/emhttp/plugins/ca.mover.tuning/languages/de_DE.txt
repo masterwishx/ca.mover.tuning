@@ -454,7 +454,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_ignoresymlinks_plug:
-> **Ja** lässt symbolische Links in Freigaben mit cache:**yes** oder cache:**prefer**, wo sie sind, ohne Auswirkung auf ihre Ziele. Ein Verschieben, das die Filter ignoriert, etwa **Alles verschieben**, nimmt trotzdem auch die Links mit.
+> **Ja** lässt symbolische Links in Freigaben mit cache:**yes** oder cache:**prefer**, wo sie sind. Die Dateien und Ordner, auf die sie zeigen, können weiterhin verschoben werden. Ein Verschieben, das die Filter ignoriert, etwa **Alles verschieben**, nimmt trotzdem auch die Links mit.
 :end
 
 :mover_tune_omovercfg_plug:
