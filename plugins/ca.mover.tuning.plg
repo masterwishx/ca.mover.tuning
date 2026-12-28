@@ -2,8 +2,8 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "ca.mover.tuning">
 <!ENTITY author    "masterwishx">
-<!ENTITY version   "2026.12.26a">
-<!ENTITY md5       "f67b5fb0bbe476eb3b08883a86164753">
+<!ENTITY version   "2026.12.28a">
+<!ENTITY md5       "c02ff7fbcddb8da762062926dc8051ad">
 <!ENTITY launch    "Settings/Scheduler">
 <!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
 <!ENTITY github    "masterwishx/&name;">
@@ -14,6 +14,9 @@
 <PLUGIN name="&name;" author="&author;" version="&version;" launch="&launch;" pluginURL="&pluginURL;" icon="wrench" min="6.9.0-rc2">
 
 <CHANGES>
+###2026.12.28a
+- feat: A new filter, Ignore symbolic links (off by default), leaves links where they are; set it globally or per share. (chodeus)
+
 ###2026.12.26a
 - fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
 - fix: Synchronize now copies symbolic links too, as links. (chodeus)

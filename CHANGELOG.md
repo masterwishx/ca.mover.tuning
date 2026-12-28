@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.28a (beta)
 
 - feat: A new filter, Ignore symbolic links (off by default), leaves links where they are; set it globally or per share. (chodeus)
 
