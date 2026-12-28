@@ -112,6 +112,7 @@ If you want Mover Tuning to fully manage scheduling, disable it in Mover Setting
 Ignore All hidden files and directories=Игнорировать все скрытые файлы и каталоги
 Ignore files and folders listed inside of a text file=Игнорировать файлы и каталоги, перечисленные в текстовом файле
 Ignore file types=Игнорировать типы файлов
+Ignore symbolic links=Игнорировать символические ссылки
 Largest first=Сначала самые большие
 Let scheduled mover run during a parity check rebuild=Разрешить запуск Mover по расписанию во время проверки/восстановления паритета
 Log files=Файлы журнала
@@ -427,7 +428,7 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 :end
 
 :mover_tune_filelistv_plug:
-<p> Полный путь к файлу со списком файлов и папок, которые mover оставляет на месте: на основном (кэш) пуле для шар cache:<strong>yes</strong> и на вторичном (массив) хранилище для шар cache:<strong>prefer</strong>.</p>
+<p> Полный путь к файлу со списком файлов и папок, которые mover оставляет на месте: на основном (кэш) пуле для шар cache:<strong>yes</strong> и на вторичном (массив) хранилище для шар cache:<strong>prefer</strong>. Перемещение без учёта фильтров, например <strong>Переместить всё</strong>, всё равно затрагивает и перечисленные файлы и папки.</p>
 <p> Указывайте каждую запись с путём основного пула шары (<strong><em>/mnt/cache_ssd/Files/...</em></strong>, как в примерах ниже) или с её пользовательским путём (<strong><em>/mnt/user/Files/...</em></strong>). Пути на вторичном хранилище, например <strong><em>/mnt/disk1/Files/...</em></strong>, не поддерживаются.</p>
 <p> Пример <strong>списка файлов</strong>: <strong><em>/mnt/user/Files/mover_ignore.txt</em></strong> , содержимое этого файла должно быть по одной записи на строку.</p>
 <p> Пример <strong>папки</strong>: <strong><em>/mnt/cache_ssd/Files/MyFolder</em></strong> , <strong>НЕ</strong> ставьте (<strong><em> * </em></strong>) или (<strong><em> / </em></strong>) в конце строки.</p>
@@ -448,6 +449,10 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 <p>Это используют очень немногие, оставьте значение «Нет».</p>
 <p>Исключает любые файлы или папки, начинающиеся с (<strong><em> . </em></strong>).</p>
 <p>Добавляет (<strong><em> -not -path '*/\.*' </em></strong>) в конец команды find.</p>
+:end
+
+:mover_tune_ignoresymlinks_plug:
+> **Да** — символические ссылки шар cache:**yes** и cache:**prefer** остаются на месте. Файлы и папки, на которые они указывают, по-прежнему могут перемещаться. Перемещение без учёта фильтров, например **Переместить всё**, всё равно затрагивает и ссылки.
 :end
 
 :mover_tune_omovercfg_plug:

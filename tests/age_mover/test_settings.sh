@@ -93,6 +93,8 @@ global logfilesDaysold 08 LOGFILESAGE 8 '^Log files' 'Log files delete age: 8 da
 global listfilesDaysold -5 LISTFILESAGE 10 '^List files' $'List files delete age "-5" is not a whole number from 0 to 9999999: '\
 $'ignored\nList files delete age: defaulting to 10 days'
 global listfilesDaysold "" LISTFILESAGE 10 '^List files' 'List files delete age: defaulting to 10 days'
+global ignoreSymlinks "" IGNORESYMLINKS no 'Symbolic Links' 'No Ignore Symbolic Links argument provided, defaulting to no'
+check "the config holds the default" 'ignoreSymlinks="no"' "$(grep '^ignoreSymlinks=' "$T/cfg")"
 SC='[Ss]tale copies'
 global removeStaleCopies "" REMOVESTALECOPIES yes "$SC" 'No Remove stale copies argument provided, defaulting to yes'
 check "the config holds the default" 'removeStaleCopies="yes"' "$(grep '^removeStaleCopies=' "$T/cfg")"
@@ -235,6 +237,7 @@ switch enableTurbo ENABLETURBO "y es"
 switch filelistf SKIPFILESLIST "" filelistv /x
 switch filetypesf SKIPFILETYPES "" filetypesv .tmp
 switch ignoreHidden IGNOREHIDDENFILES "y es"
+switch ignoreSymlinks IGNORESYMLINKS "y es"
 switch rebalanceShares REBALANCESHARES "y es"
 switch sizef SIZE 0 sizeinM 5
 switch sparsnessf SPARSENESS 0 sparsnessv 5

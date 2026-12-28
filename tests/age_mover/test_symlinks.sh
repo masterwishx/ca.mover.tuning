@@ -1,7 +1,8 @@
 #!/bin/bash
 # Symbolic links through the real share loop, holds, planner and moves, with both tools and in both directions: a link moves
-# as a link, by the filters of the small file it is, and what it leads to stays as it was.
+# as a link, by the filters of the small file it is, or stays with Ignore symbolic links, and what it leads to stays as it was.
 . "$(dirname "$0")/lib.sh"
+ident_cfg
 
 yes='shareUseCache="yes"\nshareCachePool="cache"'
 prefer='shareUseCache="prefer"\nshareCachePool="cache"'
@@ -152,6 +153,65 @@ planned "$yes" "$(kept 'sh/dir/*' 'sh/p/*' 'sh/ hidden files' 'sh/**/*.iso' sh/g
 array_is sh sh/l
 cache_is sh sh/.hidden sh/dir sh/gone sh/l.iso sh/p sh/p/l
 outside_as_was
+
+# sh/only, which holds a link alone, is no empty folder to move or clean
+for dir in down up; do
+    way $dir
+    begin "with Ignore symbolic links, files move $dir and links stay" ignoreSymlinks yes cleanFolders topFolder "${MOVES[@]}"
+    outside
+    mk $from sh/d/a.txt sh/b.txt && touch -d "${days[0]}" /mnt/$from/sh/d/a.txt && touch -d "${days[1]}" /mnt/$from/sh/b.txt
+    link 2020-01-02 "$OUT/hop/in.txt" /mnt/$from/sh/d/abs
+    link 2020-01-02 "$OUT/hop" /mnt/$from/sh/d/dir
+    link 2020-01-02 a.txt /mnt/$from/sh/d/h1 && ln /mnt/$from/sh/d/h1 /mnt/$from/sh/d/h2
+    link 2020-01-02 nowhere /mnt/$from/sh/only/gone
+    before=$(links_in $from)
+    planned "$cfg" "$(rows "$act" $from $to sh/d/a.txt sh/b.txt)"
+    plan_log_has 'Skipping Symbolic Links: they stay where they are'
+    holds $to sh sh/b.txt sh/d sh/d/a.txt
+    holds $from sh sh/d sh/d/abs sh/d/dir sh/d/h1 sh/d/h2 sh/only sh/only/gone
+    check "the links are as they were" "$before" "$(links_in $from)"
+    counter MOVEDFILES 2
+    outside_as_was
+done
+
+# sh has its own setting; sh2, after it, is on Use global
+for own in yes no; do
+    moves=sh2 stays=sh global=no
+    [ $own = yes ] || moves=sh stays=sh2 global=yes
+    begin "Ignore symbolic links $own for one share, $global for the next by the global setting" ignoreSymlinks $global "${MOVES[@]}"
+    mkdir -p "$T/shares" "$T/shareOverrideConfig" && printf '%b\n' "$yes" >"$T/shares/sh2.cfg"
+    printf '%s\n' 'moverOverride="yes"' "ignoreSymlinks=\"$own\"" >"$T/shareOverrideConfig/sh.cfg"
+    printf '%s\n' 'moverOverride="yes"' 'ignoreSymlinks=""' >"$T/shareOverrideConfig/sh2.cfg"
+    link 2020-01-02 nowhere /mnt/cache/sh/l
+    link 2020-01-02 nowhere /mnt/cache/sh2/l
+    planned "$yes" "$(rows 'move from primary' cache user0 $moves/l)"
+    array_is $moves $moves/l
+    cache_is sh sh2 $stays/l
+    rm -rf "$T/shares/sh2.cfg" "$T/shareOverrideConfig"
+done
+
+begin "a misplaced link of a cache:yes share stays with Ignore symbolic links" ignoreSymlinks yes rebalanceShares yes "${MOVES[@]}"
+link 2020-01-02 nowhere /mnt/other/sh/l
+planned "$yes" ""
+holds other sh sh/l
+
+# all_ignored <case> <root> [key value]...: begin with the four ignore filters on, and at <root> one file for each, oldest first
+all_ignored() {
+    begin "$1" ignoreHidden yes filelistf yes filelistv "$T/skip.txt" filetypesf yes filetypesv iso ignoreSymlinks yes "${@:3}"
+    echo /mnt/cache/sh/listed >"$T/skip.txt"
+    mk "$2" sh/.hidden sh/listed sh/x.iso && touch -d 2020-01-01 "/mnt/$2/sh/.hidden" && touch -d 2020-01-02 "/mnt/$2/sh/listed" &&
+        touch -d 2020-01-03 "/mnt/$2/sh/x.iso"
+    link 2020-01-04 nowhere "/mnt/$2/sh/l"
+}
+all_ignored "a Move All run uses none of the ignore filters" cache omovercfg yes omoverthresh 0
+planned "$yes" "$(rows 'move from primary' cache user0 sh/.hidden sh/listed sh/x.iso sh/l)"
+array_is sh sh/.hidden sh/l sh/listed sh/x.iso
+plan_log_lacks 'Skipping'
+
+all_ignored "a cache:only share's misplaced files move by none of the ignore filters" other rebalanceShares yes "${MOVES[@]}"
+planned 'shareUseCache="only"\nshareCachePool="cache"' "$(rows 'move unattended to primary' other cache sh/l sh/x.iso sh/listed sh/.hidden)"
+cache_is sh sh/.hidden sh/l sh/listed sh/x.iso
+plan_log_lacks 'Skipping'
 
 # taken <root> <kind>: something at sh/l there, before a link to $leads comes
 taken() {
@@ -357,13 +417,22 @@ for cmd in chown touch; do
     log_has "$cmd: refused"
 done
 
-begin "a temporary copy of a link that an earlier run left on the pool goes, and is not moved" "${MOVES[@]}"
-link 2020-01-02 nowhere /mnt/cache/sh/.ca.mover.tuning.Ab12Cd
-link 2020-01-02 nowhere /mnt/cache/sh/l
-planned "$yes" "$(rows 'move from primary' cache user0 sh/l)"
-array_is sh sh/l
-cache_is sh
-plan_log_has 'Removed "/mnt/cache/sh/.ca.mover.tuning.Ab12Cd", a temporary copy an earlier run left'
+for ignore in no yes; do
+    begin "a temporary copy of a link that an earlier run left on the pool goes, and is not moved (Ignore symbolic links $ignore)" \
+        ignoreSymlinks $ignore "${MOVES[@]}"
+    link 2020-01-02 nowhere /mnt/cache/sh/.ca.mover.tuning.Ab12Cd
+    link 2020-01-02 nowhere /mnt/cache/sh/l
+    if [ $ignore = no ]; then
+        planned "$yes" "$(rows 'move from primary' cache user0 sh/l)"
+        array_is sh sh/l
+        cache_is sh
+    else
+        planned "$yes" ""
+        array_is
+        cache_is sh sh/l
+    fi
+    plan_log_has 'Removed "/mnt/cache/sh/.ca.mover.tuning.Ab12Cd", a temporary copy an earlier run left'
+done
 
 for mode in no yes; do
     begin "a link the filters keep counts as a file left in the top folder (testmode $mode)" testmode $mode cleanFolders topFolder age yes daysold 5 \
@@ -407,6 +476,18 @@ for mode in no yes; do
     check "the links on the pool" "$before" "$(links_in cache)"
     outside_as_was
 done
+
+first "with Ignore symbolic links, a link already synchronized keeps its copy, and a new one gets none" synchronizeCache yes "${KEEP[@]}"
+mk cache sh/a.txt && touch -d 2020-01-01 /mnt/cache/sh/a.txt
+link 2020-01-02 nowhere /mnt/cache/sh/l
+planned "$yes" "$(sync sh/a.txt sh/l)"
+link now nowhere /mnt/cache/sh/new
+again ignoreSymlinks yes
+planned "$yes" "$(kept sh/a.txt)"
+array_is sh sh/a.txt sh/l
+cache_is sh sh/a.txt sh/l sh/new
+recorded sh/a.txt sh/l
+counter STALEREMOVED 0
 
 for date in now 2020-01-03; do
     first "the copy of a link given another target follows it (its new date: $date)" synchronizeCache yes "${KEEP[@]}"

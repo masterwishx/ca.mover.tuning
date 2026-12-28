@@ -887,6 +887,17 @@ getMoverSettings() {
         [ "$IGNOREHIDDENFILES" = "yes" ] && mvlogger "Ignore Hidden Files: $IGNOREHIDDENFILES"
     fi
 
+    if [ -z "$(cfg ignoreSymlinks)" ]; then
+        if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
+            mvlogger "No Ignore Symbolic Links argument provided, defaulting to no"
+            cfg_default ignoreSymlinks no
+            IGNORESYMLINKS="no"
+        fi
+    else
+        IGNORESYMLINKS=$(cfg ignoreSymlinks)
+        [ "$IGNORESYMLINKS" = "yes" ] && mvlogger "Ignore Symbolic Links: $IGNORESYMLINKS"
+    fi
+
     if [ -z "$(cfg rebalanceShares)" ]; then
         if [[ ! "$config_file" =~ shareOverrideConfig ]]; then
             mvlogger "No Move misplaced files argument provided, defaulting to no"
@@ -1819,6 +1830,9 @@ createFilteredFilelist() {
         # filters below applies
         MOVE_ALL="no"
         [ "$SHAREUSECACHE" = "yes" ] && { syncedPass || { [ -n "$OMOVERTHRESH" ] && [ "$POOLPCTUSED" -gt "$OMOVERTHRESH" ]; }; } && MOVE_ALL="yes"
+        # hidden files, symbolic links, the ignore list and file types: cache:yes and cache:prefer shares only
+        IGNORES_APPLY="no"
+        [ "$MOVE_ALL" = "no" ] && [[ $SHAREUSECACHE =~ ^(yes|prefer)$ ]] && IGNORES_APPLY="yes"
 
         # Give information according to cache mode and thresholds
         if [ "$SHAREUSECACHE" = "prefer" ]; then
@@ -1960,7 +1974,7 @@ createFilteredFilelist() {
         SHARE_STORAGES+="$PRIMARYSTORAGENAME|$SECONDARYSTORAGENAME|$SHAREUSECACHE"$'\n'
 
         # Add Ignore Hidden Files to find string
-        if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ "$IGNOREHIDDENFILES" == "yes" ]; then
+        if [ "$IGNORES_APPLY" = "yes" ] && [ "$IGNOREHIDDENFILES" == "yes" ]; then
             mvlogger "Skipping Hidden Files. File size are taken into account in the calculation of the threshold"
             find_cmd+=(-not -path '*/.*')
             # pipefail: a part-way find still hands du a valid list
@@ -1974,13 +1988,19 @@ createFilteredFilelist() {
             mvlogger "    Hidden files are using $(bytes_to_human "$HIDDENFILES_RESERVED_SPACE")"
         fi
 
+        # after the temporary copies' clause above, so that a link's copy an earlier run left still goes
+        if [ "$IGNORES_APPLY" = "yes" ] && [ "$IGNORESYMLINKS" = "yes" ]; then
+            mvlogger "Skipping Symbolic Links: they stay where they are"
+            find_cmd+=(-not -type l)
+        fi
+
         # Add skipped files and folders
         find_cmd+=(-not -name '.placeholder') #do not move placeholders
         # a file deleted while still open, kept by FUSE until the last close: not data to move
         find_cmd+=(-not -name '.fuse_hidden*')
 
         # Add files from ignore list
-        if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ -f "$SKIPFILESLIST" ] && [ -n "$(skiplist_share_lines "$PRIMARYSTORAGENAME" "$SHARENAME" "$SKIPFILESLIST" "${SKIPLIST_ROOTS[@]}")" ]; then
+        if [ "$IGNORES_APPLY" = "yes" ] && [ -f "$SKIPFILESLIST" ] && [ -n "$(skiplist_share_lines "$PRIMARYSTORAGENAME" "$SHARENAME" "$SKIPFILESLIST" "${SKIPLIST_ROOTS[@]}")" ]; then
             mvlogger "Skipping Files from List. File size are taken into account in the calculation of the threshold"
             mvlogger "List Path: ${SKIPFILESLIST}:"
 
@@ -2061,7 +2081,7 @@ createFilteredFilelist() {
 
         #Add Skipfilelist to find string
         TOTAL_SKIPPED_FILETYPES_RESERVED_SPACE=0
-        if [ "$MOVE_ALL" = "no" ] && { [ "$SHAREUSECACHE" = "prefer" ] || [ "$SHAREUSECACHE" = "yes" ]; } && [ -n "$SKIPFILETYPES" ]; then
+        if [ "$IGNORES_APPLY" = "yes" ] && [ -n "$SKIPFILETYPES" ]; then
             mvlogger "Skipping Filetypes from List. File sizes are taken into account for the calculation of the threshold"
             # split without pathname expansion: start() turns on nullglob, and a type may hold * ? or [
             read -ra SKIP_EXTS <<<"$SKIPFILETYPES"
