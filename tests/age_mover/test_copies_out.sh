@@ -4,32 +4,7 @@
 # sync or move of its file, and removes it there once its file is gone.
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/record_lib.sh"
-OUT=$COPIES_DIR
-
-# out <case> [key value]...: begin, with the array as /mnt/user0 shows it on a server of one disk: what disk1 holds
-out() {
-    begin "$1" synchronizeCache yes "${@:2}"
-    rmdir /mnt/user0 && mkdir -p /mnt/disk1 "$T/record" && ln -s disk1 /mnt/user0
-}
-# share_is [path]...: exactly these names in share sh on the array, which the share shows once their files are gone
-share_is() { check "share sh on the array holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" "$(tree user0/sh)"; }
-# copies_are [share/path]...: exactly these files and folders out of the shares
-copies_are() { check "$OUT holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" "$(tree "user0/$OUT")"; }
-# the moves end as a run's do, with the trap openRun sets before them; funcs.sh undoes it
-# shellcheck disable=SC2329 # processTheMoves calls it
-as_a_run() { force_turbo() { trap runExit EXIT; }; }
-# copied <share/path>...: a kept file on the primary and its recorded copy out of the share, as a run leaves them
-copied() {
-    local p
-    for p; do mk cache "$p" && copy_of "$p" && line_of "$p" >>"$SYNC_RECORD" && take_out "$p"; done
-}
-take_out() { mkdir -p "/mnt/user0/$OUT/${1%/*}" && mv "/mnt/user0/$1" "/mnt/user0/$OUT/$1"; }
-# prune [origin]: a run of the listed rows that checks share sh for stale copies
-prune() {
-    grep -q '[|][|]user0/sh$' "$SYNC_RECORD" || printf 'cache|%s||user0/sh\n' "${1:-$(stat -c %.9W /mnt/cache/sh)}" >>"$SYNC_RECORD"
-    PRUNE_SHARES='cache|user0|sh' SYNC_RECORD_OK=yes
-    run_moves
-}
+. "$(dirname "$0")/copies_lib.sh"
 
 out "a synchronized file's copy goes out of the share, its folder keeps its date"
 mk cache sh/d/a.txt
@@ -286,41 +261,42 @@ content_is /mnt/user0/sh/a.txt newer
 rm -f "$T/after.sh" "$T/after.ran" "$T/scripts.pid"
 AFTER_DUE=""
 
-for why in link dataset; do
-    out "copies that cannot go out stay in the share, and the log says so once: $why"
-    mk cache sh/a.txt sh/b.txt
-    tried="case \"\$*\" in *' /mnt/disk1/sh/'[ab].txt) echo \"\${!#}\" >>'$T/tries' ;; esac"
-    if [ "$why" = link ]; then
-        mkdir "$T/elsewhere.$why" && ln -s "$T/elsewhere.$why" "/mnt/disk1/$OUT"
-        standin stat "$tried"
-        said='is a link'
-    else
-        # a stand-in stat: the share's folder on another file system, as a ZFS dataset
-        standin stat "$tried; case \"\$*\" in '-c %d -- /mnt/disk1/$OUT /mnt/disk1/sh/'*) printf '1\\n2\\n'; exit ;; '-c %d -- /mnt/disk1/sh') echo 2; exit ;; esac"
-        said='the share is a file system of its own there'
-    fi
-    plan sh/a.txt sh/b.txt
-    run_moves
-    share_is a.txt b.txt
-    recorded user0/sh/a.txt user0/sh/b.txt
-    log_count 1 'stays in the share, which shows it once its file is deleted, moved or renamed'
-    log_has "$said"
-    counter MOVEDFILES 2
-    # at the end of a later run
-    rm -f "$T/tries"
-    : | list
-    prune
-    share_is a.txt b.txt
-    log_count 1 'stays in the share, which shows it once its file is deleted, moved or renamed'
-    log_lacks 'taking the synchronized copies'
-    check "one copy of the share is looked at, no other after it" 1 "$(sort -u "$T/tries" | wc -l | tr -d ' ')"
-    if [ "$why" = dataset ]; then
-        TESTMODE=yes prune
-        log_lacks 'synchronized copies out of the share'
-    fi
-    rm -f "$T/bin/stat" "$T/tries"
-    hash -r
-done
+out "a link made again with the same target is synchronized once, not in each run"
+mk cache sh/keep.txt
+ln -s nowhere /mnt/cache/sh/l
+touch -h -d "$OLD" /mnt/cache/sh/l
+plan sh/l
+run_moves
+copies_are sh sh/l
+touch -h -d @1650000000 /mnt/cache/sh/l
+plan sh/l
+actions 'sync from primary: sh/l'
+run_moves
+copies_are sh sh/l
+plan sh/l
+actions 'keep on primary: sh/l'
+
+out "copies that cannot go out stay in the share, and the log says so once"
+mk cache sh/a.txt sh/b.txt
+mkdir "$T/elsewhere.link" && ln -s "$T/elsewhere.link" "/mnt/disk1/$OUT"
+standin stat "case \"\$*\" in *' /mnt/disk1/sh/'[ab].txt) echo \"\${!#}\" >>'$T/tries' ;; esac"
+plan sh/a.txt sh/b.txt
+run_moves
+share_is a.txt b.txt
+recorded user0/sh/a.txt user0/sh/b.txt
+log_count 1 'stays in the share, which shows it once its file is deleted, moved or renamed'
+log_has 'is a link'
+counter MOVEDFILES 2
+# at the end of a later run
+rm -f "$T/tries"
+: | list
+prune
+share_is a.txt b.txt
+log_count 1 'stays in the share, which shows it once its file is deleted, moved or renamed'
+log_lacks 'taking the synchronized copies'
+check "one copy of the share is looked at, no other after it" 1 "$(sort -u "$T/tries" | wc -l | tr -d ' ')"
+rm -f "$T/bin/stat" "$T/tries"
+hash -r
 
 out "a stopped run says that the copy of the file in hand stays in the share"
 copied sh/a.txt
@@ -333,9 +309,6 @@ run_moves 'processTheMoves did not return'
 . "$T/funcs.sh"
 share_is a.txt
 log_has 'Warning: the synchronized copy "/mnt/disk1/sh/a.txt" stays in the share'
-
-# inside <share/path>...: a kept file and its recorded copy in the share, as a version without the folder left them
-inside() { local p; for p; do mk cache "$p" && copy_of "$p" && line_of "$p" >>"$SYNC_RECORD"; done; }
 
 out "the copies an older version left in the share go out of it at the end of a run with nothing to move, each folder's date kept"
 inside sh/d/a.txt sh/d/b.txt sh/c.txt
@@ -449,7 +422,7 @@ for what in file folder; do
     counter STALESHOWN 1
 done
 
-for why in link dataset changed unread; do
+for why in link changed unread; do
     out "a copy that cannot go out of the share, in the way of a folder that took its file's name, is named and counted by each run: $why"
     inside sh/keep.txt sh/a sh/b
     rm /mnt/cache/sh/a
@@ -460,10 +433,6 @@ for why in link dataset changed unread; do
     link)
         mkdir "$T/elsewhere.way" && ln -s "$T/elsewhere.way" "/mnt/disk1/$OUT"
         said="\"/mnt/disk1/$OUT\" is a link"
-        ;;
-    dataset)
-        standin stat "case \"\$*\" in '-c %d -- /mnt/disk1/$OUT /mnt/disk1/sh/'*) printf '1\\n2\\n'; exit ;; '-c %d -- /mnt/disk1/sh') echo 2; exit ;; esac"
-        said='the share is a file system of its own there'
         ;;
     changed)
         printf 'theirs\n' >/mnt/user0/sh/a

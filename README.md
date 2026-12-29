@@ -95,7 +95,7 @@ If an error occurs while copying a file, the partial file, if present, is delete
 
 ## Synchronize
 
-**Synchronize Primary files to Secondary** keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. Files are still read and changed on Primary. The copies are kept out of the share, in the folder `.mover_tuning_copies` at the top of their disk or pool, which only root can open: a file you delete, move or rename does not show again at its old name. A copy that cannot be put there stays in the share, and the log says why. The copies are not a backup: when a file is deleted or renamed on Primary, a later run can remove its copy too (see [Stale copies](#stale-copies)).
+**Synchronize Primary files to Secondary** keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. Files are still read and changed on Primary. The copies are kept out of the share, in the folder `.mover_tuning_copies` at the top of their disk or pool, which only root can open: a file you delete, move or rename does not show again at its old name. A copy that cannot be put there stays in the share, and the log says why. A share that is a ZFS dataset of its own there needs Unraid 6.12.6 or later for this, and each copy is then copied once more on that pool or disk, which takes longer. The copies are not a backup: when a file is deleted or renamed on Primary, a later run can remove its copy too (see [Stale copies](#stale-copies)).
 
 ### What is copied
 
