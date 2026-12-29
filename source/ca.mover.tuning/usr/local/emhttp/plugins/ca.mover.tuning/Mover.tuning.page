@@ -304,6 +304,30 @@ function resetDefaults() {
   });
 }
 
+function restoreCopies() {
+  swal({
+    title:"_(Put missing files back?)_",
+    text:"_(Each synchronized file that its share no longer shows goes back into the share from its copy, also one you deleted whose copy is still there. If a pool is only not mounted, mount it instead.)_"
+      <?php if ($cfg['testmode'] === 'yes'): ?>+" _(Test Mode is on: nothing goes back, and the mover log says what would.)_"<?php endif; ?>,
+    type:'warning',
+    showCancelButton:true,
+    closeOnConfirm:false,
+    showLoaderOnConfirm:true,
+    confirmButtonText:"_(Restore)_",
+    cancelButtonText:"_(Cancel)_"
+  },function(confirmed){
+    if (!confirmed) return;
+    const failed = why => swal("_(Restore did not start)_", why, 'error');
+    const again = "_(Reload the page and try again.)_";
+    $.post("/plugins/ca.mover.tuning/restoreCopies.php")
+      .done(reply => {
+        if (reply !== 'started') return failed(again);
+        swal("_(Restore started)_","_(The mover log, if it is on, says what was put back, and so does a notification, if the Notify setting sends one.)_",'info');
+      })
+      .fail(xhr => failed(xhr.status === 409 ? "_(A move is running. Try again when it has ended.)_" : again));
+  });
+}
+
 function updateScreenMoverTuningSettings(option,slow) {
   switch (option) {
   case 'yes':
@@ -1387,6 +1411,15 @@ _(Synchronize Primary files to Secondary)_:
 > Keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. A run copies those that changed since their last copy, or have none yet, within the sync size limit and the ignore and sparseness filters.
 >
 > The copies are kept out of the share, in the folder .mover_tuning_copies on their disk or pool. They are not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+
+:end
+
+_(Restore synchronized files)_:
+: <input type="button" value="_(Restore)_" onclick="restoreCopies()"<?=($vars['fsState'] ?? '') === 'Started' ? '' : ' disabled'?>>
+
+:mover_tune_restorecopies_plug:
+
+> Puts each synchronized file that its share no longer shows, as after a pool is lost, back into the share from its copy. No file is replaced. If a pool is only not mounted, mount it instead. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#restore" target="_blank" rel="noopener noreferrer">README</a>.
 
 :end
 

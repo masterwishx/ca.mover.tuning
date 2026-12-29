@@ -50,12 +50,14 @@ Sync record %s not removed delete it and %s before the next run=同步记录 %s 
 Sync record cannot be read or updated if the old pool comes back, a file you edit after this restore can be replaced=同步记录无法读取或更新：如果旧存储池恢复，您在此次恢复之后编辑的文件可能会被替换
 Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=同步记录无法读取或更新：请将“重新同步所有主存储文件到次存储”设为“运行一次”
 Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=U 盘上的同步记录副本未删除：重启后请将“重新同步所有主存储文件到次存储”设为“运行一次”
+Synchronized files missing from %s if their pool is lost, use Restore in the Mover Tuning settings=%s 中缺少同步文件：如果其存储池已丢失，请使用 Mover Tuning 设置中的“恢复”
 TEST MODE %s copies of files gone from Primary would be removed=测试模式：将删除 %s 个已不在主存储上的文件的副本
 TEST MODE %s files and %s folders %s would be moved or synchronized in %s=测试模式：将移动或同步 %s 个文件和 %s 个文件夹（%s），耗时 %s。
 TEST MODE %s synchronized files would be put back into their shares=测试模式：将把 %s 个同步文件放回其共享。
 TEST MODE no files would be moved or synchronized in %s=测试模式：不会移动或同步任何文件，耗时 %s。
 The mover log has the details=详情见 mover 日志。
 the remount was cut short, so it may not be mounted or may hide a file stop writes to the share, if zfs mount lists it at %s run zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=重新挂载被中断，因此它可能未挂载，或其下有文件被遮盖：停止向该共享写入，如果 zfs mount 列出它挂载在 %s，运行 zfs unmount %s，将 %s 中的所有内容移到别处，运行 zfs mount %s，然后移回 %s，不要覆盖其中已有的文件：保留两份副本并加以比较
+A move is running Try again when it has ended=移动正在运行。请在其结束后重试。
 All community developers=所有社区开发者
 Allow force mover schedule to run during a parity checkrebuild=允许强制移动计划在奇偶校验/重建期间运行
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=所有插件设置都将恢复为默认值，包括 Mover Tuning 计划、强制移动计划和缓存看门狗，并且所有共享的覆盖设置都将被删除。
@@ -85,6 +87,7 @@ Disable Mover running on a schedule=禁用 Mover 按计划运行
 disables test mode=禁用测试模式
 disables the plugins schedule=禁用插件的计划
 Download=下载
+Each synchronized file that its share no longer shows goes back into the share from its copy, also one you deleted whose copy is still there If a pool is only not mounted, mount it instead=共享中不再显示的每个同步文件都会从其副本放回共享，包括您已删除但副本仍在的文件。如果存储池只是未挂载，请改为挂载它。
 enable smart caching=启用智能缓存
 Error %s cannot be read, so Mover Tuning moves nothing=错误：无法读取 %s，因此 Mover Tuning 不会移动任何文件。
 Error %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults=错误：无法读取 %s，因此 Mover Tuning 不会移动任何文件，这些设置也无法保存，下方显示的是默认值。
@@ -187,8 +190,14 @@ Plugin thread @ Unraid community=插件讨论 @ Unraid 社区
 Priority for disk IO=磁盘 I/O 优先级
 Priority for mover process=Mover 进程优先级
 Move misplaced files=移动放错位置的文件
+Put missing files back=放回缺少的文件？
+Reload the page and try again=请重新加载页面后重试。
 Remove stale copies on Secondary=删除次存储上的过期副本
 Reset Mover Tuning to defaults=将 Mover Tuning 重置为默认值？
+Restore=恢复
+Restore did not start=恢复未启动
+Restore started=恢复已启动
+Restore synchronized files=恢复同步文件
 Resume=继续
 Resynchronize all Primary files to Secondary=重新同步所有主存储文件到次存储
 Rsync=Rsync
@@ -217,7 +226,9 @@ Sync files that are smaller than this size In MiB=同步小于此大小的文件
 Synchronize Primary files to Secondary=主存储文件同步到次存储
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=测试模式 - Mover Tuning 不会移动/同步任何文件（原始 Mover 仍可能运行，请参阅帮助）。
 Test Mode dry run=测试模式（演练）
+Test Mode is on nothing goes back, and the mover log says what would=测试模式已开启：不会放回任何文件，mover 日志会说明将放回哪些文件。
 Thank you for using this plugin=感谢使用本插件。
+The mover log, if it is on, says what was put back, and so does a notification, if the Notify setting sends one=mover 日志（如已开启）会说明放回了哪些文件；如果通知设置会发送通知，通知中也会说明。
 The saved freeing threshold is %1, above the moving threshold of %2 The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them This page now shows %3, and saving will store that=已保存的释放阈值为 %1，高于移动阈值 %2。Mover 在 %2 时开始、在 %1 时停止，因此存储池使用率介于两者之间时不会移动任何文件。此页面现在显示 %3，保存后将使用该值。
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=已保存的全部移动阈值为 %1，不高于移动阈值 %2。一旦池使用率超过 %1，cache:yes 共享上的所有文件都会被移动，并忽略跳过列表和过滤器。此页面现在显示 %3，保存后将使用该值。
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=全局全部移动阈值 %1 不高于此共享的移动阈值 %2，因此此共享上的所有文件从 %1 起都会被移动。
@@ -512,6 +523,10 @@ Youre welcome 😊 Thanks for using=不客气！😊 感谢使用！
 > 在次存储上保留 cache:yes 共享中留在主存储上的文件的副本；次存储为阵列时，副本受奇偶校验保护。运行时会在同步最大大小以及忽略和稀疏度过滤条件的范围内，复制自上次复制后有变化或尚无副本的文件。
 >
 > 副本保存在共享之外，位于其磁盘或池上的 .mover_tuning_copies 文件夹中。副本不是备份：在主存储上删除的文件，其副本也可能被删除（Mover Tuning 设置页面上的<strong>删除次存储上的过期副本</strong>）。详见 <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>。
+:end
+
+:mover_tune_restorecopies_plug:
+> 将共享中不再显示的每个同步文件（例如存储池丢失后）从其副本放回共享。不会替换任何文件。如果存储池只是未挂载，请改为挂载它。详见 <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#restore" target="_blank" rel="noopener noreferrer">README</a>。
 :end
 
 :mover_tune_advancedoptions_plug:

@@ -51,12 +51,14 @@ Sync record %s not removed delete it and %s before the next run=Synchronisations
 Sync record cannot be read or updated if the old pool comes back, a file you edit after this restore can be replaced=Synchronisationsaufzeichnung kann nicht gelesen oder aktualisiert werden: Kommt der alte Pool zurück, kann eine nach dieser Wiederherstellung bearbeitete Datei ersetzt werden
 Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=Synchronisationsaufzeichnung kann nicht gelesen oder aktualisiert werden: „Alle Dateien des Primärspeichers mit dem Sekundärspeicher neu synchronisieren“ auf „Einmal ausführen“ setzen
 Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=Kopie der Synchronisationsaufzeichnung auf dem Flash‑Laufwerk nicht entfernt: nach einem Neustart „Alle Dateien des Primärspeichers mit dem Sekundärspeicher neu synchronisieren“ auf „Einmal ausführen“ setzen
+Synchronized files missing from %s if their pool is lost, use Restore in the Mover Tuning settings=Synchronisierte Dateien fehlen in %s: wenn ihr Pool verloren ist, in den Mover‑Tuning‑Einstellungen Wiederherstellen verwenden
 TEST MODE %s copies of files gone from Primary would be removed=TESTMODUS: %s Kopien von Dateien, die auf dem Primärspeicher fehlen, würden entfernt
 TEST MODE %s files and %s folders %s would be moved or synchronized in %s=TESTMODUS: %s Dateien und %s Ordner (%s) würden in %s verschoben oder synchronisiert.
 TEST MODE %s synchronized files would be put back into their shares=TESTMODUS: %s synchronisierte Dateien würden in ihre Freigaben zurückgelegt.
 TEST MODE no files would be moved or synchronized in %s=TESTMODUS: In %s würden keine Dateien verschoben oder synchronisiert.
 The mover log has the details=Details stehen im Mover‑Protokoll.
 the remount was cut short, so it may not be mounted or may hide a file stop writes to the share, if zfs mount lists it at %s run zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=das erneute Einhängen wurde abgebrochen, es ist also vielleicht nicht eingehängt oder verdeckt eine Datei: Schreibzugriffe auf die Freigabe stoppen, wenn zfs mount es unter %s auflistet, zfs unmount %s ausführen, alles in %s beiseite verschieben, zfs mount %s ausführen, dann alles zurück nach %s verschieben, ohne eine dort vorhandene Datei zu ersetzen: beide Kopien behalten und vergleichen
+A move is running Try again when it has ended=Datenverschiebung läuft. Versuche es erneut, wenn sie beendet ist.
 All community developers=Alle Entwickler der Community
 Allow force mover schedule to run during a parity checkrebuild=Erlaubt das erzwungene Ausführen der Datenverschiebung während einer Paritätsprüfung oder Wiederherstellung
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Alle Plugin‑Einstellungen werden auf ihre Standardwerte zurückgesetzt, einschließlich des Mover‑Tuning‑Zeitplans, des Zeitplans für das erzwungene Verschieben und des Cache-Watchdogs, und die überschriebenen Einstellungen aller Freigaben werden gelöscht.
@@ -86,6 +88,7 @@ Disable Mover running on a schedule=Zeitplan für Datenverschiebung deaktivieren
 disables test mode=deaktiviert den Testmodus
 disables the plugins schedule=deaktiviert den Zeitplan des Plugins
 Download=Herunterladen
+Each synchronized file that its share no longer shows goes back into the share from its copy, also one you deleted whose copy is still there If a pool is only not mounted, mount it instead=Jede synchronisierte Datei, die ihre Freigabe nicht mehr zeigt, kommt aus ihrer Kopie zurück in die Freigabe, auch eine von dir gelöschte, deren Kopie noch vorhanden ist. Wenn ein Pool nur nicht eingehängt ist, hänge ihn stattdessen ein.
 enable smart caching=Intelligentes Caching aktivieren
 Error %s cannot be read, so Mover Tuning moves nothing=Fehler: %s kann nicht gelesen werden. Mover Tuning verschiebt daher nichts.
 Error %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults=Fehler: %s kann nicht gelesen werden. Mover Tuning verschiebt daher nichts, und diese Einstellungen können nicht gespeichert werden; sie zeigen die Standardwerte.
@@ -188,8 +191,14 @@ Plugin thread @ Unraid community=Plugin‑Thread in der Unraid‑Community
 Priority for disk IO=Priorität für Datenträger‑I/O
 Priority for mover process=Priorität für Datenverschiebungs‑Prozess
 Move misplaced files=Falsch abgelegte Dateien verschieben
+Put missing files back=Fehlende Dateien zurücklegen?
+Reload the page and try again=Lade die Seite neu und versuche es erneut.
 Remove stale copies on Secondary=Veraltete Kopien auf dem Sekundärspeicher entfernen
 Reset Mover Tuning to defaults=Mover Tuning auf Standardwerte zurücksetzen?
+Restore=Wiederherstellen
+Restore did not start=Wiederherstellung nicht gestartet
+Restore started=Wiederherstellung gestartet
+Restore synchronized files=Synchronisierte Dateien wiederherstellen
 Resume=Fortsetzen
 Resynchronize all Primary files to Secondary=Alle Dateien des Primärspeichers mit dem Sekundärspeicher neu synchronisieren
 Rsync=Rsync
@@ -218,7 +227,9 @@ Sync files that are smaller than this size In MiB=Dateien synchronisieren, die k
 Synchronize Primary files to Secondary=Dateien des Primärspeichers mit dem Sekundärspeicher synchronisieren
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Testmodus – Mover‑Tuning verschiebt/synchronisiert keine Dateien (der originale Mover kann trotzdem laufen, siehe Hilfe).
 Test Mode dry run=Testmodus (Trockenlauf)
+Test Mode is on nothing goes back, and the mover log says what would=Der Testmodus ist an: nichts wird zurückgelegt, und das Mover‑Protokoll nennt, was zurückkäme.
 Thank you for using this plugin=Danke, dass du dieses Plugin verwendest.
+The mover log, if it is on, says what was put back, and so does a notification, if the Notify setting sends one=Das Mover‑Protokoll, sofern es eingeschaltet ist, nennt, was zurückgelegt wurde, ebenso eine Benachrichtigung, sofern die Benachrichtigungseinstellung eine sendet.
 The saved freeing threshold is %1, above the moving threshold of %2 The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them This page now shows %3, and saving will store that=Die gespeicherte Freigabegrenze beträgt %1 und liegt über der Verschiebegrenze %2. Die Datenverschiebung startet bei %2 und stoppt bei %1, daher wird nichts verschoben, solange der Pool zwischen diesen Werten liegt. Diese Seite zeigt nun %3 an, und das Speichern übernimmt diesen Wert.
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=Die gespeicherte „Alles verschieben“-Grenze beträgt %1 und liegt auf oder unter der Verschiebegrenze %2. Sobald der Pool über %1 liegt, wird alles auf cache:yes‑Freigaben verschoben, Skip‑Liste und Filter werden ignoriert. Diese Seite zeigt nun %3 an, und das Speichern übernimmt diesen Wert.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=Die globale „Alles verschieben“-Grenze von %1 liegt auf oder unter der Verschiebegrenze dieser Freigabe (%2), daher wird ab %1 alles auf dieser Freigabe verschoben.
@@ -514,6 +525,10 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 > Hält auf dem Sekundärspeicher eine Kopie der Dateien, die in cache:yes‑Freigaben auf dem Primärspeicher bleiben, durch Parität geschützt, wenn der Sekundärspeicher das Array ist. Ein Lauf kopiert die Dateien, die sich seit ihrer letzten Kopie geändert haben oder noch keine haben, im Rahmen der maximalen Dateigröße der Synchronisation und der Ignorier- und Ausdünnungsfilter.
 >
 > Die Kopien liegen außerhalb der Freigabe, im Ordner .mover_tuning_copies auf ihrem Datenträger oder Pool. Sie sind keine Sicherung: Eine auf dem Primärspeicher gelöschte Datei kann auch ihre Kopie verlieren (<strong>Veraltete Kopien auf dem Sekundärspeicher entfernen</strong> auf der Mover-Tuning-Einstellungsseite). Mehr dazu in der <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+:end
+
+:mover_tune_restorecopies_plug:
+> Legt jede synchronisierte Datei, die ihre Freigabe nicht mehr zeigt, etwa nach dem Verlust eines Pools, aus ihrer Kopie in die Freigabe zurück. Keine Datei wird ersetzt. Wenn ein Pool nur nicht eingehängt ist, hänge ihn stattdessen ein. Mehr dazu in der <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#restore" target="_blank" rel="noopener noreferrer">README</a>.
 :end
 
 :mover_tune_advancedoptions_plug:

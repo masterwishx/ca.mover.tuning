@@ -76,6 +76,8 @@ PRUNE_SHARES=""
 OLD_COPY_SHARES=""
 # the storage not mounted that skipIfNotMounted's notice named this run, each after a space
 UNMOUNTED_NOTICED=""
+# "pool|share" of each share createFilteredFilelist read, for missingNotice
+SHARE_POOLS=""
 # files listOldCopies listed this run, for reportTotals' notice
 OLDCOPIESLISTED=0
 # a share with more stale copies than PRUNE_MAX, or than PRUNE_FLOOR and a tenth of its recorded ones, removes none
@@ -1622,6 +1624,7 @@ createFilteredFilelist() {
     # create a file containing the list off all shareUseCache yes or prefer whith this format:
     echo "PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|MTIME|NBLINKS|INODE|FILETYPE|FILEPATH" >"$FILTERED_FILELIST"
     SHARE_SYNC_SETTINGS=""
+    SHARE_POOLS=""
     PRUNE_SHARES=""
     OLD_COPY_SHARES=""
 
@@ -1686,6 +1689,7 @@ createFilteredFilelist() {
         if [ -z "$PRIMARYSTORAGENAME" ] || [ "$SHAREUSECACHE" = "no" ]; then
             PRIMARYSTORAGENAME="user0"
         fi
+        SHARE_POOLS+="$PRIMARYSTORAGENAME|$SHARENAME"$'\n'
         # Determine secondary storage: a cache:only or cache:no share has none, whatever pool its settings kept
         SECONDARYSTORAGENAME=$(grep "shareCachePool2=" "$SHARECFG" | cut -d'=' -f 2 | tr -d '"' | tr -d '\r')
         if [ "$SHAREUSECACHE" = "only" ] || [ "$SHAREUSECACHE" = "no" ]; then
@@ -2734,13 +2738,79 @@ copyStores() {
     [ "$1" != user0 ] || COPY_STORES=(/mnt/disk[0-9] /mnt/disk[1-9][0-9])
 }
 
-# sets COPY_TOPS to each folder of copies there is, on any array disk or pool
+# sets COPY_TOPS to each folder of copies there is on the storages of secondary storage $1, or with none on any array disk or pool
 copyTops() {
     local store top
     COPY_TOPS=()
-    copyStores user0
-    while IFS= read -r store; do COPY_STORES+=("/mnt/$store"); done < <(poolNames)
+    copyStores "${1:-user0}"
+    [ -n "${1-}" ] || while IFS= read -r store; do COPY_STORES+=("/mnt/$store"); done < <(poolNames)
     for top in "${COPY_STORES[@]/%//$COPIES_DIR}"; do [ ! -d "$top" ] || [ -L "$top" ] || COPY_TOPS+=("$top"); done
+}
+
+# true when share $1 does not show the file of a synchronized copy out of it on secondary storage $2, or with none on any
+copiesMissing() {
+    local top rel
+    local -a COPY_STORES COPY_TOPS
+    copyTops "${2-}"
+    for top in "${COPY_TOPS[@]}"; do
+        [ -d "$top/$1" ] || continue
+        while IFS= read -r -d '' rel; do
+            is_there "/mnt/user/$1/$rel" || return 0
+        done < <(find "$top/$1" ! -type d ! -name "$(installTmpName copies)" -printf '%P\0' 2>/dev/null)
+    done
+    return 1
+}
+
+# true when pool $1 is removed, not mounted, or made anew since time $2, with none given false: its root is then the younger one
+poolLost() {
+    local root
+    [ "$1" != user0 ] || return 1
+    if storageGone "$1" || notMounted "$1" >/dev/null; then return 0; fi
+    root=$(stat -c %.9W "/mnt/$1" 2>/dev/null)
+    nanoStamp "$root" && nanoStamp "${2-}" && ((${root/./} > ${2/./}))
+}
+
+# sets LOST_SHARES to "secondary/share" for each share of SHARE_POOLS whose pool is lost: the one each of its lines in the
+# record names, against the birth time there, or with no line the one its settings name, with no secondary
+lostShares() {
+    local primary share pool was secondary
+    local -A origin=()
+    LOST_SHARES=()
+    [ "$SYNC_RECORD_OK" != yes ] || while IFS=$'\t' read -r share was; do
+        origin[${share#*/}]+="$was|${share%%/*}"$'\n'
+    done < <(recordOrigins)
+    while IFS='|' read -r primary share; do
+        [ -n "$share" ] || continue
+        while IFS='|' read -r pool was secondary; do
+            [ -z "$pool" ] || ! poolLost "$pool" "$was" || LOST_SHARES+=("$secondary/$share")
+        done <<<"${origin[$share]:-"$primary||"}"
+    done <<<"$SHARE_POOLS"
+}
+
+# sets LOST_SHARES to every share with copies, with no secondary, for a run that does not start for want of pools
+sharesWithCopies() {
+    local top share
+    local -a COPY_STORES COPY_TOPS
+    LOST_SHARES=()
+    copyTops
+    for top in "${COPY_TOPS[@]}"; do
+        for share in "$top"/*/; do LOST_SHARES+=("/$(basename "$share")"); done
+    done
+}
+
+# one warning that names, once each, the shares of LOST_SHARES with synchronized files missing
+missingNotice() {
+    local at share shares=""
+    local -A seen=()
+    mountpoint -q /mnt/user || return 0
+    for at in "${LOST_SHARES[@]}"; do
+        share=${at#*/}
+        if [ -z "${seen[$share]-}" ] && copiesMissing "$share" "${at%%/*}"; then seen[$share]=1 shares+=", $share"; fi
+    done
+    [ -n "$shares" ] || return 0
+    shares=${shares#, }
+    mvlogger "Warning: synchronized files are missing from $shares. If their pool is only not mounted, mount it. If it is lost, Restore in the Mover Tuning settings, or age_mover restorecopies, puts them back from their copies."
+    noticeLine "Synchronized files missing from %s: if their pool is lost, use Restore in the Mover Tuning settings" "warning" "$shares"
 }
 
 # whether a folder that leads from $1 to name $2 is a link: what is there is not below $1
@@ -3095,6 +3165,13 @@ staleGone() {
     return 1
 }
 
+# prints each share's own line of the record as "secondary/share<tab>pool|birth time": the folder its copies were synchronized from
+recordOrigins() {
+    [ ! -s "$SYNC_RECORD" ] || awk -v KEY="$SYNC_RECORD_KEY" '
+        { k = $0; sub(KEY, "", k) }
+        k ~ /^[^\/]+\/[^\/]+$/ { split($0, f, "|"); print k "\t" f[1] "|" f[2] }' "$SYNC_RECORD"
+}
+
 # removes the copy in COPIES_DIR of each recorded file gone from the pools of a share in PRUNE_SHARES, and drops the keys of
 # copies no later run needs. PRUNE_ORIGINS=yes: only those of copies synchronized from another folder of the share
 syncRecordPrune() {
@@ -3107,10 +3184,7 @@ syncRecordPrune() {
     local -A origin=() roots=() primary=() inway=()
     mapfile -t pools < <(poolNames)
     [ -s "$SYNC_RECORD" ] || shares=""
-    # a share's own line, keyed secondary/share: the pool and birth time of the folder its copies were synchronized from
-    [ -z "$shares" ] || while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(awk -v KEY="$SYNC_RECORD_KEY" '
-        { k = $0; sub(KEY, "", k) }
-        k ~ /^[^\/]+\/[^\/]+$/ { split($0, f, "|"); print k "\t" f[1] "|" f[2] }' "$SYNC_RECORD")
+    [ -z "$shares" ] || while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(recordOrigins)
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
         from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 kept=0 other="" back=yes
@@ -6133,11 +6207,15 @@ openRun() {
     if ! grep -qs 'shareCacheEnabled="yes"' $UNRAIDCFGFILE && [ "$pools" -lt 2 ]; then
         mvlogger "Fatal error: cache not enabled and less than 2 pools set up."
         noticeLine "Cache not enabled and fewer than 2 pools set up" "failure"
+        sharesWithCopies
+        missingNotice
         startRefused 4
     fi
     if ! mountpoint -q /mnt/user0 && [ "$pools" -lt 2 ]; then
         mvlogger "Fatal error: cache not present, or only cache present, and less than 2 pools set up."
         noticeLine "Cache not present, or only cache present, and fewer than 2 pools set up" "failure"
+        sharesWithCopies
+        missingNotice
         startRefused 5
     fi
 
@@ -6476,6 +6554,8 @@ reportTotals() {
             desc+=" $(translate_text "%s files not moved." "$notmoved")"
         fi
     fi
+    lostShares
+    missingNotice
     if [ "$STALEREMOVED" -gt 0 ] && [ "$TESTMODE" = yes ]; then
         mvlogger "TEST MODE: $STALEREMOVED copies on the secondary storage of files gone from the primary storage would be removed."
         infoNotice "TEST MODE: %s copies of files gone from Primary would be removed" "warning" "$STALEREMOVED"

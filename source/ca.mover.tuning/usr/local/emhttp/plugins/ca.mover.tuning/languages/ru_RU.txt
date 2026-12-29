@@ -51,12 +51,14 @@ Sync record %s not removed delete it and %s before the next run=Запись с�
 Sync record cannot be read or updated if the old pool comes back, a file you edit after this restore can be replaced=Запись синхронизации не читается или не обновляется: если старый пул вернётся, файл, изменённый после этого восстановления, может быть заменён
 Sync record cannot be read or updated set Resynchronize all Primary files to Secondary to Run once=Запись синхронизации не читается или не обновляется: установите «Повторно синхронизировать все файлы из основного хранилища во вторичное» в «Запустить один раз»
 Sync records copy on the flash drive not removed after a restart, set Resynchronize all Primary files to Secondary to Run once=Копия записи синхронизации на флеш-накопителе не удалена: после перезагрузки установите «Повторно синхронизировать все файлы из основного хранилища во вторичное» в «Запустить один раз»
+Synchronized files missing from %s if their pool is lost, use Restore in the Mover Tuning settings=Синхронизированные файлы отсутствуют в %s: если их пул потерян, используйте «Восстановить» в настройках Mover Tuning
 TEST MODE %s copies of files gone from Primary would be removed=ТЕСТОВЫЙ РЕЖИМ: были бы удалены %s копий файлов, которых нет в основном хранилище
 TEST MODE %s files and %s folders %s would be moved or synchronized in %s=ТЕСТОВЫЙ РЕЖИМ: было бы перемещено или синхронизировано файлов: %s, папок: %s (%s) за %s.
 TEST MODE %s synchronized files would be put back into their shares=ТЕСТОВЫЙ РЕЖИМ: было бы возвращено синхронизированных файлов в их общие ресурсы: %s.
 TEST MODE no files would be moved or synchronized in %s=ТЕСТОВЫЙ РЕЖИМ: за %s файлы не были бы перемещены или синхронизированы.
 The mover log has the details=Подробности в журнале mover.
 the remount was cut short, so it may not be mounted or may hide a file stop writes to the share, if zfs mount lists it at %s run zfs unmount %s, move anything in %s aside, zfs mount %s, then move it back into %s without replacing a file already there keep both copies and compare them=повторное монтирование прервано, поэтому он может быть не смонтирован или скрывать файл: остановите запись в общий ресурс, если zfs mount показывает его в %s, выполните zfs unmount %s, переместите всё из %s в другое место, выполните zfs mount %s, затем верните всё обратно в %s, не заменяя уже имеющийся там файл: сохраните обе копии и сравните их
+A move is running Try again when it has ended=Идёт перемещение. Повторите попытку, когда оно закончится.
 All community developers=Все разработчики сообщества
 Allow force mover schedule to run during a parity checkrebuild=Разрешить запуск расписания принудительного перемещения во время проверки/восстановления четности
 All plugin settings return to their defaults, including the Mover Tuning schedule, the forced move schedule and the cache watchdog, and the override settings of every share are deleted=Все настройки плагина возвращаются к значениям по умолчанию, включая расписание Mover Tuning, расписание принудительного перемещения и наблюдение за кэшем, а переопределённые настройки всех шар удаляются.
@@ -86,6 +88,7 @@ Disable Mover running on a schedule=Отключить запуск Mover по �
 disables test mode=отключает тестовый режим
 disables the plugins schedule=отключает расписание плагина
 Download=Скачать
+Each synchronized file that its share no longer shows goes back into the share from its copy, also one you deleted whose copy is still there If a pool is only not mounted, mount it instead=Каждый синхронизированный файл, которого больше нет в его общем ресурсе, вернётся туда из своей копии, в том числе удалённый вами, если его копия ещё есть. Если пул просто не смонтирован, лучше смонтируйте его.
 enable smart caching=включить умное кэширование
 Error %s cannot be read, so Mover Tuning moves nothing=Ошибка: не удаётся прочитать %s, поэтому Mover Tuning ничего не перемещает.
 Error %s cannot be read, so Mover Tuning moves nothing, and Apply cannot save these settings, which show the defaults=Ошибка: не удаётся прочитать %s, поэтому Mover Tuning ничего не перемещает, а эти настройки нельзя сохранить; показаны значения по умолчанию.
@@ -188,8 +191,14 @@ Plugin thread @ Unraid community=Тема плагина в сообществе
 Priority for disk IO=Приоритет дискового I/O
 Priority for mover process=Приоритет процесса Mover
 Move misplaced files=Переместить ошибочно размещённые файлы
+Put missing files back=Вернуть отсутствующие файлы?
+Reload the page and try again=Обновите страницу и повторите попытку.
 Remove stale copies on Secondary=Удалять устаревшие копии во вторичном хранилище
 Reset Mover Tuning to defaults=Сбросить Mover Tuning к значениям по умолчанию?
+Restore=Восстановить
+Restore did not start=Восстановление не запущено
+Restore started=Восстановление запущено
+Restore synchronized files=Восстановить синхронизированные файлы
 Resume=Продолжить
 Resynchronize all Primary files to Secondary=Повторно синхронизировать все файлы из основного хранилища во вторичное
 Rsync=Rsync
@@ -218,7 +227,9 @@ Sync files that are smaller than this size In MiB=Синхронизироват
 Synchronize Primary files to Secondary=Синхронизировать файлы основного с вторичным
 Test Mode - no files will be movedsynced by Mover Tuning the original Mover can still run, see help=Тестовый режим — Mover Tuning не будет перемещать/синхронизировать файлы (оригинальный Mover всё равно может запуститься, см. справку).
 Test Mode dry run=Тестовый режим (пробный запуск)
+Test Mode is on nothing goes back, and the mover log says what would=Включён тестовый режим: ничего не возвращается, а в журнале mover указано, что было бы возвращено.
 Thank you for using this plugin=Спасибо за использование этого плагина.
+The mover log, if it is on, says what was put back, and so does a notification, if the Notify setting sends one=Что было возвращено, указано в журнале mover, если он включён, и в уведомлении, если настройка уведомлений его отправляет.
 The saved freeing threshold is %1, above the moving threshold of %2 The mover starts at %2 and stops at %1, so nothing is moved while the pool sits between them This page now shows %3, and saving will store that=Сохранённый порог освобождения — %1, выше порога перемещения %2. Mover запускается при %2 и останавливается при %1, поэтому ничего не перемещается, пока пул находится между ними. Эта страница показывает %3, и сохранение установит это значение.
 The saved Move All threshold is %1, at or below the moving threshold of %2 Once the pool is above %1, everything on cacheyes shares moves, skip list and filters ignored This page now shows %3, and saving will store that=Сохранённый порог перемещения всех — %1, на уровне или ниже порога перемещения %2. Как только пул превышает %1, всё на cache:yes перемещается, список пропусков и фильтры игнорируются. Эта страница показывает %3, и сохранение установит это значение.
 The global Move All threshold of %1 is at or below the moving threshold of this share, %2, so everything on this share moves from %1=Глобальный порог «Переместить всё» %1 не выше порога перемещения этой шары (%2), поэтому всё на этой шаре перемещается начиная с %1.
@@ -512,6 +523,10 @@ Youre welcome 😊 Thanks for using=Пожалуйста! 😊 Спасибо, �
 > Хранит во вторичном хранилище копию файлов, которые остаются в основном хранилище в шарах cache:yes; если вторичное хранилище — массив, копия защищена четностью. Запуск копирует файлы, изменённые после их последней копии или ещё не имеющие её, в пределах максимального размера синхронизации и фильтров исключения и разреженности.
 >
 > Копии хранятся вне шары, в папке .mover_tuning_copies на своём диске или пуле. Они не являются резервными: файл, удалённый в основном хранилище, может потерять и свою копию (<strong>Удалять устаревшие копии во вторичном хранилище</strong> на странице настроек Mover Tuning). Подробнее в <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+:end
+
+:mover_tune_restorecopies_plug:
+> Возвращает в общий ресурс из копии каждый синхронизированный файл, которого там больше нет, например после потери пула. Файлы не заменяются. Если пул просто не смонтирован, лучше смонтируйте его. Подробнее в <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#restore" target="_blank" rel="noopener noreferrer">README</a>.
 :end
 
 :mover_tune_advancedoptions_plug:
