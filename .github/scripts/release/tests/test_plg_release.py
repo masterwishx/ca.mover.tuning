@@ -891,7 +891,7 @@ def test_heading_suffix_is_escaped_in_the_manifest(tmp_path):
 
 
 def test_decide_restarts_the_other_channels_waiting_release(tmp_path, decide_repo):
-    """A push to one branch can cancel the other branch's queued release run; the push's run starts it again."""
+    """A push to one branch starts a release run for the other branch's merged release PR that has no release yet."""
     repo, merged = decide_repo
     _git(repo, "tag", "2026.09.26", "HEAD")
     _git(repo, "switch", "-q", "-c", "beta", "HEAD~2")

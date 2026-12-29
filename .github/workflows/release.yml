@@ -28,6 +28,8 @@ permissions:
 concurrency:
   group: release
   cancel-in-progress: false
+  # both channels queue here: the default keeps one pending run and would drop the other channel's
+  queue: max
 
 env:
   PLG: plugins/ca.mover.tuning.plg
@@ -123,8 +125,8 @@ jobs:
           if [ "$mode" = release ] || [ "${GITHUB_EVENT_NAME:-}" = push ]; then
             other_pr=$(due "$other" "$other_branch" "origin/$other_branch")
           fi
-          # Both branches share one queue, so this push may have cancelled the other channel's waiting release:
-          # start it again. Only from pushes, so two stuck channels cannot keep starting runs for each other.
+          # The other channel's merged release still lacks its cut, as after a failed or cancelled run: start one, which only
+          # refreshes the PR if a queued run cuts it first. Only from pushes, so two stuck channels cannot keep starting runs.
           if [ -n "$other_pr" ] && [ "${GITHUB_EVENT_NAME:-}" = push ]; then
             GH_TOKEN="$DISPATCH_TOKEN" gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$other_branch" -f mode=auto
             echo "::notice::#$other_pr is merged into $other_branch without a release yet: started a Release run for it"

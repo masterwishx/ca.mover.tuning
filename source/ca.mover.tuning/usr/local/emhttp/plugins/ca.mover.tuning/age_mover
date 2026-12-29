@@ -4360,8 +4360,8 @@ towardShownPool() {
 # its file rows; installNoReplace moves them with rsync
 ontoShownPool() { towardShownPool && [ "$FILETYPE" = f ]; }
 
-# the share's storage a towardShownPool row goes to, as its log lines and notice name it
-rowTarget() { if [ "$ACTION" = "move unattended to secondary" ]; then echo secondary; else echo primary; fi; }
+# the share's storage the row goes to, as its log lines and notice name it
+rowTarget() { if [[ "$ACTION" == *" to secondary" || "$ACTION" == *" from primary" ]]; then echo secondary; else echo primary; fi; }
 
 # a row Unraid's move takes: a sync, a row with a MOVE_SKIPS (onto the primary through installNoReplace) and a misplaced row go
 # to rsync, as move goes only between a share's own pool and the array, and a file elsewhere stays
@@ -5721,7 +5721,7 @@ processTheMoves() {
                             copyWatchStart rsync "${present[@]}"
                             if ontoShownPool; then
                                 installNoReplace || rc=$?
-                            elif towardShownPool && presentHeld; then
+                            elif presentHeld; then
                                 rc=1
                             else
                                 # one quoted token per argv element, like SYNCED_FILES above: [*] joins the
@@ -5767,7 +5767,7 @@ processTheMoves() {
                     [ -z "${GONE_BEFORE[$f]}" ] || mvlogger "TEST MODE: Gone from the source before its turn: $(qp "${f//\/.\//\/}")"
                 done
             fi
-            if [ "$TESTMODE" = "yes" ] && ! byUnraidMove && towardShownPool && presentHeld; then
+            if [ "$TESTMODE" = "yes" ] && ! byUnraidMove && presentHeld; then
                 arrived=0
                 for f in "${present[@]}"; do
                     rel=${f#"$SOURCE/./"}
@@ -5815,7 +5815,7 @@ processTheMoves() {
                     if [ -n "${GONE_BEFORE[$f]}" ]; then
                         reason="Gone from the source before its turn"
                     # Unraid's move takes its own way there
-                    elif ! byUnraidMove && towardShownPool && placeHeld "$rel"; then
+                    elif ! byUnraidMove && placeHeld "$rel"; then
                         reason=$(heldReason)
                     elif ! is_there "$DESTINATION/$rel"; then
                         reason="Did not arrive"
