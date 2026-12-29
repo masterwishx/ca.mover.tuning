@@ -21,9 +21,10 @@ copied() {
     for p; do mk cache "$p" && copy_of "$p" && line_of "$p" >>"$SYNC_RECORD" && take_out "$p"; done
 }
 take_out() { mkdir -p "/mnt/user0/$OUT/${1%/*}" && mv "/mnt/user0/$1" "/mnt/user0/$OUT/$1"; }
-# prune [origin]: a run of the listed rows that checks share sh for stale copies
+# prune [birth time]: a run of the listed rows that checks share sh for stale copies, synchronized from its folder there now, or
+# from one of that time on a pool since replaced
 prune() {
-    grep -q '[|][|]user0/sh$' "$SYNC_RECORD" || printf 'cache|%s||user0/sh\n' "${1:-$(stat -c %.9W /mnt/cache/sh)}" >>"$SYNC_RECORD"
+    grep -q '[|]user0/sh$' "$SYNC_RECORD" || printf 'cache|%s|%s|user0/sh\n' "${1:-$(stat -c %.9W /mnt/cache/sh)}" "${1:-$(stat -c %.9W /mnt/cache)}" >>"$SYNC_RECORD"
     PRUNE_SHARES='cache|user0|sh' SYNC_RECORD_OK=yes
     run_moves
 }

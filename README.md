@@ -119,7 +119,7 @@ If an error occurs while copying a file, the partial file, if present, is delete
 
 ### Stale copies
 
-When a synchronized file is deleted or renamed on Primary, a later run removes its copy from `.mover_tuning_copies` (**Remove stale copies on Secondary**). The folders on Secondary that this leaves empty go too, all but the share's own.
+When a synchronized file is deleted or renamed on Primary, a later run removes its copy from `.mover_tuning_copies` (**Remove stale copies on Secondary**), also when its share is deleted or no longer synchronizes. The copy of a file that something else moved off Primary, as Unraid's own mover does, goes too, whatever their number. The folders on Secondary that this leaves empty go too, all but the share's own.
 
 A run never removes a copy the share shows, as one an older version left there. While its file is on Primary, the run takes the copy out of the share. Otherwise it leaves the copy as the share's file: the log names at most 100 of these a run, and later runs name the rest. A notice counts those that did not change since their sync: delete those of files you deleted or renamed. One that changed may be a new file you saved at that name.
 
@@ -127,13 +127,15 @@ When the share shows something else in the copy's place (a folder at its file's 
 
 These copies are kept too:
 
-- a copy whose file is still on another mounted pool, or on the array when Secondary is a pool;
+- a copy whose file is on another mounted pool, or on the array when Secondary is a pool, while its share synchronizes;
 - a copy whose file cannot be checked, as on a failing pool, until a later run can check it;
-- every copy of a share none of whose synchronized files is left on Primary, as when another pool replaced its Primary;
+- every copy of a share none of whose synchronized files is left on Primary, when the run cannot tell that its pool is still the one they were synchronized from;
 - every copy of a share when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still in `.mover_tuning_copies`;
-- every copy of a share whose Synchronize is turned off, until it is turned on again; nothing is logged for these.
+- every copy of files gone from a pool whose `lost+found` folder holds something, as a repair of its file system may have put them there;
+- a copy whose file is still on Primary when its share no longer synchronizes there (Synchronize is turned off, the share has another Secondary, or it stays on its pool): it goes once its file is moved or deleted, and each run's log counts these;
+- every copy of a share that is deleted or no longer synchronizes there, when the run cannot tell that its pool is still the one they were synchronized from. Each run's log says so.
 
-For the second, third and fourth, the log and a notice say so. For the fourth, setting **Remove stale copies on Secondary** to **Run once** removes them. While a pool or the array a share uses is not mounted, or its folder on Primary is missing, no copy of that share is removed.
+For the second to the fifth, the log and a notice say so. For the fourth, fifth and sixth, setting **Remove stale copies on Secondary** to **Run once** removes them. While a pool or the array a share uses is not mounted, or a share's settings cannot be read, no copy of that share is removed.
 
 **Run once** goes back to **Yes** after the run, even one that skipped some shares: set it again for those. Test Mode, a fatal error or a stop before the copies are removed leaves it set, as does a run that cannot read the sync record, cannot update it before it has gone through the copies, or cannot remove its copy on the flash drive. If the setting cannot be written back, it stays set and the log says so.
 

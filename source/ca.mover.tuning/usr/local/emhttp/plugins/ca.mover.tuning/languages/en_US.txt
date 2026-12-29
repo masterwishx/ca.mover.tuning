@@ -548,8 +548,8 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_removestalecopies_plug:
-<p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its copy on Secondary. It never removes one the share shows.</p>
-<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a fatal error or a stop before all are removed leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
+<p>When a synchronized file is deleted or renamed on Primary, a later run removes its copy on Secondary. It never removes one the share shows.</p>
+<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, and the copies of shares that no longer synchronize, then goes back to <strong>Yes</strong>. Test Mode, a fatal error or a stop before all are removed leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 
 :mover_tune_moveroverride_plug:

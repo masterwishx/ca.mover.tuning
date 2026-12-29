@@ -555,8 +555,8 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_removestalecopies_plug:
-<p>Quand un fichier d’une part qui se synchronise est supprimé ou renommé sur le Primaire, une exécution suivante supprime sa copie sur le Secondaire. Elle ne supprime jamais une copie visible dans la part.</p>
-<p><strong>Oui</strong> garde les copies d’une part, avec un avertissement, quand plus de 100 de ses fichiers synchronisés, ou plus de 10 et plus d’un dixième d’entre eux, ont disparu d’un coup. <strong>Exécuter une fois</strong> supprime aussi celles-ci, puis revient à <strong>Oui</strong>. Le mode test, une erreur fatale ou un arrêt avant la fin des suppressions le laisse inchangé, et un problème de registre de synchronisation, signalé par un avertissement dans le journal, peut aussi le laisser inchangé. <strong>Non</strong> n’en supprime aucune.</p>
+<p>Quand un fichier synchronisé est supprimé ou renommé sur le Primaire, une exécution suivante supprime sa copie sur le Secondaire. Elle ne supprime jamais une copie visible dans la part.</p>
+<p><strong>Oui</strong> garde les copies d’une part, avec un avertissement, quand plus de 100 de ses fichiers synchronisés, ou plus de 10 et plus d’un dixième d’entre eux, ont disparu d’un coup. <strong>Exécuter une fois</strong> supprime aussi celles-ci, ainsi que les copies des parts qui ne se synchronisent plus, puis revient à <strong>Oui</strong>. Le mode test, une erreur fatale ou un arrêt avant la fin des suppressions le laisse inchangé, et un problème de registre de synchronisation, signalé par un avertissement dans le journal, peut aussi le laisser inchangé. <strong>Non</strong> n’en supprime aucune.</p>
 :end
 
 :mover_tune_moveroverride_plug:

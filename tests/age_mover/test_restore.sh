@@ -5,24 +5,9 @@
 . "$(dirname "$0")/lib.sh"
 . "$HERE/record_lib.sh"
 . "$HERE/copies_lib.sh"
-unraid_paths
-printf '#!/bin/bash\n:\n' >"$T/bin/logger" && chmod 755 "$T/bin/logger"
-echo 'version="7.2.0"' >/etc/unraid-version
-export MOVER_RUN_METHOD=cron
-SYNC_RECORD=$(sed -n 's/^SYNC_RECORD="\(.*\)"$/\1/p' "$AM")
+. "$HERE/run_lib.sh"
 DAY='2024-05-06 07:08:09.123456789'
 
-# lost <case> [key value]...: share sh, whose pool was removed from the server: the shares show what disk1 holds
-lost() {
-    share "$1" yes loggingFolder "$T/logs" "${@:2}"
-    rm -rf /mnt/cache /mnt/user /boot/config/pools/*.cfg /boot/ca.mover.tuning "$T/logs" "${SYNC_RECORD%/*}" "$NOTIFY_LOG" "$NOTIFY_LOG.links" \
-        /var/run/moversoft.stop
-    together
-    mkdir -m 700 "${SYNC_RECORD%/*}"
-    mkdir -p /mnt/disk1/sh
-    shown_from disk1
-    echo /mnt/user >>"$T/mounts"
-}
 # out_of <disk> <share/path>...: a synchronized copy out of its share there, which holds its own name, and its record line
 out_of() {
     local on=$1 p at
@@ -252,7 +237,6 @@ run_again() {
     check "the run exited 0" 0 "$?"
     cat "$T/out" >"$MOVER_LOG"
 }
-KEEP='synchronizeCache yes movingThreshold 95 freeingThreshold 95'
 
 # shellcheck disable=SC2086 # KEEP is key and value pairs
 lost "a run with a new pool of the same name then leaves what went back in the share" $KEEP
@@ -413,14 +397,6 @@ restore
 rm "$T/bin/mkdir" && hash -r
 check "its owner and mode" "99:100 2770" "$(stat -c '%u:%g %a' /mnt/disk1/sh/d)"
 
-# started [exit status] [apart]: a run as the shares are, its log in MOVER_LOG and its notices in NOTIFY_LOG; apart: no array
-started() {
-    rm -rf "$NOTIFY_LOG" /mnt/user0
-    [ "${2-}" = apart ] || ln -s disk1 /mnt/user0
-    (cd "$T/cwd" && exec bash "$AM" start) >"$T/out" 2>"$T/err"
-    check "the run exited ${1:-0}" "${1:-0}" "$?"
-    cat "$T/out" >"$MOVER_LOG"
-}
 # missing <shares>, or none: what a run says of the shares with synchronized files missing, in its log and its notice
 missing() {
     local line="Synchronized files missing from $1: if their pool is lost, use Restore in the Mover Tuning settings"
@@ -433,15 +409,6 @@ missing() {
     fi
 }
 
-# synced <case> [key value]...: share sh, its two files synchronized from the pool by a real run, their copies out of the share
-synced() {
-    lost "$@"
-    : >/boot/config/pools/cache.cfg
-    mk cache sh/a.txt sh/b.txt
-    rm /mnt/user && shown_from cache
-    started
-    check "both copies are out of the share" "a.txt b.txt" "$(tree "disk1/$OUT/sh" | paste -sd' ')"
-}
 # pool_lost: the pool's files are gone, and the shares show what disk1 holds
 pool_lost() { rm -rf /mnt/cache /mnt/user && shown_from disk1; }
 
@@ -467,6 +434,23 @@ done
 lost "the record is lost with the pool: the share's settings name it"
 out_of disk1 sh/a.txt
 rm "$SYNC_RECORD"
+started
+missing sh
+
+# shellcheck disable=SC2086
+synced "a pool made anew that zfs receive gave the share's own folder: the copies of files not in it go back into the share, which misses none" $KEEP
+rm /mnt/cache/sh/a.txt
+# shellcheck disable=SC2016
+standin stat '[ "$*" != "-c %.9W /mnt/cache" ] || { echo 9000000000.000000000; exit; }'
+started
+missing none
+check "the share's folder on the array" a.txt "$(tree disk1/sh)"
+
+# shellcheck disable=SC2086
+synced "the pool is another, older one given its name: the share is named" $KEEP
+rm -r /mnt/cache && mkdir /mnt/cache
+# shellcheck disable=SC2016
+standin stat '[ "$*" != "-c %.9W /mnt/cache" ] || { echo 1000000000.000000000; exit; }'
 started
 missing sh
 

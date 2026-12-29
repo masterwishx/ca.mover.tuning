@@ -547,8 +547,8 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_removestalecopies_plug:
-<p>Wird eine Datei einer synchronisierenden Freigabe auf dem Primärspeicher gelöscht oder umbenannt, entfernt ein späterer Lauf ihre Kopie auf dem Sekundärspeicher. Eine Kopie, die in der Freigabe sichtbar ist, entfernt er nie.</p>
-<p><strong>Ja</strong> behält die Kopien einer Freigabe, mit einer Warnung, wenn auf einmal mehr als 100 ihrer synchronisierten Dateien, oder mehr als 10 und über ein Zehntel davon, fehlen. <strong>Einmal ausführen</strong> entfernt auch diese und steht dann wieder auf <strong>Ja</strong>. Testmodus, ein schwerwiegender Fehler oder ein Stopp, bevor alle entfernt sind, lässt die Einstellung unverändert, ebenso kann es ein Problem mit der Synchronisationsaufzeichnung, vor dem das Protokoll warnt. <strong>Nein</strong> entfernt keine.</p>
+<p>Wird eine synchronisierte Datei auf dem Primärspeicher gelöscht oder umbenannt, entfernt ein späterer Lauf ihre Kopie auf dem Sekundärspeicher. Eine Kopie, die in der Freigabe sichtbar ist, entfernt er nie.</p>
+<p><strong>Ja</strong> behält die Kopien einer Freigabe, mit einer Warnung, wenn auf einmal mehr als 100 ihrer synchronisierten Dateien, oder mehr als 10 und über ein Zehntel davon, fehlen. <strong>Einmal ausführen</strong> entfernt auch diese und die Kopien von Freigaben, die nicht mehr synchronisieren, und steht dann wieder auf <strong>Ja</strong>. Testmodus, ein schwerwiegender Fehler oder ein Stopp, bevor alle entfernt sind, lässt die Einstellung unverändert, ebenso kann es ein Problem mit der Synchronisationsaufzeichnung, vor dem das Protokoll warnt. <strong>Nein</strong> entfernt keine.</p>
 :end
 
 :mover_tune_moveroverride_plug:

@@ -72,6 +72,8 @@ RESTORED_KEY=".restored/"
 SYNC_RECORD_OK=""
 # "pool|secondary|share" of each share that synchronizes this run, whose stale copies syncRecordPrune removes
 PRUNE_SHARES=""
+# "secondary|share" of each share this run read whose storages are mounted, with "none" for one that does not synchronize
+READ_SHARES=""
 # "pool|secondary|share" of each cache:yes share that synchronized before (a lastCacheSync), for listOldCopies
 OLD_COPY_SHARES=""
 # the storage not mounted that skipIfNotMounted's notice named this run, each after a space
@@ -1625,7 +1627,7 @@ createFilteredFilelist() {
     echo "PRIMARYSTORAGENAME|SECONDARYSTORAGENAME|SHARENAME|SHAREUSECACHE|MODIFYTIME|PRIMARYSIZETHRESH|POOLUSED|FILESIZE|MTIME|NBLINKS|INODE|FILETYPE|FILEPATH" >"$FILTERED_FILELIST"
     SHARE_SYNC_SETTINGS=""
     SHARE_POOLS=""
-    PRUNE_SHARES=""
+    PRUNE_SHARES="" READ_SHARES=""
     OLD_COPY_SHARES=""
 
     for SHARECFG in "$CFGPATH"/*.cfg; do
@@ -1710,6 +1712,9 @@ createFilteredFilelist() {
             continue # Move to the next iteration of the loop
         fi
         skipIfNotMounted "$PRIMARYSTORAGENAME" "$SECONDARYSTORAGENAME" && continue
+        if [ "$SHAREUSECACHE" = yes ] && [ "$SYNCHRONIZECACHE" = yes ]; then READ_SHARES+="$SECONDARYSTORAGENAME|$SHARENAME"$'\n'; else
+            READ_SHARES+="none|$SHARENAME"$'\n'
+        fi
 
         pool_usage "$PRIMARYSTORAGENAME"
 
@@ -2511,6 +2516,8 @@ syncRecordMoving() {
     for rel; do
         [ -n "${MOVED-}" ] || ! unraidMoveLeaves "$rel" || continue
         for key in "$from/$rel" "${DESTINATION#/mnt/}/$rel"; do
+            # no move takes a misplaced file's copy out of COPIES_DIR: its key stays, for syncRecordPrune to remove it by
+            [ "$ACTION" != "move unattended to primary" ] || ! copyOn "${key%%/*}" "$rel" "$COPIES_DIR" || continue
             if [ "$TESTMODE" = yes ]; then VIEW_DROPPED[$key]=1 TEST_SYNCED[$key]=""; else lines+=$'\n'"-$key"; fi
         done
         [ -z "$sent" ] || SENT[$rel]=$(stat -c '%s|%Y' -- "$SOURCE/$rel" 2>/dev/null)
@@ -2594,6 +2601,8 @@ syncRecordForget() {
 syncRecordLost() {
     local key said
     while IFS= read -r key; do
+        # a share's own line names no copy
+        [[ "$key" == */*/* ]] || continue
         if [ ! -d "/mnt/${key%%/*}" ] || is_there "/mnt/$key" || copyOn "${key%%/*}" "${key#*/}" "$COPIES_DIR"; then continue; fi
         # is_there is false also for a copy stat cannot read: only stat's error tells a missing copy
         syncRecordGone "${key#*/}" "/mnt/${key%%/*}"
@@ -2761,29 +2770,42 @@ copiesMissing() {
     return 1
 }
 
-# true when pool $1 is removed, not mounted, or made anew since time $2, with none given false: its root is then the younger one
-poolLost() {
+# the birth time of pool $1's root, which a pool made anew does not share; none when its file system gives none
+rootBorn() {
     local root
-    [ "$1" != user0 ] || return 1
-    if storageGone "$1" || notMounted "$1" >/dev/null; then return 0; fi
     root=$(stat -c %.9W "/mnt/$1" 2>/dev/null)
-    nanoStamp "$root" && nanoStamp "${2-}" && ((${root/./} > ${2/./}))
+    ! nanoStamp "$root" || echo "$root"
+}
+
+# 0 when the pool of origin $1 (recordOrigins) is removed, not mounted, or another one of its name; 1 when it is the same one,
+# by its root or, when its time then or now is not known, its folder of share $2; 2 when no birth time tells
+poolLost() {
+    local pool born first root
+    IFS='|' read -r pool born first <<<"$1"
+    [ "$pool" != user0 ] || return 2
+    if storageGone "$pool" || notMounted "$pool" >/dev/null; then return 0; fi
+    nanoStamp "$born" || return 2
+    root=$(rootBorn "$pool")
+    # the root first: zfs receive keeps the folder's time, also for a pool made anew from an older snapshot
+    if [ -n "$root" ] && [ -n "$first" ]; then [ "$root" != "$first" ]; return; fi
+    [ "$born" != "$(stat -c %.9W -- "/mnt/$pool/$2" 2>/dev/null)" ] || return 1
+    { [ -n "$root" ] && ((${root/./} > ${born/./})); } || return 2
 }
 
 # sets LOST_SHARES to "secondary/share" for each share of SHARE_POOLS whose pool is lost: the one each of its lines in the
 # record names, against the birth time there, or with no line the one its settings name, with no secondary
 lostShares() {
-    local primary share pool was secondary
+    local primary share was
     local -A origin=()
     LOST_SHARES=()
     [ "$SYNC_RECORD_OK" != yes ] || while IFS=$'\t' read -r share was; do
-        origin[${share#*/}]+="$was|${share%%/*}"$'\n'
+        origin[${share#*/}]+="${share%%/*}|$was"$'\n'
     done < <(recordOrigins)
     while IFS='|' read -r primary share; do
         [ -n "$share" ] || continue
-        while IFS='|' read -r pool was secondary; do
-            [ -z "$pool" ] || ! poolLost "$pool" "$was" || LOST_SHARES+=("$secondary/$share")
-        done <<<"${origin[$share]:-"$primary||"}"
+        while IFS= read -r was; do
+            [ -z "$was" ] || ! poolLost "${was#*|}" "$share" || LOST_SHARES+=("${was%%|*}/$share")
+        done <<<"${origin[$share]:-"|$primary||"}"
     done <<<"$SHARE_POOLS"
 }
 
@@ -3151,10 +3173,10 @@ syncRecordPaths() {
         index(k, P) == 1 { print substr($0, 1, length($0) - length(k) - 1) "\t" substr(k, length(P) + 1) }' "$SYNC_RECORD"
 }
 
-# whether syncRecordPrune's file $path is still gone from its share's pools, right before its copy $1 is acted on; a file that
-# cannot be checked is logged and counted
+# whether syncRecordPrune's file $path is still gone from the storages where it keeps its copy, right before its copy $1 is
+# acted on; a file that cannot be checked is logged and counted
 staleGone() {
-    syncRecordGone "$path" "$from" "${stores[@]}"
+    syncRecordGone "$path" "${keepers[@]}"
     case $? in
     0) return ;;
     2)
@@ -3165,33 +3187,82 @@ staleGone() {
     return 1
 }
 
-# prints each share's own line of the record as "secondary/share<tab>pool|birth time": the folder its copies were synchronized from
+# whether syncRecordPrune's file $path, of the size|mtime $1 its copy was synchronized with, is on another storage of its share
+# than the primary
+staleMoved() {
+    local at
+    for at in "$root" "${stores[@]}"; do
+        ! is_file "$at/$path" || [ "$(stat -c '%s|%Y' -- "$at/$path" 2>/dev/null)" != "$1" ] || return 0
+    done
+    return 1
+}
+
+# adds to syncRecordPrune's shares each other one the record's lines name, in unlisted: "folder" for one that synchronizes there
+# with its folder gone from the primary, "off" for one that does not, or is deleted. One this run could not read, or with a
+# storage not mounted, stays out, as does each in the run before Unraid's move
+pruneOthers() {
+    local at secondary share
+    if [ -n "${PRUNE_ORIGINS-}" ] || syncedPass; then return 0; fi
+    for at in "${!origin[@]}"; do
+        secondary=${at%%/*} share=${at#*/}
+        [[ "$PRUNE_SHARES"$'\n' != *"|$secondary|$share"$'\n'* ]] || continue
+        case $'\n'$READ_SHARES in
+        *$'\n'"$secondary|$share"$'\n'*) unlisted[$at]=folder ;;
+        *"|$share"$'\n'*) unlisted[$at]=off ;;
+        *) [ ! -e "$CFGPATH/$share.cfg" ] || continue; unlisted[$at]=off ;;
+        esac
+        shares+=$'\n'"${origin[$at]%%|*}|$secondary|$share"
+    done
+}
+
+# prints each share's own line of the record as "secondary/share<tab>pool|birth time|its root's": the folder its copies were
+# synchronized from
 recordOrigins() {
     [ ! -s "$SYNC_RECORD" ] || awk -v KEY="$SYNC_RECORD_KEY" '
         { k = $0; sub(KEY, "", k) }
-        k ~ /^[^\/]+\/[^\/]+$/ { split($0, f, "|"); print k "\t" f[1] "|" f[2] }' "$SYNC_RECORD"
+        k ~ /^[^\/]+\/[^\/]+$/ { split($0, f, "|"); print k "\t" f[1] "|" f[2] "|" f[3] }' "$SYNC_RECORD"
 }
 
-# removes the copy in COPIES_DIR of each recorded file gone from the pools of a share in PRUNE_SHARES, and drops the keys of
-# copies no later run needs. PRUNE_ORIGINS=yes: only those of copies synchronized from another folder of the share
+# removes the copy in COPIES_DIR of each recorded file gone from the pools of a share in PRUNE_SHARES or pruneOthers, and drops
+# the keys of copies no later run needs. PRUNE_ORIGINS=yes: only those of copies synchronized from another folder of the share
 syncRecordPrune() {
     local pool secondary share from root entries left kept born was other entry path target n said store
-    local mounted at x zfs_pools unread base back rc named=0 unnamed=0
+    local mounted at x zfs_pools unread base back rc named=0 unnamed=0 same lost off what add line
     local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
-    local -a stale shows gone stores hidden shown moved pools inside=()
+    local -a stale shows gone stores keepers hidden shown moved pools inside=() away unused
     # for copiesLeave: primary, each secondary/share's folder on its primary, and inway, "secondary/share/path" of each copy
     # in inside that the share does not show, with its file gone
-    local -A origin=() roots=() primary=() inway=()
+    local -A origin=() roots=() primary=() inway=() unlisted=() kind
     mapfile -t pools < <(poolNames)
     [ -s "$SYNC_RECORD" ] || shares=""
-    [ -z "$shares" ] || while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(recordOrigins)
+    while IFS=$'\t' read -r at was; do origin[$at]=$was; done < <(recordOrigins)
+    pruneOthers
     while IFS='|' read -r pool secondary share; do
         [ -n "$share" ] || continue
         from=/mnt/$pool/$share root=/mnt/$secondary/$share entries=0 left=0 kept=0 other="" back=yes
-        stale=() shows=() gone=() stores=() hidden=() shown=() moved=() roots=() zfs_pools="" unread=""
-        primary[$secondary/$share]=$from
-        # a secondary not mounted: the keys of its stale copies wait for it
-        [ -d "$root" ] || continue
+        stale=() shows=() gone=() stores=() hidden=() shown=() moved=() roots=() zfs_pools="" unread="" away=() unused=() kind=()
+        primary[$secondary/$share]=$from off=${unlisted[$secondary/$share]-}
+        was=${TEST_ORIGIN[$secondary/$share]-${origin[$secondary/$share]-}}
+        # a file gone from the pool the record names was deleted or moved, not lost with it, also when its share's folder went
+        same="" lost=""
+        if [ "${was%%|*}" = "$pool" ]; then
+            poolLost "$was" "$share"
+            case $? in 0) lost=yes ;; 1) same=yes ;; esac
+        fi
+        # a secondary not mounted: the keys of its stale copies wait for it. A deleted share has no folder there
+        if [ -n "$off" ]; then
+            if storageGone "$secondary" || notMounted "$secondary" >/dev/null; then continue; fi
+            if [ -z "$same" ]; then
+                copyTops "$secondary"
+                for at in "${COPY_TOPS[@]}"; do
+                    [ -d "$at/$share" ] || continue
+                    mvlogger "[$share] its synchronized copies on $secondary are kept: this run cannot tell that $(qp "/mnt/$pool") is there and still the pool they were synchronized from"
+                    break
+                done
+                continue
+            fi
+            [ "$off" = off ] || off=""
+        elif [ ! -d "$root" ]; then continue; fi
         # the share's folders on its other pools, and on the array when the secondary is a pool: a file there is not stale.
         # No -d test: a folder stat cannot read stays in, for syncRecordGone to keep the copies of its files
         roots[$pool]=1
@@ -3200,6 +3271,9 @@ syncRecordPrune() {
             stores+=("/mnt/$store/$share")
             if [ "$store" != user0 ]; then roots[$store]=1; else for x in /mnt/disk[0-9]*; do [ ! -d "$x" ] || roots[${x#/mnt/}]=1; done; fi
         done
+        # a file there keeps its copy, while its share synchronizes
+        keepers=("$from")
+        [ -n "$off" ] || keepers+=("${stores[@]}")
         for x in "${!roots[@]}"; do
             if ! pool_fstype "$x"; then unread=yes; elif [ "$POOLFSTYPE" = zfs ]; then zfs_pools+=" $x"; fi
         done
@@ -3226,7 +3300,6 @@ syncRecordPrune() {
         # another folder than its copies' (another pool, one replaced) or none recorded: the copy may be its file's only
         # one. One stat cannot read: the line waits
         born=$(stat -c %.9W -- "$from" 2>/dev/null) || born=""
-        was=${TEST_ORIGIN[$secondary/$share]-${origin[$secondary/$share]-}}
         # with no birth time (stat says 0, as on ReiserFS), nothing tells this folder from one made anew on its pool: the
         # share's copies and keys stay. A line naming another pool still has the keys of its copies go, below
         if [ -n "$born" ] && ! nanoStamp "$born" && { [ -z "$was" ] || [ "${was%%|*}" = "$pool" ]; }; then
@@ -3234,7 +3307,7 @@ syncRecordPrune() {
                 mvlogger "Warning: [$share] its copies on $secondary are kept, as the file system of $(qp "$from") gives no birth time to tell it from a folder made anew"
             continue
         fi
-        [ -z "$born" ] || [ "$was" = "$pool|$born" ] || other=yes
+        [ -z "$born" ] || [ -n "$same" ] || { [ -z "$lost" ] && [ "${was%|*}" = "$pool|$born" ]; } || other=yes
         [ -n "$other" ] || [ -z "${PRUNE_ORIGINS-}" ] || continue
         if [ -n "$zfs_failed" ] && [ -n "$zfs_pools" ] && { [ -z "$other" ] || [ -z "$was${PRUNE_ORIGINS-}" ]; }; then
             mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list the datasets of${zfs_pools} to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
@@ -3265,16 +3338,19 @@ syncRecordPrune() {
             fi
             if is_file "$from/$path"; then
                 left=$((left + 1))
-                ! is_file "$root/$path" || inside+=("$secondary/$share"$'\t'"$entry"$'\t'"$path")
+                if [ -n "$off" ]; then ! copyOn "$secondary" "$share/$path" "$COPIES_DIR" || unused+=("$path")
+                elif is_file "$root/$path"; then inside+=("$secondary/$share"$'\t'"$entry"$'\t'"$path"); fi
                 continue
             fi
             # a folder in its place shows that the pool is there, as a file left would
             [ ! -d "$from/$path" ] || left=$((left + 1))
             ! zfsHidden "/$share/$path" || continue
-            for store in "${stores[@]}"; do
+            for store in "${keepers[@]:1}"; do
                 if is_file "$store/$path"; then continue 2; fi
             done
-            if copyOn "$secondary" "$share/$path" "$COPIES_DIR"; then stale+=("$path")
+            if copyOn "$secondary" "$share/$path" "$COPIES_DIR"; then
+                if [ -n "$same" ] && staleMoved "${entry%%.*}"; then away+=("$path") kind[$path]=${entry%%.*}; else stale+=("$path"); fi
+            elif [ -n "$off" ] && is_file "$root/$path"; then :
             elif ! is_file "$root/$path"; then gone+=("$path")
             # in the way of what the share shows in its place: out of the share, for a later run to remove
             elif shareHides "$share/$path"; then
@@ -3292,32 +3368,47 @@ syncRecordPrune() {
         # flash drive's copy goes before: a key a restart brought back could have the prune remove a file moved since
         if [ -n "$other" ] && [ "$TESTMODE" = yes ]; then
             for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1 TEST_SYNCED[$secondary/$share/$path]=""; done
-            TEST_ORIGIN[$secondary/$share]="$pool|$born"
+            TEST_ORIGIN[$secondary/$share]="$pool|$born|$(rootBorn "$pool")"
         elif [ -n "$other" ] && [ -n "$back" ] && { [ "${#moved[@]}" = 0 ] || syncRecordPruneUnsave; }; then
             # a stop leaves the line as it was: the next run finds the keys left from it
             for path in "${moved[@]}"; do
                 ! softStopAsked || return 0
                 syncRecordChange "-$secondary/$share/$path" || return
             done
-            syncRecordChange "+$pool|$born||$secondary/$share" || return
+            syncRecordChange "+$pool|$born|$(rootBorn "$pool")|$secondary/$share" || return
         elif [ -n "$other" ]; then
             # the keys and line stay recorded, but the planner must not read a key of another folder's copy as this one's
             for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1; done
             # nor the run's end take the folder for one its share first synchronized from in this run
             [ -n "$was" ] || TEST_ORIGIN[$secondary/$share]="|"
+        elif [ -n "$same" ] && [ -n "$born" ] && [ "$TESTMODE" != yes ]; then
+            # the share's folder made anew there, or the root of a line from before its birth time was noted
+            line="$pool|$born|$(rootBorn "$pool")"
+            [ "$was" = "$line" ] || syncRecordChange "+$line|$secondary/$share" || return
         fi
         n=${#stale[@]}
         [ "$TESTMODE" != yes ] || gone=()
         # a pool not mounted, or one another pool replaced as the share's primary, holds none: never read as all deleted
-        if [ $((n + ${#shows[@]})) -gt 0 ] && [ "$left" -eq 0 ]; then
+        if [ $((n + ${#shows[@]})) -gt 0 ] && [ "$left" -eq 0 ] && [ -z "$same" ]; then
             mvlogger "Warning: [$share] none of the files recorded as synchronized is left in $(qp "$from"), as on a pool not mounted or replaced: the $((n + ${#shows[@]})) copies on $secondary of its files are kept$([ "$n" = 0 ] || echo ", $n of them out of the share, in $COPIES_DIR on their disk or pool").$([ ${#shows[@]} = 0 ] || echo " If the files were deleted, delete them from the share too.")"
             STALENOTREMOVED=$((STALENOTREMOVED + n + ${#shows[@]}))
             stale=() shows=()
+        elif [ "$n" -gt 0 ] && [[ ! "$REMOVESTALECOPIES" =~ ^(no|run-once)$ ]] &&
+            [ -n "$(find "/mnt/$pool/lost+found" -mindepth 1 -print -quit 2>/dev/null)" ]; then
+            mvlogger "Warning: [$share] $n files recorded as synchronized are gone from $(qp "$from"), and $(qp "/mnt/$pool/lost+found") holds what a repair of the file system put there, maybe these files: their copies on $secondary are kept. Look through that folder and empty it, or set Remove stale copies on Secondary (Mover Tuning settings) to Run once."
+            STALENOTREMOVED=$((STALENOTREMOVED + n))
+            stale=()
         elif [[ ! "$REMOVESTALECOPIES" =~ ^(no|run-once)$ ]] &&
             { [ "$n" -gt "$PRUNE_MAX" ] || { [ "$n" -gt "$PRUNE_FLOOR" ] && [ $((n * 10)) -gt "$entries" ]; }; }; then
             mvlogger "Warning: [$share] $n of the $entries files recorded as synchronized are gone from $(qp "$from") with a copy still on $secondary, more than $PRUNE_MAX or a tenth of them at once: those copies are kept. If the files were deleted or renamed, set Remove stale copies on Secondary (Mover Tuning settings) to Run once."
             STALENOTREMOVED=$((STALENOTREMOVED + n))
             stale=()
+        fi
+        # not kept up to date, and with the files of a cache:only or cache:prefer share on its pool for good, so would they be
+        if [ "$REMOVESTALECOPIES" = run-once ]; then
+            for path in "${unused[@]}"; do away+=("$path") kind[$path]=unused; done
+        elif [ ${#unused[@]} -gt 0 ] && [ "$REMOVESTALECOPIES" != no ]; then
+            mvlogger "[$share] ${#unused[@]} synchronized copies on $secondary stay until their files are moved or deleted, as the share does not synchronize there any more. Remove stale copies on Secondary set to Run once removes them."
         fi
         copyStores "$secondary"
         for path in "${gone[@]}"; do
@@ -3335,31 +3426,39 @@ syncRecordPrune() {
             syncRecordPruneUnsave || break
             syncRecordChange "-$secondary/$share/$path" || return
         done
-        for path in "${stale[@]}"; do
+        for path in "${stale[@]}" "${away[@]}"; do
             ! softStopAsked || return 0
             copyOn "$secondary" "$share/$path" "$COPIES_DIR" || continue
             base=$COPY_ON/$COPIES_DIR target=$COPY_ON/$COPIES_DIR/$share/$path
-            staleGone "$target" || continue
+            what="the copy of a file gone from $(qp "$from")" add=1
+            # the notices count the copies of files gone
+            if [ "${kind[$path]-}" = unused ]; then
+                is_file "$from/$path" || continue
+                what="a copy of [$share], which does not synchronize there any more" add=0
+            else
+                staleGone "$target" || continue
+                [ -z "${kind[$path]-}" ] || staleMoved "${kind[$path]}" || continue
+            fi
             if [ "$REMOVESTALECOPIES" = no ]; then
                 STALEKEPT=$((STALEKEPT + 1))
                 [ "$STALEKEPT" -gt "$DIFFER_LIST_MAX" ] ||
-                    mvlogger "Kept $(qp "$target"), the copy of a file gone from $(qp "$from"): Remove stale copies on Secondary is No"
+                    mvlogger "Kept $(qp "$target"), $what: Remove stale copies on Secondary is No"
             elif [ "$TESTMODE" = yes ]; then
-                STALEREMOVED=$((STALEREMOVED + 1))
-                mvlogger "TEST MODE: Would remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
+                STALEREMOVED=$((STALEREMOVED + add))
+                mvlogger "TEST MODE: Would remove $(qp "$target"), $what"
             elif ! syncRecordPruneUnsave; then
-                STALENOTREMOVED=$((STALENOTREMOVED + 1))
+                STALENOTREMOVED=$((STALENOTREMOVED + add))
             elif logged rm -f -- "$target"; then
-                STALEREMOVED=$((STALEREMOVED + 1))
-                mvlogger "Removed $(qp "$target"), the copy of a file gone from $(qp "$from")"
+                STALEREMOVED=$((STALEREMOVED + add))
+                mvlogger "Removed $(qp "$target"), $what"
                 syncRecordChange "-$secondary/$share/$path" || return
                 rmdirEmpty "${target%/*}" "$base"
                 # the folders it had in the share there, which its file's removal on the pool alone leaves
                 target=$COPY_ON/$share/$path
                 rmdirEmpty "${target%/*}" "$COPY_ON/$share"
             else
-                STALENOTREMOVED=$((STALENOTREMOVED + 1))
-                mvlogger "Warning: cannot remove $(qp "$target"), the copy of a file gone from $(qp "$from")"
+                STALENOTREMOVED=$((STALENOTREMOVED + add))
+                mvlogger "Warning: cannot remove $(qp "$target"), $what"
             fi
         done
         # no run removes a file the share shows: once the log has named such a copy, it is the share's file

@@ -338,8 +338,8 @@ for mode in no yes; do
         synchronizeCache yes "${KEEP[@]}"
     old_file sh/a.txt synced
     planned "$yes" "$sync_a"
-    sed -i 's#^cache\(|[^|]*||user0/sh\)$#other\1#' "$SYNC_RECORD"
-    check "the share's line names the other pool" 1 "$(grep -c '^other|[^|]*||user0/sh$' "$SYNC_RECORD")"
+    sed -i 's#^cache\(|[^|]*|[^|]*|user0/sh\)$#other\1#' "$SYNC_RECORD"
+    check "the share's line names the other pool" 1 "$(grep -c '^other|[^|]*|[^|]*|user0/sh$' "$SYNC_RECORD")"
     printf 'replaced\n' >>/mnt/cache/sh/a.txt && touch -d "$OLD" /mnt/cache/sh/a.txt
     again "${MOVE[@]}" testmode $mode
     planned "$yes" "$mv_a"

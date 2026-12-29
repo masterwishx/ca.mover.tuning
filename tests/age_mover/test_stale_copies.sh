@@ -38,14 +38,14 @@ noted() {
 }
 copies_are() { holds "disk1/$COPIES_DIR" "$@"; }
 # settled: the record's own line of share sh, as a run before this one wrote it
-settled() { printf 'cache|%s||user0/sh\n' "$(stat -c %.9W /mnt/cache/sh)" >>"$SYNC_RECORD"; }
+settled() { printf 'cache|%s|%s|user0/sh\n' "$(stat -c %.9W /mnt/cache/sh)" "$(stat -c %.9W /mnt/cache)" >>"$SYNC_RECORD"; }
 # prune [share]...: a run of the listed rows, with these shares (sh by default) listed as the share loop lists them; each
 # recorded share's own line is as a run before this one wrote it, unless ORIGIN=none or the record has one
 prune() {
     local s
     for s in "${@:-sh}"; do
-        [ "${ORIGIN:-}" = none ] || [ ! -s "$SYNC_RECORD" ] || [ ! -d "/mnt/cache/$s" ] || grep -q "[|][|]user0/$s\$" "$SYNC_RECORD" ||
-            printf 'cache|%s||user0/%s\n' "$(stat -c %.9W "/mnt/cache/$s")" "$s" >>"$SYNC_RECORD"
+        [ "${ORIGIN:-}" = none ] || [ ! -s "$SYNC_RECORD" ] || [ ! -d "/mnt/cache/$s" ] || grep -q "[|]user0/$s\$" "$SYNC_RECORD" ||
+            printf 'cache|%s|%s|user0/%s\n' "$(stat -c %.9W "/mnt/cache/$s")" "$(stat -c %.9W /mnt/cache)" "$s" >>"$SYNC_RECORD"
     done
     PRUNE_SHARES=$(printf 'cache|user0|%s\n' "${@:-sh}")
     SYNC_RECORD_OK=yes
@@ -53,15 +53,16 @@ prune() {
 }
 
 for mode in no yes; do
-    begin "a run that moves the last recorded file left on the primary keeps the copy of one gone from it, as Test Mode says: Test Mode $mode" \
+    begin "a run that moves the last recorded file left on the primary names the copy the share shows of one gone from it, as Test Mode says: Test Mode $mode" \
         synchronizeCache yes testmode $mode
     kept sh/keep.txt
     stale sh/a.txt
     row 'move from primary' f sh/keep.txt | list
     prune
     array_is sh sh/a.txt sh/keep.txt
-    counter STALENOTREMOVED 1
-    log_has "Warning: [sh] none of the files recorded as synchronized is left in"
+    counter STALESHOWN 1
+    counter STALENOTREMOVED 0
+    log_has "/mnt/user0/sh/a.txt\" in the share as its file from now on"
 done
 
 for mode in no yes; do
@@ -292,14 +293,17 @@ notices "$(notice_text warning 'TEST MODE: no files would be moved or synchroniz
     '• TEST MODE: 1 copies of files gone from Primary would be removed')"
 log_has 'TEST MODE: 1 copies on the secondary storage of files gone from the primary storage would be removed.'
 # a share with no line of its own gets none in Test Mode
-sed -i '/[|][|]user0[/]sh$/d' "$SYNC_RECORD"
+sed -i '/[|]user0[/]sh$/d' "$SYNC_RECORD"
 ORIGIN=none prune
 origin
 
-begin "a share with none of its recorded files left on the primary, as on a pool not mounted, keeps its copies, in a failure notice" synchronizeCache yes notify errorsOnly
+begin "a share whose pool is no longer mounted once its moves are done keeps its copies, in a failure notice" synchronizeCache yes notify errorsOnly
 mkdir -p /mnt/cache/sh
 stale sh/a.txt sh/b.txt
+settled
 : | list
+rm -r /mnt/cache/sh
+unmounted /mnt/cache
 prune
 array_is sh sh/a.txt sh/b.txt
 recorded user0/sh/a.txt user0/sh/b.txt
@@ -332,8 +336,8 @@ kept sh/a.txt sh/b.txt
 : | list
 ORIGIN=none prune
 origin "cache|$(stat -c %.9W /mnt/cache/sh)"
-# a new pool of the same name: the share's folder there is made after the first, past the coarse clock's tick
-rm -r /mnt/cache/sh
+# a new pool of the same name: its root and the share's folder there are made after the first folder, past the coarse clock's tick
+rm -r /mnt/cache
 sleep 0.1
 mk cache sh/new.txt
 row 'sync unrecorded from primary' f sh/new.txt | list
@@ -569,7 +573,7 @@ origin 'other|1.000000000'
 array_is sh sh/a.txt sh/keep.txt
 log_count 1 "Warning: cannot remove the sync record's copy \"$SYNC_RECORD_FLASH\": this run removes no stale copy, as a restart would bring back their records"
 
-begin "a share first synchronized in a run that a soft stop ends before its line keeps the copies of files not in its folder made anew" synchronizeCache yes
+begin "a share first synchronized in a run that a soft stop ends before its line keeps the copies of files not in its folder made anew, as its files" synchronizeCache yes
 kept sh/keep.txt
 out sh/a.txt sh/b.txt
 settled
@@ -581,7 +585,7 @@ chmod 755 "$T/prunerm/rm"
 PATH=$T/prunerm:$PATH ORIGIN=none prune sh sh2
 log_has 'Soft Stopping requested'
 recorded user0/sh/b.txt user0/sh/keep.txt user0/sh2/x.txt
-check "sh2's lines after the soft stop" 0 "$(grep -c '[|][|]user0/sh2$' "$SYNC_RECORD")"
+check "sh2's lines after the soft stop" 0 "$(grep -c '[|]user0/sh2$' "$SYNC_RECORD")"
 rm -f -- "$SOFTSTOPFILE"
 rm -r /mnt/cache/sh2
 sleep 0.1
@@ -589,9 +593,10 @@ mk cache sh2/y.txt
 row 'sync from primary' f sh2/y.txt | list
 ORIGIN=none prune sh2
 array_is sh sh/keep.txt sh2 sh2/x.txt sh2/y.txt
-copies_are sh sh/b.txt
-recorded user0/sh/b.txt user0/sh/keep.txt user0/sh2/y.txt
-check "sh2's line" "cache|$(stat -c %.9W /mnt/cache/sh2)" "$(sed -nE 's#^([^|]*[|][^|]*)[|][|]user0/sh2$#\1#p' "$SYNC_RECORD")"
+# sh, which has a line and no settings, reads as a deleted share: its pool is the same, so the copy the soft stop left goes
+copies_are
+recorded user0/sh/keep.txt user0/sh2/y.txt
+check "sh2's line" "cache|$(stat -c %.9W /mnt/cache/sh2)" "$(sed -nE 's#^([^|]*[|][^|]*)[|][^|]*[|]user0/sh2$#\1#p' "$SYNC_RECORD")"
 log_has "[sh2] kept 1 copies on user0 as the share's files: they were synchronized from another folder, on another pool or made anew, or the record does not say from which, and \"/mnt/cache/sh2\" holds no file of their size and date in their place"
 
 begin "the files of a ZFS dataset not mounted, canmount=off too, keep their copies and keys; one deleted on a mounted dataset, inside one not mounted too, loses it" synchronizeCache yes

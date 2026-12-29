@@ -314,13 +314,13 @@ out "the copies an older version left in the share go out of it at the end of a 
 inside sh/d/a.txt sh/d/b.txt sh/c.txt
 touch -d @1500000000 /mnt/user0/sh/d
 touch -d @1400000000 /mnt/user0/sh
-was=$(grep -v '[|][|]' "$SYNC_RECORD")
+was=$(grep -v '[|]user0/[^/]*$' "$SYNC_RECORD")
 : | list
 prune
 share_is d
 copies_are sh sh/c.txt sh/d sh/d/a.txt sh/d/b.txt
 cache_is sh sh/c.txt sh/d sh/d/a.txt sh/d/b.txt
-check "the record's lines stay" "$was" "$(grep -v '[|][|]' "$SYNC_RECORD")"
+check "the record's lines stay" "$was" "$(grep -v '[|]user0/[^/]*$' "$SYNC_RECORD")"
 check "the folders on the array keep their dates" "1400000000 1500000000" "$(stat -c %Y /mnt/user0/sh /mnt/user0/sh/d | paste -sd' ')"
 log_count 1 "[sh] taking the synchronized copies that user0 still holds in the share out of it, to $OUT on their disk or pool"
 rm /mnt/cache/sh/c.txt
@@ -610,9 +610,13 @@ log_has "could not put \"/mnt/disk1/$OUT/sh/d/a.txt\" back at \"/mnt/disk1/sh/d/
 
 out "a warning about kept copies says where they are, not to delete them from the share"
 copied sh/a.txt
-rm /mnt/cache/sh/a.txt
+was=$(stat -c %.9W /mnt/cache/sh)
+rm -r /mnt/cache/sh
+unmounted /mnt/cache
+# as an older version left it
+mkdir -p /mnt/disk1/sh && cp -p "/mnt/disk1/$OUT/sh/a.txt" /mnt/disk1/sh/
 : | list
-prune
+prune "$was"
 copies_are sh sh/a.txt
 counter STALENOTREMOVED 1
 log_has "the 1 copies on user0 of its files are kept, 1 of them out of the share, in $OUT on their disk or pool."
