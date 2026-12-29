@@ -500,7 +500,12 @@ for date in now 2020-01-03; do
     recorded sh/current
 done
 
+# on_disk: the array as /mnt/user0 shows it on a server of one disk, whose copies go out of the share to $C
+C=$COPIES_DIR
+on_disk() { rmdir /mnt/user0 && mkdir -p /mnt/disk1 && ln -s disk1 /mnt/user0; }
+
 first "the copy of a link gone from the pool goes, that of one renamed too, and what they led to stays" synchronizeCache yes "${KEEP[@]}"
+on_disk
 outside
 link 2020-01-02 "$OUT/hop" /mnt/cache/sh/p/dir
 link 2020-01-03 "$OUT/hop/in.txt" /mnt/cache/sh/old
@@ -509,37 +514,42 @@ planned "$yes" "$(sync sh/p/dir sh/old sh/stays)"
 rm -r /mnt/cache/sh/p && mv /mnt/cache/sh/old /mnt/cache/sh/new
 again
 planned "$yes" "$(unrecorded sh/new; kept sh/stays)"
-array_is sh sh/new sh/stays
+array_is "$C" "$C/sh" "$C/sh/new" "$C/sh/stays" sh
 recorded sh/new sh/stays
 counter STALEREMOVED 2
 outside_as_was
 
-# a run holds the folder's files for the link's copy in their way, which it then removes; only for a file newer than the last sync
-# does rsync make the folder in its place
+# a run holds the folder's files for the link's copy in their way, one an older version left in the share, which it then takes out;
+# only for a file newer than the last sync does rsync make the folder in its place
 for next in sync rsync move; do
     first "the files of a folder that was a link reach the array the run after its copy goes (by $next)" synchronizeCache yes "${KEEP[@]}"
+    on_disk
     outside
     link 2020-01-02 "$OUT/dir" /mnt/cache/sh/l
     link 2020-01-03 nowhere /mnt/cache/sh/stays
     planned "$yes" "$(sync sh/l sh/stays)"
+    mv "/mnt/disk1/$C/sh"/* /mnt/disk1/sh/
+    shown_from cache
     rm /mnt/cache/sh/l && mk cache sh/l/own.txt && touch -d 2020-01-01 /mnt/cache/sh/l/own.txt
     again
     planned "$yes" "$(unrecorded sh/l/own.txt; kept sh/stays)"
-    array_is sh sh/stays
-    recorded sh/stays
+    array_is "$C" "$C/sh" "$C/sh/l" "$C/sh/stays" sh
+    recorded sh/l sh/stays
     counter SYNCCONFLICTFILES 1
-    counter STALEREMOVED 1
+    counter STALESHOWN 0
     if [ $next = sync ]; then
         again
         planned "$yes" "$(unrecorded sh/l/own.txt; kept sh/stays)"
         recorded sh/l/own.txt sh/stays
+        array_is "$C" "$C/sh" "$C/sh/l" "$C/sh/l/own.txt" "$C/sh/stays" sh sh/l
     else
         again movefilesTool $next "${MOVES[@]}"
         planned "$yes" "$(rows 'move from primary' cache user0 sh/l/own.txt sh/stays)"
         cache_is sh sh/l
         recorded
+        array_is "$C" sh sh/l sh/l/own.txt sh/stays
     fi
-    array_is sh sh/l sh/l/own.txt sh/stays
+    counter STALEREMOVED 1
     outside_as_was
 done
 first "a file newer than the last sync, in a folder that was a link, reaches the array at once" synchronizeCache yes "${KEEP[@]}"

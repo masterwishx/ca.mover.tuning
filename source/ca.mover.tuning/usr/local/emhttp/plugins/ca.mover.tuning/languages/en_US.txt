@@ -11,6 +11,7 @@
 %s cannot be read=%s cannot be read
 %s copies of files gone from Primary not removed=%s copies of files gone from Primary not removed
 %s copies of files gone from Primary removed=%s copies of files gone from Primary removed
+%s copies of files gone from Primary still show in their shares=%s copies of files gone from Primary still show in their shares
 %s does not exist=%s does not exist
 %s files and %s folders %s could not be moved or synchronized=%s files and %s folders (%s) could not be moved or synchronized
 %s files and %s folders %s moved or synchronized in %s=%s files and %s folders (%s) moved or synchronized in %s.
@@ -505,7 +506,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :mover_tune_synchronizecache_plug:
 > Keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. A run copies those that changed since their last copy, or have none yet, within the sync size limit and the ignore and sparseness filters.
 >
-> The copy is not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). Move these files to Secondary only with Mover Tuning: moved another way, as by Unraid's own Mover from 7.2.1 or rsync, a file can be removed as a stale copy. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+> The copies are kept out of the share, in the folder .mover_tuning_copies on their disk or pool. They are not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
 :end
 
 :mover_tune_advancedoptions_plug:
@@ -524,7 +525,7 @@ Youre welcome 😊 Thanks for using=You're welcome! 😊 Thanks for using!
 :end
 
 :mover_tune_removestalecopies_plug:
-<p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its unchanged copy on Secondary.</p>
+<p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its copy on Secondary. It never removes one the share shows.</p>
 <p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a fatal error or a stop before all are removed leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 

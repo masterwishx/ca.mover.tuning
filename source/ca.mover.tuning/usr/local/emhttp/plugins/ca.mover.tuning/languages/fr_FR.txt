@@ -9,6 +9,7 @@
 %s cannot be read=%s ne peut pas être lu
 %s copies of files gone from Primary not removed=%s copies de fichiers disparus du stockage primaire non supprimées
 %s copies of files gone from Primary removed=%s copies de fichiers disparus du stockage primaire supprimées
+%s copies of files gone from Primary still show in their shares=%s copies de fichiers disparus du stockage primaire sont encore visibles dans leurs partages
 %s does not exist=%s n’existe pas
 %s files and %s folders %s could not be moved or synchronized=%s fichiers et %s dossiers (%s) n’ont pas pu être déplacés ou synchronisés
 %s files and %s folders %s moved or synchronized in %s=%s fichiers et %s dossiers (%s) déplacés ou synchronisés en %s.
@@ -512,7 +513,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :mover_tune_synchronizecache_plug:
 > Garde sur le Secondaire une copie des fichiers qui restent sur le Primaire dans les parts cache:yes, protégée par la parité quand le Secondaire est l’array. Une exécution copie ceux qui ont changé depuis leur dernière copie ou qui n’en ont pas encore, dans la limite de taille de synchronisation et des filtres d’exclusion et de parcimonie.
 >
-> La copie n’est pas une sauvegarde : un fichier supprimé sur le Primaire peut aussi perdre sa copie (<strong>Supprimer les copies périmées sur le secondaire</strong>, dans la page des réglages de Mover Tuning). Ne déplacez ces fichiers vers le Secondaire qu’avec Mover Tuning : déplacé autrement, par exemple par le Mover propre à Unraid à partir de la 7.2.1 ou par rsync, un fichier peut être supprimé comme copie périmée. Plus de détails dans le <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+> Les copies sont gardées hors de la part, dans le dossier .mover_tuning_copies de leur disque ou pool. Ce ne sont pas des sauvegardes : un fichier supprimé sur le Primaire peut aussi perdre sa copie (<strong>Supprimer les copies périmées sur le secondaire</strong>, dans la page des réglages de Mover Tuning). Plus de détails dans le <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
 :end
 
 :mover_tune_advancedoptions_plug:
@@ -531,7 +532,7 @@ Youre welcome 😊 Thanks for using=Avec plaisir 😊 Merci pour votre utilisati
 :end
 
 :mover_tune_removestalecopies_plug:
-<p>Quand un fichier d’une part qui se synchronise est supprimé ou renommé sur le Primaire, une exécution suivante supprime sa copie inchangée sur le Secondaire.</p>
+<p>Quand un fichier d’une part qui se synchronise est supprimé ou renommé sur le Primaire, une exécution suivante supprime sa copie sur le Secondaire. Elle ne supprime jamais une copie visible dans la part.</p>
 <p><strong>Oui</strong> garde les copies d’une part, avec un avertissement, quand plus de 100 de ses fichiers synchronisés, ou plus de 10 et plus d’un dixième d’entre eux, ont disparu d’un coup. <strong>Exécuter une fois</strong> supprime aussi celles-ci, puis revient à <strong>Oui</strong>. Le mode test, une erreur fatale ou un arrêt avant la fin des suppressions le laisse inchangé, et un problème de registre de synchronisation, signalé par un avertissement dans le journal, peut aussi le laisser inchangé. <strong>Non</strong> n’en supprime aucune.</p>
 :end
 

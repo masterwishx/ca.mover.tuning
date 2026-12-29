@@ -667,7 +667,7 @@ NOT_STARTED='The move did not start: it cannot remove %s, and with that file a l
 ALL=(nopool/sh/z.txt user0/sh/d.txt user0/sh/keep.txt user0/sh/x.txt)
 KEPT=(nopool/sh/z.txt user0/sh/d.txt user0/sh/keep.txt)
 
-lost 'with_scripts: the record drops only x.txt, whose copy was lost, so the next run keeps the x.txt the per-share Move puts there and still removes the copy of the deleted d.txt' yes
+lost 'with_scripts: the record drops only x.txt, whose copy was lost, so the next run keeps the x.txt the per-share Move puts there, and the copy of the deleted d.txt as the share shows it' yes
 WRAP=1 run 0
 keys 'the record' "$RECORD" "${KEPT[@]}"
 gone "$RECORD.changes"
@@ -678,8 +678,8 @@ scripts_ran before after
 syslog_is "${SCRIPTS_LOG[@]}"
 notices ''
 next_run
-array_is sh sh/keep.txt sh/x.txt
-counter STALEREMOVED 1
+array_is sh sh/d.txt sh/keep.txt sh/x.txt
+counter STALESHOWN 1
 
 lost 'with_scripts keeps the key of a copy stat cannot read, which syslog names, and of a copy that is a link, which it does not follow' yes
 ln -s gl /mnt/user0/sh/gl
@@ -758,8 +758,8 @@ keys "the record's copy on the flash drive" "$FLASH" "${KEPT[@]}"
 array_is sh sh/d.txt sh/keep.txt sh/x.txt
 scripts_ran before after
 next_run
-array_is sh sh/keep.txt sh/x.txt
-counter STALEREMOVED 1
+array_is sh sh/d.txt sh/keep.txt sh/x.txt
+counter STALESHOWN 1
 
 lost "with_scripts around Unraid's mover, which has no Test Mode: the record drops x.txt, whose copy was lost, before the mover starts" yes testmode yes
 printf '#!/bin/bash\ncat %q %q 2>/dev/null | grep -c /x.txt >%q\nexit 0\n' "$RECORD" "$RECORD.changes" "$T/seen" >"$T/stuck/mover" && chmod 755 "$T/stuck/mover"

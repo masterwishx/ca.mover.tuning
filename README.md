@@ -95,7 +95,7 @@ If an error occurs while copying a file, the partial file, if present, is delete
 
 ## Synchronize
 
-**Synchronize Primary files to Secondary** keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. Files are still read and changed on Primary. The copy is not a backup: when a file is deleted or renamed on Primary, a later run can remove its copy too (see [Stale copies](#stale-copies)).
+**Synchronize Primary files to Secondary** keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. Files are still read and changed on Primary. The copies are kept out of the share, in the folder `.mover_tuning_copies` at the top of their disk or pool, which only root can open: a file you delete, move or rename does not show again at its old name. A copy that cannot be put there stays in the share, and the log says why. The copies are not a backup: when a file is deleted or renamed on Primary, a later run can remove its copy too (see [Stale copies](#stale-copies)).
 
 ### What is copied
 
@@ -119,25 +119,27 @@ If an error occurs while copying a file, the partial file, if present, is delete
 
 ### Stale copies
 
-When a synchronized file is deleted or renamed on Primary, a later run removes its copy on Secondary (**Remove stale copies on Secondary**), as long as that copy has not changed since its sync and, where Secondary keeps file creation dates, was not made after it, as when it was moved to another disk. The folders on Secondary that this leaves empty go too, all but the share's own. Any other copy is kept and no longer tracked. These are kept too:
+When a synchronized file is deleted or renamed on Primary, a later run removes its copy from `.mover_tuning_copies` (**Remove stale copies on Secondary**). The folders on Secondary that this leaves empty go too, all but the share's own.
+
+A run never removes a copy the share shows, as one an older version left there. While its file is on Primary, the run takes the copy out of the share. Otherwise it leaves the copy as the share's file: the log names at most 100 of these a run, and later runs name the rest. A notice counts those that did not change since their sync: delete those of files you deleted or renamed. One that changed may be a new file you saved at that name.
+
+When the share shows something else in the copy's place (a folder at its file's name, or a file or link where its folder was), the copy is in the way of that on Secondary: a run takes it out of the share, and a later run removes it. One that cannot be taken out, as one changed since its sync, stays, and the log and a notice of each run say so until it is gone.
+
+These copies are kept too:
 
 - a copy whose file is still on another mounted pool, or on the array when Secondary is a pool;
 - a copy whose file cannot be checked, as on a failing pool, until a later run can check it;
 - every copy of a share none of whose synchronized files is left on Primary, as when another pool replaced its Primary;
-- every copy of a share when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still on Secondary;
+- every copy of a share when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once with their copy still in `.mover_tuning_copies`;
 - every copy of a share whose Synchronize is turned off, until it is turned on again; nothing is logged for these.
 
-For the second, third and fourth, the log and a notice say so. Deleting those copies from the share removes them; for the fourth, so does setting **Remove stale copies on Secondary** to **Run once**. While a pool or the array a share uses is not mounted, or its folder on Primary is missing, no copy of that share is removed.
+For the second, third and fourth, the log and a notice say so. For the fourth, setting **Remove stale copies on Secondary** to **Run once** removes them. While a pool or the array a share uses is not mounted, or its folder on Primary is missing, no copy of that share is removed.
 
 **Run once** goes back to **Yes** after the run, even one that skipped some shares: set it again for those. Test Mode, a fatal error or a stop before the copies are removed leaves it set, as does a run that cannot read the sync record, cannot update it before it has gone through the copies, or cannot remove its copy on the flash drive. If the setting cannot be written back, it stays set and the log says so.
 
-With **No**, no copy is removed. When Mover Tuning logs its actions, the log names the copies kept (at most 100 names a run, then how many more), with no notice. A copy whose file cannot be checked, or a share with none of its synchronized files left on Primary, still gets the warning and notice it gets with **Yes**.
+With **No**, no copy is removed. When Mover Tuning logs its actions, the log names the copies kept (at most 100 names a run, then how many more), with no notice. A copy whose file cannot be checked, one that cannot be taken out of the way of what took its place, or a share with none of its synchronized files left on Primary, still gets the warning and notice it gets with **Yes**.
 
-Copies made before Mover Tuning kept a sync record are in no record, so no run removes them. Once after the update, for the cache:yes shares that synchronized before, a run lists in `/boot/ca.mover.tuning/old-copies.txt` each non-empty file on Secondary with no file at its name on a pool but the size and modification time of a file of its share at another name there, as the copy of a renamed file has; a share whose storage is not mounted then is looked at by a later run. A warning notice says how many, when **Notify** sends warnings. It removes none: check each pair and delete the old copies yourself. A pool file paired with more than one listed file is marked on each of their lines: compare each with it before deleting. It looks for renamed files: a copy of a file deleted since is listed only when another file of its share has the same size and modification time.
-
-### Moving files another way
-
-A file moved from Primary to Secondary any other way, as with rsync or, from Unraid 7.2.1, Unraid's own Mover schedule and Move buttons, counts as deleted when its copy on Secondary is left as it was, or when that copy was lost before and Secondary keeps no file creation dates: the file, by then its only copy, is removed. Let Mover Tuning move the files of shares that synchronize.
+Copies made before Mover Tuning kept a sync record are in no record, so they stay in the share, and no run removes them. Once after the update, for the cache:yes shares that synchronized before, a run lists in `/boot/ca.mover.tuning/old-copies.txt` each non-empty file on Secondary with no file at its name on a pool but the size and modification time of a file of its share at another name there, as the copy of a renamed file has; a share whose storage is not mounted then is looked at by a later run. A warning notice says how many, when **Notify** sends warnings. It removes none: check each pair and delete the old copies yourself. A pool file paired with more than one listed file is marked on each of their lines: compare each with it before deleting. It looks for renamed files: a copy of a file deleted since is listed only when another file of its share has the same size and modification time.
 
 ## Move misplaced files
 
