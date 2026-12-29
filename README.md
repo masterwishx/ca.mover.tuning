@@ -106,7 +106,7 @@ If an error occurs while copying a file, the partial file, if present, is delete
 - A file is copied when it changed since the last sync, or, whatever its date, when no copy of it is recorded (a renamed file, or a new one copied in with an old date) or when it no longer matches its recorded copy (a file replaced by one with an old date). **Resynchronize all Primary files to Secondary** checks the files again, whatever their date, and replaces a copy on Secondary whose size or modification time differs. Its **Run once** stays set for one more run after a run in which a copy failed.
 - The names of a hardlinked file in several shares are copied together when any of those shares would copy it, even when another of them has a smaller **Sync files based on maximum size**. When some of its names are left out (by the ignore list, a filter, or a share the run does not list), the file is neither copied nor moved. Nor is a file whose names are in shares that would move or copy them different ways: to different storage, by different cache modes, or one from its share's Primary and one from storage its share does not use. When those shares differ only in thresholds, the file moves or stays whole, as one of them decides; it stays when the age or minimum size of any of them keeps it.
 - A run does not check whether the copy of an unchanged recorded file is still on Secondary: a copy removed another way comes back when its file changes, or with **Resynchronize**.
-- A file copied only because no copy of it is recorded never replaces something else already at its place on Secondary, or at the place of a folder on its way there. That is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to copy the file; until then, while the sync record can be read, a move of the file leaves it on Primary too.
+- No sync or move replaces a file you edited on Secondary after a [Restore](#restore) put it back there, as long as the sync record can be read. A file copied only because no copy of it is recorded never replaces something else already at its place on Secondary, or at the place of a folder on its way there. That is left as it is and, when Mover Tuning logs its actions, the log names it (at most 100 names a run, then how many more). Move it aside on Secondary to copy the file; until then, while the sync record can be read, a move of the file leaves it on Primary too.
 
 ### The sync record
 
@@ -140,6 +140,15 @@ For the second, third and fourth, the log and a notice say so. For the fourth, s
 With **No**, no copy is removed. When Mover Tuning logs its actions, the log names the copies kept (at most 100 names a run, then how many more), with no notice. A copy whose file cannot be checked, one that cannot be taken out of the way of what took its place, or a share with none of its synchronized files left on Primary, still gets the warning and notice it gets with **Yes**.
 
 Copies made before Mover Tuning kept a sync record are in no record, so they stay in the share, and no run removes them. Once after the update, for the cache:yes shares that synchronized before, a run lists in `/boot/ca.mover.tuning/old-copies.txt` each non-empty file on Secondary with no file at its name on a pool but the size and modification time of a file of its share at another name there, as the copy of a renamed file has; a share whose storage is not mounted then is looked at by a later run. A warning notice says how many, when **Notify** sends warnings. It removes none: check each pair and delete the old copies yourself. A pool file paired with more than one listed file is marked on each of their lines: compare each with it before deleting. It looks for renamed files: a copy of a file deleted since is listed only when another file of its share has the same size and modification time.
+
+### Restore
+
+When a pool is lost, the shares no longer show the files that were only on it. `age_mover restorecopies` puts the synchronized ones back: each copy in `.mover_tuning_copies` whose file its share does not show goes back into the share, on the disk or pool it is on. The notice at the end says how many did.
+
+- If the pool is only not mounted, mount it instead: its files are still there. Once it is back, the shares show its files again, and a file you edited after a restore stays on Secondary, whatever changes on the pool: the log names it and a notice counts it until you move one of the two aside.
+- Every copy still there comes back, also that of a file you deleted or renamed: one gone since the last run, or one that a run kept ([Stale copies](#stale-copies)), as with **Remove stale copies on Secondary** on **No**. A file that was never synchronized, or that changed since, is not in the copies or is there as it was at its last sync.
+- Nothing is replaced. A copy whose file the share still shows stays where it is. One that cannot go back stays too, and the log says why: something else is in the place of its folder, or its share is gone (create the share again, then restore again).
+- It does not start while a move runs, or while the array is stopped. `age_mover softstop` ends it after the file in hand, and restoring again does the rest. In Test Mode it only logs what it would put back.
 
 ## Move misplaced files
 
@@ -233,6 +242,7 @@ Commands that can be launched from a terminal or a script (`age_mover` is instal
 | `age_mover resume` | Resumes a paused run. The next scheduled run or a cache watchdog trigger also resumes it. |
 | `age_mover status` | Checks if age_mover is running (also on Unraid before 7.2.1), or a forced move, Move Now without the filters or a share's Move, from its first step to the end of its after script. |
 | `age_mover reset` | Resets the plugin config and schedules to default values and deletes the override config folder. |
+| `age_mover restorecopies` | Puts synchronized files that are missing from their shares, as after a pool is lost, back from their copies: see [Restore](#restore). |
 | `age_mover debug` | Creates a diagnostics ZIP at `/boot/logs/ca.mover.tuning-debug-<date-time>.zip`. |
 | `age_mover watchdog` | Starts a run when a cache:yes share's primary pool reaches the Cache watchdog trigger level. Run by cron, so you normally don't need to call it yourself. |
 | `age_mover --help` | Shows the usage for your version. |
