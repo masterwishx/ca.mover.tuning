@@ -484,7 +484,8 @@ old sh/k.txt
 SECONDARY=other plan sh/k.txt
 actions "sync unrecorded from primary: sh/k.txt"
 run_moves
-content_is /mnt/other/sh/k.txt x
+content_is "/mnt/other/$COPIES_DIR/sh/k.txt" x
+gone /mnt/other/sh/k.txt
 recorded other/sh/k.txt
 SECONDARY=other plan sh/k.txt
 actions "keep on primary: sh/k.txt"
