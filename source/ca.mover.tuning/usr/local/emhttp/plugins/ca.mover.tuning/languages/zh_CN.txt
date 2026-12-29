@@ -24,6 +24,7 @@
 %s is not mounted its shares were skipped=%s 未挂载：已跳过使用它的共享
 %s is not mounted no file was put back=%s 未挂载：没有放回任何文件
 %s problems=%s 个问题。
+%s synchronized copies still in %s look through them before you format or remove that disk=%s 个同步副本仍在 %s 中：格式化或移除该磁盘前请先检查它们
 %s synchronized files could not be put back into their shares=%s 个同步文件无法放回其共享
 %s synchronized files put back into their shares=已将 %s 个同步文件放回其共享。
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s 是内存中的文件夹且不为空：请在重启前将其中的文件移回各自的共享，若共享中已有同名文件，请保留两份副本

@@ -25,6 +25,7 @@
 %s is not mounted its shares were skipped=%s ist nicht eingehängt: seine Freigaben wurden übersprungen
 %s is not mounted no file was put back=%s ist nicht eingehängt: es wurde keine Datei zurückgelegt
 %s problems=%s Probleme.
+%s synchronized copies still in %s look through them before you format or remove that disk=%s synchronisierte Kopien sind noch in %s: vor dem Formatieren oder Entfernen dieser Disk durchsehen
 %s synchronized files could not be put back into their shares=%s synchronisierte Dateien konnten nicht in ihre Freigaben zurückgelegt werden
 %s synchronized files put back into their shares=%s synchronisierte Dateien in ihre Freigaben zurückgelegt.
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s, ein Ordner im RAM, ist nicht leer: vor einem Neustart seine Dateien in ihre Freigaben zurückverschieben und bei einer dort bereits vorhandenen Datei beide Kopien behalten

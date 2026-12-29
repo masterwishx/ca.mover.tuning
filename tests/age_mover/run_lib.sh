@@ -21,10 +21,10 @@ lost() {
 }
 
 # started [exit status] [apart] [command]: a run (start) as the shares are, its log in MOVER_LOG and its notices in NOTIFY_LOG;
-# apart: no array
+# apart: no array. ARRAY: the one disk the array shows and new files go to
 started() {
     rm -rf "$NOTIFY_LOG" /mnt/user0
-    [ "${2-}" = apart ] || ln -s disk1 /mnt/user0
+    [ "${2-}" = apart ] || ln -s "${ARRAY:-disk1}" /mnt/user0
     (cd "$T/cwd" && exec bash "$AM" "${3:-start}") >"$T/out" 2>"$T/err"
     check "the run exited ${1:-0}" "${1:-0}" "$?"
     cat "$T/out" >"$MOVER_LOG"

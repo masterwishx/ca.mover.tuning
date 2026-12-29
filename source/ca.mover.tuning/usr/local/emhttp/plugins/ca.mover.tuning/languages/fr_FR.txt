@@ -25,6 +25,7 @@
 %s is not mounted its shares were skipped=%s n’est pas monté : ses partages ont été ignorés
 %s is not mounted no file was put back=%s n’est pas monté : aucun fichier n’a été remis en place
 %s problems=%s problèmes.
+%s synchronized copies still in %s look through them before you format or remove that disk=%s copies synchronisées sont encore dans %s : examinez-les avant de formater ou de retirer ce disque
 %s synchronized files could not be put back into their shares=%s fichiers synchronisés n’ont pas pu être remis dans leurs partages
 %s synchronized files put back into their shares=%s fichiers synchronisés remis dans leurs partages.
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s, un dossier en RAM, n’est pas vide : avant un redémarrage, remettez ses fichiers dans leurs partages, en gardant les deux copies d’un fichier déjà présent

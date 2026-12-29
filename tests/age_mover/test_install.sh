@@ -382,6 +382,19 @@ check "the record's folder is gone" no "$([ -e "${RECORD%/*}" ] && echo yes || e
 check "the folder's mark is gone" no "$([ -e "$UNTRUSTED" ] && echo yes || echo no)"
 check "the copies' folder is gone" no "$([ -e "${FLASH%/*}" ] && echo yes || echo no)"
 
+COPIES=$(sed -n 's/^COPIES_DIR=//p' "$AM")
+[ -n "$COPIES" ] || { echo "test_install.sh: no COPIES_DIR read from $AM" >&2; exit 2; }
+log_lacks 'Copies of synchronized files stay'
+mkdir -p "/mnt/disk1/$COPIES/sh/d e" "/mnt/fast/$COPIES/sh" "/mnt/disk2/$COPIES/sh"
+: >"/mnt/disk1/$COPIES/sh/d e/a.txt"
+: >"/mnt/fast/$COPIES/sh/b.txt"
+ln -s disk1 /mnt/user
+run_remove "the remove step keeps the synchronized copies and names each folder that holds some"
+check "the folders named" "$(printf '  %s\n' "/mnt/disk1/$COPIES" "/mnt/fast/$COPIES")" "$(grep '^  /mnt/' "$MOVER_LOG")"
+log_count 1 'Copies of synchronized files stay in these folders'
+check "the copies stay" "/mnt/disk1/$COPIES/sh/d e/a.txt /mnt/fast/$COPIES/sh/b.txt" "$(find /mnt/disk1 /mnt/disk2 /mnt/fast -type f | LC_ALL=C sort | paste -sd' ')"
+rm -rf /mnt/user /mnt/disk1 /mnt/disk2 /mnt/fast
+
 mkdir -p "${FLASH%/*}"
 : >"${FLASH%/*}/other"
 : >"$FLASH"

@@ -25,6 +25,7 @@
 %s is not mounted its shares were skipped=%s не смонтирован: его общие ресурсы пропущены
 %s is not mounted no file was put back=%s не смонтирован: ни один файл не возвращён
 %s problems=Проблем: %s.
+%s synchronized copies still in %s look through them before you format or remove that disk=%s синхронизированных копий ещё в %s: просмотрите их, прежде чем форматировать или извлекать этот диск
 %s synchronized files could not be put back into their shares=Не удалось вернуть синхронизированных файлов в их общие ресурсы: %s
 %s synchronized files put back into their shares=Возвращено синхронизированных файлов в их общие ресурсы: %s.
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s — папка в ОЗУ, и она не пуста: до перезагрузки верните её файлы в их общие ресурсы, сохранив обе копии файла, который там уже есть

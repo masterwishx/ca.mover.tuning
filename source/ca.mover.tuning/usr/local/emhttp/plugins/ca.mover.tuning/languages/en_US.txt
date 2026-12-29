@@ -27,6 +27,7 @@
 %s is not mounted its shares were skipped=%s is not mounted: its shares were skipped
 %s is not mounted no file was put back=%s is not mounted: no file was put back
 %s problems=%s problems.
+%s synchronized copies still in %s look through them before you format or remove that disk=%s synchronized copies still in %s: look through them before you format or remove that disk
 %s synchronized files could not be put back into their shares=%s synchronized files could not be put back into their shares
 %s synchronized files put back into their shares=%s synchronized files put back into their shares.
 %s, a folder in RAM, is not empty before a reboot, move its files back to their shares, keeping both copies of a file already there=%s, a folder in RAM, is not empty: before a reboot, move its files back to their shares, keeping both copies of a file already there

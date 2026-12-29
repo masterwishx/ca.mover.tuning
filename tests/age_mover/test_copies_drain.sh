@@ -122,7 +122,7 @@ rm -r /mnt/cache/sh /mnt/disk1/sh /boot/config/shares/sh.cfg
 set_to removeStaleCopies run-once
 started
 copies_left a.txt b.txt
-log_count 1 '[sh] its synchronized copies on user0 are kept: this run cannot tell that "/mnt/cache" is there and still the pool they were synchronized from'
+log_count 1 '[sh] its synchronized copies in "/mnt/disk1/'"$OUT"'/sh" are kept: this run cannot tell that "/mnt/cache" is there and still the pool they were synchronized from'
 
 FILES=$TWELVE synced "Unraid's move between a share's deletion and Run once does not lose track of its copies" $KEEP
 rm -r /mnt/cache/sh /mnt/disk1/sh /boot/config/shares/sh.cfg
