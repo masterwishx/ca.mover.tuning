@@ -668,7 +668,7 @@ zfs unmount disk1/sh/child
 PRUNE_SHARES='cache|other|sh'
 SYNC_RECORD_OK=yes
 run_moves
-holds other sh sh/child sh/child/a.txt sh/keep.txt
+holds other "$COPIES_DIR" "$COPIES_DIR/sh" "$COPIES_DIR/sh/keep.txt" sh sh/child sh/child/a.txt
 recorded other/sh/child/a.txt other/sh/keep.txt
 log_has 'Removed "/mnt/other/sh/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 
@@ -684,7 +684,7 @@ PRUNE_SHARES='cache|other|sh'
 # shellcheck disable=SC2034 # read by processTheMoves
 SYNC_RECORD_OK=yes
 run_moves
-holds other sh sh/arr.txt sh/keep.txt
+holds other "$COPIES_DIR" "$COPIES_DIR/sh" "$COPIES_DIR/sh/keep.txt" sh sh/arr.txt
 recorded other/sh/arr.txt other/sh/keep.txt
 log_has 'Removed "/mnt/other/sh/gone.txt", the copy of a file gone from "/mnt/cache/sh"'
 

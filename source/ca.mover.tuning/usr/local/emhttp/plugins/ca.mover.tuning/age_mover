@@ -180,14 +180,14 @@ LAST_FOLDER_COUNT=-1
 declare -A POOL_FSTYPE_CACHE=()
 # the record as a real run would have it, for the planner (decideMoveActions) and prune: the keys it drops at its start but
 # cannot write while the flash drive's copy stays (syncRecordPrune); in Test Mode also those a real run would drop
-# (syncRecordMoving, syncRecordPrune at its start) or note (syncRecordNote), and the shares' lines it would write. An
-# empty value: one undone since
+# (syncRecordMoving, syncRecordPrune at its start) or note (syncRecordNote), and the shares' lines it would write, "|" for one
+# a real run could not write at its start. An empty value: one undone since
 declare -A VIEW_DROPPED=()
 declare -A TEST_SYNCED=()
 declare -A TEST_ORIGIN=()
 # the names (share/path) of the row in hand whose copies copiesOut takes out of the share
 declare -A COPIES_OUT=()
-# the COPIES_DIR folders this run checked, and the storages with a copy it could not take out, named once a run
+# the COPIES_DIR folders this run checked, and "reason<newline>path" of the last copy it could not take out of a share, by storage
 declare -A COPIES_READY=()
 declare -A COPIES_STAY=()
 # per share whose files createFilteredFilelist lists: "name|keeps its primary files|sync size limit in bytes|move age in days|move
@@ -2711,6 +2711,12 @@ rmdirEmpty() {
     while [ "$dir" != "$2" ] && rmdir -- "$dir" 2>/dev/null; do dir=${dir%/*}; done
 }
 
+# sets COPY_STORES to the storages of secondary storage $1: that one, or for the array each disk
+copyStores() {
+    COPY_STORES=("/mnt/$1")
+    [ "$1" != user0 ] || COPY_STORES=(/mnt/disk[0-9] /mnt/disk[1-9][0-9])
+}
+
 # whether a folder that leads from $1 to name $2 is a link: what is there is not below $1
 linkAbove() {
     local rel=$2
@@ -2724,9 +2730,8 @@ linkAbove() {
 # sets COPY_ON to the storage with a file at name $2 (share/path), in its folder $3 when given, on secondary storage $1: that
 # one, or for the array the first disk with it, which the share shows; false when there is none
 copyOn() {
-    local -a stores=("/mnt/$1")
-    [ "$1" != user0 ] || stores=(/mnt/disk[0-9] /mnt/disk[1-9][0-9])
-    for COPY_ON in "${stores[@]}"; do
+    copyStores "$1"
+    for COPY_ON in "${COPY_STORES[@]}"; do
         # the copy of a link that became a folder leads anywhere: a file through it is no copy
         ! is_file "$COPY_ON/${3:+$3/}$2" || linkAbove "$COPY_ON${3:+/$3}" "$2" || return 0
     done
@@ -2743,10 +2748,11 @@ copiesReady() {
 # removes the folder in the place of copy $1 when no copy is left in it
 copyRoom() { [ -L "$1" ] || [ ! -d "$1" ] || find "$1" -type d -empty -delete; }
 
-# takes the copy of name $1 (share/path) out of the share, to COPIES_DIR on its own disk or pool; one that cannot go stays
+# takes the copy of name $1 (share/path) out of the share, to COPIES_DIR on its own disk or pool; false when there is none, or
+# when it cannot go and stays, in COPIES_STAY
 copyOut() {
     local at top dev why=""
-    copyOn "${DESTINATION#/mnt/}" "$1" || return 0
+    copyOn "${DESTINATION#/mnt/}" "$1" || return 1
     at=$COPY_ON/$1 top=$COPY_ON/$COPIES_DIR
     if [ -z "${COPIES_READY[$top]-}" ] && ! why=$(copiesReady "$top" 2>&1); then
         :
@@ -2758,21 +2764,68 @@ copyOut() {
     elif linkAbove "$top" "$1"; then
         why="the copy of a link is in the place of its folder in $(qp "$top")"
     elif why=$({ mkdir -p -- "$top/${1%/*}" && copyRoom "$top/$1" && mv -fT -- "$at" "$top/$1"; } 2>&1); then
-        folderDatesNoteAt "$COPY_ON" "$1"
         copyDrop "$1" "$COPY_ON"
-        return
+        return 0
     fi
-    [ -z "${COPIES_STAY[$COPY_ON]-}" ] || return 0
-    COPIES_STAY[$COPY_ON]=1
-    mvlogger "Warning: the synchronized copy $(qp "$at") stays in the share, which shows it once its file is deleted, moved or renamed (${why%%$'\n'*}). The log names one such copy a disk or pool."
+    COPIES_STAY[$COPY_ON]=${why%%$'\n'*}$'\n'$at
+    return 1
+}
+
+# at the end of a run, a copy a disk or pool that copyOut left in the share and that is still there
+copiesStayed() {
+    local stay
+    for stay in "${COPIES_STAY[@]}"; do
+        ! is_there "${stay#*$'\n'}" ||
+            mvlogger "Warning: the synchronized copy $(qp "${stay#*$'\n'}") stays in the share, which shows it once its file is deleted, moved or renamed (${stay%%$'\n'*}). The log names one such copy a disk or pool."
+    done
+    COPIES_STAY=()
+}
+
+# takes the copies an older version or a killed run left in the shares out of them, until a soft stop: those of record lines
+# $@ ("secondary/share<tab>fields<tab>path") that are still the sync's
+copiesLeave() {
+    local DESTINATION FILETYPE=f entry at share rel store said
+    # each folder a copy leaves keeps its date: folderDatesBefore's own notes, as the run's are put back by now
+    local -A FOLDER_AT=() FOLDER_KEEP=() FOLDER_LAST=() leaves=() found=()
+    local -a FOLDER_PENDING=()
+    for entry; do
+        ! softStopAsked || break
+        at=${entry%%$'\t'*} entry=${entry#*$'\t'}
+        share=${at#*/} rel=${at#*/}/${entry#*$'\t'} DESTINATION=/mnt/${at%%/*}
+        copyOn "${at%%/*}" "$rel" || continue
+        store=$COPY_ON/$share
+        [ "${leaves[$store]-}" != no ] || continue
+        syncRecordCopyIs "$COPY_ON/$rel" "${entry%%$'\t'*}" "$COPY_ON" || continue
+        # a share that is a file system of its own there keeps them all: a real run's one try has copyOut say so
+        if [ -z "${leaves[$store]-}" ]; then
+            leaves[$store]=no
+            [ "$(stat -c %d -- "$COPY_ON" 2>/dev/null)" != "$(stat -c %d -- "$store" 2>/dev/null)" ] || leaves[$store]=yes
+        fi
+        if [ "$TESTMODE" != yes ]; then
+            folderDatesBefore "$COPY_ON/$rel"
+            if ! copyOut "$rel"; then
+                [ -n "${COPIES_READY[$COPY_ON/$COPIES_DIR]-}" ] || leaves[$store]=no
+                continue
+            fi
+            folderDatesAfter
+        elif [ "${leaves[$store]}" = no ]; then
+            continue
+        fi
+        found[$at]=$((${found[$at]-0} + 1))
+        [ "$TESTMODE" = yes ] || [ "${found[$at]}" != 1 ] ||
+            mvlogger "[$share] taking the synchronized copies that ${at%%/*} still holds in the share out of it, to $COPIES_DIR on their disk or pool"
+    done
+    folderDatesRestore
+    [ "$TESTMODE" != yes ] || for at in "${!found[@]}"; do
+        mvlogger "TEST MODE: [${at#*/}] would take ${found[$at]} synchronized copies out of the share, to $COPIES_DIR on their disk or pool"
+    done
 }
 
 # removes the copies of name $1 (share/path) in COPIES_DIR that a newer one, on storage $2, or its moved file replaces
 copyDrop() {
     local top
-    local -a tops=("$DESTINATION/$COPIES_DIR")
-    [ "$DESTINATION" != /mnt/user0 ] || tops=(/mnt/disk[0-9]/"$COPIES_DIR" /mnt/disk[1-9][0-9]/"$COPIES_DIR")
-    for top in "${tops[@]}"; do
+    copyStores "${DESTINATION#/mnt/}"
+    for top in "${COPY_STORES[@]/%//$COPIES_DIR}"; do
         [ "$top" = "${2-}/$COPIES_DIR" ] || ! is_file "$top/$1" || linkAbove "$top" "$1" || logged rm -f -- "$top/$1"
     done
 }
@@ -2784,8 +2837,8 @@ copiesOut() {
     for rel in "${!COPIES_OUT[@]}"; do
         if [[ "$ACTION" == "move "* ]] && ! is_there "$SOURCE/$rel"; then
             ! is_there "$DESTINATION/$rel" || is_there "/mnt/$PRIMARYSTORAGENAME/$rel" || copyDrop "$rel"
-        elif [[ "$ACTION" == *" from primary" ]]; then
-            copyOut "$rel"
+        elif [[ "$ACTION" == *" from primary" ]] && copyOut "$rel"; then
+            folderDatesNoteAt "$COPY_ON" "$rel"
         fi
     done
     COPIES_OUT=()
@@ -2879,7 +2932,7 @@ syncRecordPrune() {
     local pool secondary share from root entries left kept born was other entry path target n said store
     local mounted at x zfs_pools unread base out back
     local shares=$PRUNE_SHARES datasets="" listed="" zfs_failed=""
-    local -a stale gone stores hidden shown moved pools outs
+    local -a stale gone stores hidden shown moved pools inside=()
     local -A origin=() roots=()
     mapfile -t pools < <(poolNames)
     [ -s "$SYNC_RECORD" ] || shares=""
@@ -2937,7 +2990,7 @@ syncRecordPrune() {
         fi
         [ -z "$born" ] || [ "$was" = "$pool|$born" ] || other=yes
         [ -n "$other" ] || [ -z "${PRUNE_ORIGINS-}" ] || continue
-        if [ -n "$zfs_failed" ] && [ -z "$other" ] && [ -n "$zfs_pools" ]; then
+        if [ -n "$zfs_failed" ] && [ -n "$zfs_pools" ] && { [ -z "$other" ] || [ -z "$was${PRUNE_ORIGINS-}" ]; }; then
             mvlogger "Warning: [$share] its copies on $secondary are kept this run, as zfs cannot list the datasets of${zfs_pools} to tell one not mounted from deleted files: ${datasets%%$'\n'*}"
             continue
         fi
@@ -2948,9 +3001,14 @@ syncRecordPrune() {
             # in Test Mode, a key a real run would have dropped by now; a real run's stays, so the folder's line waits
             [ "$TESTMODE" != yes ] || [ -z "${VIEW_DROPPED[$secondary/$share/$path]-}" ] || continue
             entries=$((entries + 1))
-            if [ -n "$other" ]; then
+            # with no folder recorded by the end of a run, one out of the share is this run's own, as in a share's first sync
+            if [ -n "$other" ] && { [ -n "$was${PRUNE_ORIGINS-}" ] || ! copyOn "$secondary" "$share/$path" "$COPIES_DIR"; }; then
                 # its key stays only while the file in its place has the size and date its copy was synchronized with
-                if is_file "$from/$path" && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then continue; fi
+                if is_file "$from/$path" && [ "$(stat -c '%s|%Y' -- "$from/$path" 2>/dev/null)" = "${entry%%.*}" ]; then
+                    left=$((left + 1))
+                    ! is_file "$root/$path" || inside+=("$secondary/$share"$'\t'"$entry"$'\t'"$path")
+                    continue
+                fi
                 moved+=("$path")
                 if is_file "$root/$path"; then
                     kept=$((kept + 1))
@@ -2960,7 +3018,11 @@ syncRecordPrune() {
                 fi
                 continue
             fi
-            if is_file "$from/$path"; then left=$((left + 1)); continue; fi
+            if is_file "$from/$path"; then
+                left=$((left + 1))
+                ! is_file "$root/$path" || inside+=("$secondary/$share"$'\t'"$entry"$'\t'"$path")
+                continue
+            fi
             # a folder in its place shows that the pool is there, as a file left would
             [ ! -d "$from/$path" ] || left=$((left + 1))
             ! zfsHidden "/$share/$path" || continue
@@ -2994,6 +3056,8 @@ syncRecordPrune() {
         elif [ -n "$other" ]; then
             # the keys and line stay recorded, but the planner must not read a key of another folder's copy as this one's
             for path in "${moved[@]}"; do VIEW_DROPPED[$secondary/$share/$path]=1; done
+            # nor the run's end take the folder for one its share first synchronized from in this run
+            [ -n "$was" ] || TEST_ORIGIN[$secondary/$share]="|"
         fi
         n=${#stale[@]}
         [ "$TESTMODE" != yes ] || gone=()
@@ -3008,12 +3072,11 @@ syncRecordPrune() {
             STALENOTREMOVED=$((STALENOTREMOVED + n))
             stale=()
         fi
-        outs=("/mnt/$secondary/$COPIES_DIR/$share")
-        [ "$secondary" != user0 ] || outs=(/mnt/disk[0-9]/"$COPIES_DIR/$share" /mnt/disk[1-9][0-9]/"$COPIES_DIR/$share")
+        copyStores "$secondary"
         for path in "${gone[@]}"; do
             ! softStopAsked || return 0
             # is_file is false also for a copy stat cannot read: only stat's error tells a copy that is gone
-            syncRecordGone "$path" "$root" "${outs[@]}"
+            syncRecordGone "$path" "$root" && syncRecordGone "$COPIES_DIR/$share/$path" "${COPY_STORES[@]}"
             case $? in
             1) continue ;;
             2)
@@ -3079,11 +3142,13 @@ syncRecordPrune() {
     done <<<"$shares"
     # a prune that ran to its end uses up Run once; one stopped, or kept from removing by the flash copy, leaves it set
     [ -n "${PRUNE_ORIGINS-}" ] || [ "$REMOVESTALECOPIES" != run-once ] || [ -n "$PRUNE_STUCK" ] || RUN_ONCE_READ+="$MOVERTUNINGCFGFILE|removeStaleCopies"$'\n'
+    # after every removal, which a stop here does not undo: a file's old copy is in the way of those of a folder that took its name
+    [ -n "${PRUNE_ORIGINS-}" ] || copiesLeave "${inside[@]}"
 }
 
 # the record's end of a run: its changes, then the stale copies' removal and its changes, then the copy on the flash drive
 syncRecordFinish() {
-    [ "$SYNC_RECORD_OK" = yes ] || return 0
+    [ "$SYNC_RECORD_OK" = yes ] || { copiesStayed; return 0; }
     if syncRecordMerge && { syncRecordPrune; syncRecordMerge; }; then
         syncRecordSave
     else
@@ -3092,6 +3157,7 @@ syncRecordFinish() {
     # Remove stale copies on Secondary set to No: the log alone, no notice each run
     [ "$STALEKEPT" -le "$DIFFER_LIST_MAX" ] ||
         mvlogger "Also kept: $((STALEKEPT - DIFFER_LIST_MAX)) more copies of files gone from the primary storage, not listed"
+    copiesStayed
 }
 
 # listOldCopies' list, beside the sync record's copy on the flash drive
@@ -5690,6 +5756,7 @@ runExit() {
         while liveNames -p "${hand[*]}" 2>/dev/null | grep -qxE 'move|rsync'; do sleep 1; done
         # another run may have moved the file: the copy in the share is then its only one
         otherMoves || copiesOut
+        copiesStayed
         while [ -n "$AFTER_DUE" ] && otherMoves; do sleep 1; done
         runAfterScript
     )

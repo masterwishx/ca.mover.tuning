@@ -15,6 +15,9 @@ out() {
 share_is() { check "share sh on the array holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" "$(tree user0/sh)"; }
 # copies_are [share/path]...: exactly these files and folders out of the shares
 copies_are() { check "$OUT holds exactly${*:+ $*}" "$( (($#)) && printf '%s\n' "$@" | LC_ALL=C sort)" "$(tree "user0/$OUT")"; }
+# the moves end as a run's do, with the trap openRun sets before them; funcs.sh undoes it
+# shellcheck disable=SC2329 # processTheMoves calls it
+as_a_run() { force_turbo() { trap runExit EXIT; }; }
 # copied <share/path>...: a kept file on the primary and its recorded copy out of the share, as a run leaves them
 copied() {
     local p
@@ -114,8 +117,12 @@ for how in sync move gone; do
     prune
     content_is /mnt/other/theirs/own.txt theirs
     holds other theirs theirs/own.txt
-    copies_are sh sh/keep.txt
-    if [ $how = gone ]; then share_is; else share_is l l/own.txt; fi
+    case $how in
+    # the clean-up removes the link's copy, so own.txt's goes out at the run's end
+    sync) copies_are sh sh/keep.txt sh/l sh/l/own.txt && share_is l && log_lacks "stays in the share" ;;
+    move) copies_are sh sh/keep.txt && share_is l l/own.txt ;;
+    gone) copies_are sh sh/keep.txt && share_is ;;
+    esac
 done
 
 for tool in rsync move; do
@@ -251,9 +258,7 @@ for who in run plugin; do
     printf 'newer\n' >/mnt/cache/sh/a.txt
     row 'sync from primary' f sh/a.txt | list
     SYNC_RECORD_OK=yes
-    # the trap openRun sets before the moves
-    # shellcheck disable=SC2329 # processTheMoves calls it
-    force_turbo() { trap runExit EXIT; }
+    as_a_run
     if [ "$who" = plugin ]; then after_first_rsync "trap '' TERM; $(stop_hook plugin)"; else after_first_rsync "$(stop_hook run)"; fi
     run_moves 'processTheMoves did not return'
     . "$T/funcs.sh"
@@ -270,7 +275,7 @@ printf 'newer\n' >/mnt/cache/sh/a.txt
 row 'sync from primary' f sh/a.txt | list
 SYNC_RECORD_OK=yes AFTER_DUE=$T/after.sh
 printf '#!/bin/bash\necho ran >"%s"\n' "$T/after.ran" >"$T/after.sh" && chmod 755 "$T/after.sh"
-force_turbo() { trap runExit EXIT; }
+as_a_run
 # the other mover has moved the file by the time it ends: the one in the share is its only one
 after_first_rsync "(exec -a with_scripts sleep 2) </dev/null >/dev/null 2>&1 & echo \$! >'$T/scripts.pid'; rm /mnt/cache/sh/a.txt; $(stop_hook run)"
 run_moves 'processTheMoves did not return'
@@ -284,24 +289,172 @@ AFTER_DUE=""
 for why in link dataset; do
     out "copies that cannot go out stay in the share, and the log says so once: $why"
     mk cache sh/a.txt sh/b.txt
+    tried="case \"\$*\" in *' /mnt/disk1/sh/'[ab].txt) echo \"\${!#}\" >>'$T/tries' ;; esac"
     if [ "$why" = link ]; then
         mkdir "$T/elsewhere.$why" && ln -s "$T/elsewhere.$why" "/mnt/disk1/$OUT"
+        standin stat "$tried"
         said='is a link'
     else
         # a stand-in stat: the share's folder on another file system, as a ZFS dataset
-        standin stat "case \"\$*\" in '-c %d -- /mnt/disk1/$OUT /mnt/disk1/sh/'*) printf '1\\n2\\n'; exit ;; esac"
+        standin stat "$tried; case \"\$*\" in '-c %d -- /mnt/disk1/$OUT /mnt/disk1/sh/'*) printf '1\\n2\\n'; exit ;; '-c %d -- /mnt/disk1/sh') echo 2; exit ;; esac"
         said='the share is a file system of its own there'
     fi
     plan sh/a.txt sh/b.txt
     run_moves
-    rm -f "$T/bin/stat"
-    hash -r
     share_is a.txt b.txt
     recorded user0/sh/a.txt user0/sh/b.txt
     log_count 1 'stays in the share, which shows it once its file is deleted, moved or renamed'
     log_has "$said"
     counter MOVEDFILES 2
+    # at the end of a later run
+    rm -f "$T/tries"
+    : | list
+    prune
+    share_is a.txt b.txt
+    log_count 1 'stays in the share, which shows it once its file is deleted, moved or renamed'
+    log_lacks 'taking the synchronized copies'
+    check "one copy of the share is looked at, no other after it" 1 "$(sort -u "$T/tries" | wc -l | tr -d ' ')"
+    if [ "$why" = dataset ]; then
+        TESTMODE=yes prune
+        log_lacks 'synchronized copies out of the share'
+    fi
+    rm -f "$T/bin/stat" "$T/tries"
+    hash -r
 done
+
+out "a stopped run says that the copy of the file in hand stays in the share"
+copied sh/a.txt
+printf 'newer\n' >/mnt/cache/sh/a.txt
+row 'sync from primary' f sh/a.txt | list
+SYNC_RECORD_OK=yes
+as_a_run
+after_first_rsync "mv '/mnt/disk1/$OUT' '$T/elsewhere.stop' && ln -s '$T/elsewhere.stop' '/mnt/disk1/$OUT'; $(stop_hook run)"
+run_moves 'processTheMoves did not return'
+. "$T/funcs.sh"
+share_is a.txt
+log_has 'Warning: the synchronized copy "/mnt/disk1/sh/a.txt" stays in the share'
+
+# inside <share/path>...: a kept file and its recorded copy in the share, as a version without the folder left them
+inside() { local p; for p; do mk cache "$p" && copy_of "$p" && line_of "$p" >>"$SYNC_RECORD"; done; }
+
+out "the copies an older version left in the share go out of it at the end of a run with nothing to move, each folder's date kept"
+inside sh/d/a.txt sh/d/b.txt sh/c.txt
+touch -d @1500000000 /mnt/user0/sh/d
+touch -d @1400000000 /mnt/user0/sh
+was=$(grep -v '[|][|]' "$SYNC_RECORD")
+: | list
+prune
+share_is d
+copies_are sh sh/c.txt sh/d sh/d/a.txt sh/d/b.txt
+cache_is sh sh/c.txt sh/d sh/d/a.txt sh/d/b.txt
+check "the record's lines stay" "$was" "$(grep -v '[|][|]' "$SYNC_RECORD")"
+check "the folders on the array keep their dates" "1400000000 1500000000" "$(stat -c %Y /mnt/user0/sh /mnt/user0/sh/d | paste -sd' ')"
+log_count 1 "[sh] taking the synchronized copies that user0 still holds in the share out of it, to $OUT on their disk or pool"
+rm /mnt/cache/sh/c.txt
+share_is d
+prune
+copies_are sh sh/d sh/d/a.txt sh/d/b.txt
+log_lacks 'taking the synchronized copies'
+
+out "a file in the share that is not the recorded copy, or that a link leads to, stays at the end of a run"
+inside sh/a.txt sh/keep.txt sh/ln/f.txt
+printf 'theirs\n' >/mnt/user0/sh/a.txt
+mv /mnt/user0/sh/ln /mnt/user0/sh/real && ln -s real /mnt/user0/sh/ln
+: | list
+prune
+share_is a.txt ln real real/f.txt
+content_is /mnt/user0/sh/a.txt theirs
+copies_are sh sh/keep.txt
+
+out "a soft stop leaves the copies still in the share for a later run"
+inside sh/a.txt sh/b.txt
+standin mv ": >'$SOFTSTOPFILE'"
+: | list
+prune
+rm -f "$T/bin/mv" "$SOFTSTOPFILE"
+hash -r
+share_is b.txt
+copies_are sh sh/a.txt
+prune
+share_is
+copies_are sh sh/a.txt sh/b.txt
+
+out "a soft stop while copies leave a share comes after every share's removals, and Run once is used up" removeStaleCopies run-once
+inside sh/a.txt sh/b.txt
+copied sh2/gone.txt sh2/keep.txt
+rm /mnt/cache/sh2/gone.txt
+printf 'cache|%s||user0/sh2\n' "$(stat -c %.9W /mnt/cache/sh2)" >>"$SYNC_RECORD"
+standin mv ": >'$SOFTSTOPFILE'"
+: | list
+printf 'cache|%s||user0/sh\n' "$(stat -c %.9W /mnt/cache/sh)" >>"$SYNC_RECORD"
+PRUNE_SHARES=$'cache|user0|sh\ncache|user0|sh2' SYNC_RECORD_OK=yes
+run_moves
+rm -f "$T/bin/mv" "$SOFTSTOPFILE"
+hash -r
+share_is b.txt
+gone "/mnt/disk1/$OUT/sh2/gone.txt"
+counter STALEREMOVED 1
+counter RUN_ONCE_READ "$MOVERTUNINGCFGFILE|removeStaleCopies"$'\n'
+
+# the first sync stopped before the record had the share's folder; b.txt left keeps the share from counting as gone whole
+out "a copy that could not go back at the start of a run, with no folder recorded for its share, stays at its end too"
+copied sh/d/a.txt sh/b.txt
+b=$(stat -c '@%.9Y' /mnt/cache/sh/b.txt)
+rm -r /mnt/cache/sh /mnt/user0/sh/d
+printf 'a file\n' >/mnt/user0/sh/d
+mk cache sh/b.txt
+touch -d "$b" /mnt/cache/sh/b.txt
+PRUNE_SHARES='cache|user0|sh' SYNC_RECORD_OK=yes
+plan sh/b.txt
+run_moves
+there "/mnt/disk1/$OUT/sh/d/a.txt"
+recorded user0/sh/b.txt user0/sh/d/a.txt
+counter STALEREMOVED 0
+
+out "the first sync of a share removes no copy while zfs cannot list the datasets of a pool that may hold its file"
+mk cache sh/a.txt sh/b.txt
+mkdir -p /mnt/other/sh
+plan sh/a.txt sh/b.txt
+PRUNE_SHARES='cache|user0|sh'
+echo /mnt/other >"$T/zfs"
+echo list >"$T/zfs.fail"
+standin rsync "case \"\$*\" in *b.txt*) rm /mnt/cache/sh/a.txt ;; esac"
+run_moves
+copies_are sh sh/a.txt sh/b.txt
+recorded user0/sh/a.txt user0/sh/b.txt
+counter STALEREMOVED 0
+log_has 'Warning: [sh] its copies on user0 are kept this run, as zfs cannot list the datasets of other'
+
+out "Test Mode counts the copies it would take out of the share, and leaves them" testmode yes
+inside sh/a.txt sh/b.txt
+: | list
+prune
+share_is a.txt b.txt
+log_has "TEST MODE: [sh] would take 2 synchronized copies out of the share, to $OUT on their disk or pool"
+
+out "the files of a folder that took a synchronized file's name have their copies out of the share once that file's is gone"
+copied sh/keep.txt sh/a
+rm /mnt/cache/sh/a
+mk cache sh/a/in.txt
+row 'sync unrecorded from primary' f sh/a/in.txt | list
+prune
+share_is a
+copies_are sh sh/a sh/a/in.txt sh/keep.txt
+recorded user0/sh/a/in.txt user0/sh/keep.txt
+counter STALEREMOVED 1
+log_lacks 'stays in the share'
+
+out "a file deleted while its share's first sync runs does not come back, and one changed meanwhile keeps its copy's line"
+mk cache sh/a.txt sh/b.txt sh/c.txt
+plan sh/a.txt sh/b.txt sh/c.txt
+PRUNE_SHARES='cache|user0|sh'
+standin rsync "case \"\$*\" in *c.txt*) rm /mnt/cache/sh/a.txt; echo newer >/mnt/cache/sh/b.txt ;; esac"
+run_moves
+share_is
+copies_are sh sh/b.txt sh/c.txt
+recorded user0/sh/b.txt user0/sh/c.txt
+origin "cache|$(stat -c %.9W /mnt/cache/sh)"
+counter STALEREMOVED 1
 
 out "$OUT is closed to others again after Unraid's New Permissions opened it"
 copied sh/a.txt
