@@ -14,18 +14,6 @@ mv_a="move from primary|/mnt/cache|/mnt/user0|sh/a.txt"
 sync_a="sync from primary|/mnt/cache|/mnt/user0|sh/a.txt"
 sync_n="sync from primary|/mnt/cache|/mnt/user0|sh/n.txt"
 
-# again [key value]...: the next run on the same config file, which keeps the lastCacheSync the last run set
-# shellcheck disable=SC1091,SC2034 # globals.sh is written at run time; age_mover's functions read these settings
-again() {
-    . "$T/globals.sh"
-    IS_CRON=1
-    while [ $# -ge 2 ]; do cfg_set "$T/cfg" "$1" "$2"; shift 2; done
-    getMoverSettings "$T/cfg" >/dev/null 2>"$T/setting.err" || { echo "again: getMoverSettings failed on $T/cfg" >&2; exit 2; }
-    MOVER_PROGRESS=yes SYNC_RECORD_OK=yes
-}
-# first <case> [key value]...: begin, with the record usable as start() finds it
-# shellcheck disable=SC2034 # read by the planner and processTheMoves
-first() { begin "$@" && SYNC_RECORD_OK=yes; }
 # old_file <share/path> <line>: a file on the pool with that line, dated before every case's lastCacheSync
 old_file() { mk cache "$1" && printf '%s\n' "$2" >"/mnt/cache/$1" && touch -d "$OLD" "/mnt/cache/$1"; }
 # record_line <share/path>: its line in the sync record
@@ -281,7 +269,7 @@ moved_aside_not() {
     # Errors only passes a failure alone
     NOTIFY=errorsOnly ELAPSED_TIME=' 1 sec' reportTotals >/dev/null
     check "the notice, which Errors only sends" 1 "$(grep -cxF '>• 1 files not moved: something else is in their place on Secondary' "$NOTIFY_LOG")"
-    log_has '1 files were not moved: something else is already in their place or on their way on the secondary storage, and is not their synchronized copy. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
+    log_has '1 files were not moved: something else is already in their place or on their way on the secondary storage. If Mover Tuning logs its actions, its log shows what is in the way, for up to 100 names a run.'
     counter MOVECONFLICTFILES 1
     counter NOTMOVEDFILES 0
     counter SYNCFAILED 0
@@ -438,6 +426,67 @@ plan_log_has 'Warning: cannot read or update the sync record'
 cache_is sh
 content_is /mnt/user0/sh/a.txt synced
 counter MOVECONFLICTFILES 0
+
+# the array's copy is then the only one: no run may replace it, nor delete it as a synchronized copy once the link is gone too
+to_link() { rm "/mnt/cache/$1" && ln -s "/mnt/user0/$1" "/mnt/cache/$1"; }
+for tool in rsync move; do for how in synchronized moved; do
+    first "a link that took the place of a synchronized file is not $how over the copy it leads to ($tool)" synchronizeCache yes \
+        movefilesTool $tool "${KEEP[@]}"
+    old_file sh/a.txt synced
+    planned "$yes" "$sync_a"
+    to_link sh/a.txt
+    if [ $how = moved ]; then
+        again "${MOVE[@]}"
+        planned "$yes" "$mv_a"
+        counter MOVECONFLICTFILES 1
+    else
+        again
+        planned "$yes" "$sync_a"
+        counter SYNCCONFLICTFILES 1
+    fi
+    content_is /mnt/user0/sh/a.txt synced
+    check "the link" /mnt/user0/sh/a.txt "$(readlink /mnt/cache/sh/a.txt)"
+    check "the record line" "" "$(record_line sh/a.txt)"
+done; done
+
+first "the copy such a link leads to stays when the link is deleted" synchronizeCache yes "${KEEP[@]}"
+old_file sh/a.txt synced && old_file sh/n.txt n
+# a day newer, so the planner's order (oldest first) puts it second
+touch -d 2025-06-02 /mnt/cache/sh/n.txt
+planned "$yes" "$sync_a"$'\n'"$sync_n"
+to_link sh/a.txt
+again
+planned "$yes" "keep on primary|/mnt/cache|none|sh/n.txt"$'\n'"$sync_a"
+rm /mnt/cache/sh/a.txt
+again
+planned "$yes" "keep on primary|/mnt/cache|none|sh/n.txt"
+content_is /mnt/user0/sh/a.txt synced
+counter STALEREMOVED 0
+
+first "a link on a pool its share does not use leaves the record line of the copy it does not replace" synchronizeCache yes rebalanceShares yes \
+    "${KEEP[@]}"
+old_file sh/a.txt synced
+planned "$yes" "$sync_a"
+line=$(record_line sh/a.txt)
+mkdir -p /mnt/other/sh && ln -s /mnt/user0/sh/a.txt /mnt/other/sh/a.txt
+again
+planned "$yes" "keep on primary|/mnt/cache|none|sh/a.txt
+move unattended to secondary|/mnt/other|/mnt/user0|sh/a.txt"
+content_is /mnt/user0/sh/a.txt synced
+check "the record line" "$line" "$(record_line sh/a.txt)"
+counter MOVECONFLICTFILES 1
+
+first "a link left for the file at its place writes nothing in a record's folder the mover does not trust" synchronizeCache yes "${KEEP[@]}"
+old_file sh/a.txt synced
+planned "$yes" "$sync_a"
+to_link sh/a.txt
+again "${MOVE[@]}"
+chmod 777 "$T/record"
+planned "$yes" "$mv_a"
+plan_log_has 'Warning: cannot read or update the sync record'
+content_is /mnt/user0/sh/a.txt synced
+counter MOVECONFLICTFILES 1
+check "a change noted for the record" no "$([ -e "$SYNC_RECORD.changes" ] && echo yes || echo no)"
 
 first "a run that leaves a file unsynchronized keeps Resynchronize on Run once; Rebalance goes back as before" \
     synchronizeCache yes resynchronizeCache run-once rebalanceShares run-once "${KEEP[@]}"

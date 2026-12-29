@@ -67,7 +67,7 @@ perl -c "$HELPER"
 # F_SETLEASE and fuser -s are Linux interfaces. macOS development machines can
 # still validate syntax and the intentionally small age_mover integration.
 if [ "$(uname -s)" != Linux ]; then
-    grep -q '"${FILES_IN_USE_CMD\[@\]}" "$@"' "$MOVER"
+    grep -q '"${FILES_IN_USE_CMD\[@\]}" "${files\[@\]}"' "$MOVER"
     grep -qE 'FILE_IN_USE_MODE|FILE_IN_USE_CHECK|FUSER_BATCH_SAFE|actionRows' "$MOVER" && exit 1
     grep -qE 'coproc|--server|fileLease(Start|Stop|Request)' "$MOVER" && exit 1
     echo "file lease Linux tests skipped on $(uname -s)"
@@ -142,7 +142,7 @@ set -e
 
 # Keep age_mover's integration deliberately small: it knows only the helper's
 # result contract, not whether a lease or fuser produced the answer.
-grep -q '"${FILES_IN_USE_CMD\[@\]}" "$@"' "$MOVER"
+grep -q '"${FILES_IN_USE_CMD\[@\]}" "${files\[@\]}"' "$MOVER"
 grep -qE 'FILE_IN_USE_MODE|FILE_IN_USE_CHECK|FUSER_BATCH_SAFE|actionRows' "$MOVER" && exit 1
 grep -qE 'coproc|--server|fileLease(Start|Stop|Request)' "$MOVER" && exit 1
 
@@ -150,8 +150,8 @@ grep -qE 'coproc|--server|fileLease(Start|Stop|Request)' "$MOVER" && exit 1
 source <(sed -n '/^\(chooseFilesInUseCheck\|filesInUse\)() {/,/^}/p' "$MOVER")
 MOVE_IN_USE=no
 fake_helper="$TMP/fake-helper"
-# age_mover runs the helper through perl
-printf 'exit $ENV{CHECK_STATUS};\n' >"$fake_helper"
+# age_mover runs the helper through perl. This one cannot check a symbolic link
+printf 'exit 2 if grep { -l } @ARGV; exit $ENV{CHECK_STATUS};\n' >"$fake_helper"
 chmod +x "$fake_helper"
 # Read by the sourced filesInUse, which ShellCheck cannot see.
 # shellcheck disable=SC2034
@@ -181,6 +181,24 @@ mover_run
 [ "$LOG_COUNT" -eq 2 ]
 [ -z "${FILE_IN_USE_FAILURE_LOGGED+set}" ]
 [ -z "${FILES_IN_USE_CMD+set}" ]
+
+# A symbolic link is never in use itself, so the helper gets only the other names.
+link="$TMP/link"
+ln -s "$plain" "$link"
+link_run() {
+    local FILE_IN_USE_FAILURE_LOGGED=no
+    local -a FILES_IN_USE_CMD=()
+    chooseFilesInUseCheck
+    export CHECK_STATUS=0
+    if filesInUse "$link"; then
+        echo "a symbolic link was reported in use" >&2
+        exit 1
+    fi
+    filesInUse "$link" "$plain"
+}
+LOG_COUNT=0
+link_run
+[ "$LOG_COUNT" -eq 0 ]
 
 # Without Perl, as before Unraid 6.11.0, age_mover runs fuser -s itself, and says so once per run.
 old_run() {

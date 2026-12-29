@@ -112,6 +112,7 @@ If you want Mover Tuning to fully manage scheduling, disable it in Mover Setting
 Ignore All hidden files and directories=Alle versteckten Dateien und Ordner ignorieren
 Ignore files and folders listed inside of a text file=Dateien und Ordner ignorieren, die in einer Textdatei aufgelistet sind
 Ignore file types=Dateitypen ignorieren
+Ignore symbolic links=Symbolische Links ignorieren
 Largest first=Größte zuerst
 Let scheduled mover run during a parity check rebuild=Zeitplan für Datenverschiebung während Paritätsprüfung/Wiederherstellung erlauben
 Log files=Protokolldateien
@@ -429,7 +430,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 :end
 
 :mover_tune_filelistv_plug:
-<p>Vollständiger Pfad zu einer Datei mit Dateien und Ordnern, die der Mover dort lässt, wo sie sind: auf dem Primärspeicher (Cache) bei Freigaben mit cache:<strong>yes</strong> und auf dem Sekundärspeicher (Array) bei Freigaben mit cache:<strong>prefer</strong>.</p>
+<p>Vollständiger Pfad zu einer Datei mit Dateien und Ordnern, die der Mover dort lässt, wo sie sind: auf dem Primärspeicher (Cache) bei Freigaben mit cache:<strong>yes</strong> und auf dem Sekundärspeicher (Array) bei Freigaben mit cache:<strong>prefer</strong>. Ein Verschieben, das die Filter ignoriert, etwa <strong>Alles verschieben</strong>, nimmt trotzdem auch die aufgeführten Dateien und Ordner mit.</p>
 <p>Einträge beginnen mit dem Pfad des Primär‑Pools der Freigabe (<em>/mnt/cache_ssd/Files/...</em>, wie in den Beispielen unten) oder mit ihrem User‑Share‑Pfad (<em>/mnt/user/Files/...</em>). Pfade auf dem Sekundärspeicher wie <em>/mnt/disk1/Files/...</em> werden nicht unterstützt.</p>
 <p><strong>Dateiliste</strong> Beispiel: <em>/mnt/user/Files/mover_ignore.txt</em> – eine Zeile pro Eintrag.</p>
 <p><strong>Ordner</strong> Beispiel: <em>/mnt/cache_ssd/Files/MyFolder</em> – kein (<em>*</em>) oder (<em>/</em>) am Ende.</p>
@@ -452,6 +453,10 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 <p>Fügt dem <em>find</em>‑Befehl (<strong>-not -path '*/\.*'</strong>) hinzu.</p>
 :end
 
+:mover_tune_ignoresymlinks_plug:
+> **Ja** lässt symbolische Links in Freigaben mit cache:**yes** oder cache:**prefer**, wo sie sind. Die Dateien und Ordner, auf die sie zeigen, können weiterhin verschoben werden. Ein Verschieben, das die Filter ignoriert, etwa **Alles verschieben**, nimmt trotzdem auch die Links mit.
+:end
+
 :mover_tune_omovercfg_plug:
 <p>Wähle <strong>Ja</strong>, um alle Dateien einer <strong>Primär→Sekundär</strong>‑Freigabe (cache:<strong>yes</strong>) zu verschieben, wenn der unten angegebene Prozentwert überschritten wird.</p>
 <p>Dies entspricht dem Verhalten des originalen Movers und ignoriert alle Plugin‑Filter.</p>
@@ -468,7 +473,7 @@ Youre welcome 😊 Thanks for using=Gern geschehen 😊 Danke für die Nutzung!
 
 :mover_tune_movefilestool_plug:
 <p>Legt fest, welches Werkzeug zum Verschieben von Dateien unter Verwendung der Plugin‑Filter genutzt wird: <strong>Rsync</strong> oder <strong>Move</strong> (Unraid‑Standard).</p>
-<p><strong>Move</strong> – verwendet Unraid‑Move zum Verschieben, aber weiterhin <strong>Rsync</strong> zum Synchronisieren, für <strong>Falsch abgelegte Dateien verschieben</strong>, zum Verschieben einer Datei auf einen Primär‑Pool, der dieselbe Datei schon enthält, und zum Verschieben vom Primärspeicher, wenn der Sekundärspeicher schon eine Kopie einer synchronisierten Datei enthält: Unraid‑Move ließe diese liegen.</p>
+<p><strong>Move</strong> – verwendet Unraid‑Move zum Verschieben, aber weiterhin <strong>Rsync</strong> zum Synchronisieren, für symbolische Links, deren Platz frei ist, für <strong>Falsch abgelegte Dateien verschieben</strong>, zum Verschieben einer Datei auf einen Primär‑Pool, der dieselbe Datei schon enthält, und zum Verschieben vom Primärspeicher, wenn der Sekundärspeicher schon eine Kopie einer synchronisierten Datei enthält: Unraid‑Move kann diese liegen lassen.</p>
 <p><strong>Rsync</strong> – verwendet Rsync zum Verschieben und Synchronisieren.</p>
 <p><strong>Pausieren</strong> hält eine <strong>Rsync</strong>-Kopie sofort an; mit <strong>Move</strong> wartet es, bis die aktuelle Datei fertig ist.</p>
 :end
