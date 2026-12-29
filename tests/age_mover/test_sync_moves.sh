@@ -408,7 +408,7 @@ printf '%s\n' '2|1.0|1.0|user0/sh/a.txt' >"$SYNC_RECORD"
 ln -s "$T/nowhere/changes" "$SYNC_RECORD.changes"
 run_moves
 log_has 'Not moved: something else is already at "/mnt/user0/sh/a.txt", not its synchronized copy; move it aside to move "/mnt/cache/sh/a.txt"'
-log_has "Warning: the sync record \"$SYNC_RECORD\" cannot note this run's moves: it is removed, and the next run starts as after a restart"
+log_has "Warning: the sync record \"$SYNC_RECORD\" cannot note this run's moves: it is removed, and the next run starts it anew"
 check "no record" no "$([ -e "$SYNC_RECORD" ] && echo yes || echo no)"
 content_is /mnt/user0/sh/a.txt "by hand"
 counter MOVECONFLICTFILES 1

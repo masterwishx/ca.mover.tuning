@@ -1,5 +1,5 @@
 #!/bin/bash
-# with_scripts COMMAND [ARG...]: the before script, age_mover movesynced and forgetrecord, COMMAND, then the after script.
+# with_scripts COMMAND [ARG...]: the before script, age_mover movesynced, COMMAND, then the after script.
 # mover.php passes the scripts in MT_BEFORE_SCRIPT and MT_AFTER_SCRIPT; the after script has its turn whenever the before
 # script had one.
 [ "$#" -gt 0 ] || exit 2
@@ -56,8 +56,7 @@ moveStarts() {
 }
 
 # COMMAND's move leaves a file whose copy is already on the secondary storage, so Mover Tuning moves the shares that
-# synchronize first; then the files Unraid's move could put back leave the record (see forgetRecord; share_mover checks them
-# itself). A stop, a soft stop, a failed start or another move running starts no COMMAND
+# synchronize first. A stop, a soft stop, a failed start or another move running starts no COMMAND
 moves() {
     moveStarts || return 1
     step "${0%/*}/age_mover" movesynced
@@ -66,12 +65,7 @@ moves() {
         return "$STEP_RC"
     fi
     moveStarts || return 1
-    if [ "${1##*/}" != share_mover ]; then
-        step "${0%/*}/age_mover" forgetrecord
-        [ "$STEP_RC" = 0 ] || return "$STEP_RC"
-        moveStarts || return 1
-    fi
-    MT_SCRIPTS_PID=$$ step "$@"
+    step "$@"
     # Unraid's mover says why only on its stderr, as when another move took the pid file first
     [ "$STEP_RC" = 0 ] || logger -t move "The move exited $STEP_RC"
     # softstop refuses while the move holds the pid file: one still here came as it started or ended

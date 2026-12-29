@@ -124,13 +124,6 @@ started
 copies_left a.txt b.txt
 log_count 1 '[sh] its synchronized copies in "/mnt/disk1/'"$OUT"'/sh" are kept: this run cannot tell that "/mnt/cache" is there and still the pool they were synchronized from'
 
-FILES=$TWELVE synced "Unraid's move between a share's deletion and Run once does not lose track of its copies" $KEEP
-rm -r /mnt/cache/sh /mnt/disk1/sh /boot/config/shares/sh.cfg
-started 0 "" forgetrecord
-set_to removeStaleCopies run-once
-started
-copies_left
-
 for files in "" "$TWELVE"; do
     FILES=$files synced "a pool made anew from a snapshot older than ${files:+many }files of a share keeps their copies, as the share's files" $KEEP
     inside=$(tree cache/sh | head -1)
@@ -322,6 +315,39 @@ started
 check "the share's folder on the array" "a.txt b.txt" "$(tree disk1/sh | paste -sd' ')"
 noticed none
 log_lacks 'synchronized copies on user0 stay'
+
+for due in 95 0; do
+    synced "a file Unraid's mover moved is not replaced by a new one at its name on Primary (moving threshold $due)" $KEEP
+    echo first >/mnt/cache/sh/a.txt && started
+    moved_by_unraid
+    echo 'a new, longer file' >/mnt/cache/sh/a.txt
+    set_to movingThreshold $due
+    set_to freeingThreshold $due
+    started
+    log_has ': something else is already at "/mnt/user0/sh/a.txt"'
+    started
+    content_is /mnt/disk1/sh/a.txt first
+    content_is /mnt/cache/sh/a.txt 'a new, longer file'
+done
+
+synced "nor by a folder at its name on Primary" $KEEP
+echo first >/mnt/cache/sh/a.txt && started
+moved_by_unraid
+mk cache sh/a.txt/in.txt
+for run in 1 2 3; do
+    started
+    content_is /mnt/disk1/sh/a.txt first
+    log_has 'Not synchronized: something else is already at "/mnt/user0/sh/a.txt"'
+done
+
+synced "a copy an older version left in the share makes way for a folder at its name on Primary" $KEEP
+mv /mnt/disk1/$OUT/sh/a.txt /mnt/disk1/sh/
+rm /mnt/cache/sh/a.txt
+mk cache sh/a.txt/in.txt
+started
+started
+check "the copies, and the folder" "a.txt a.txt/in.txt b.txt" "$(tree "disk1/$OUT/sh" | paste -sd' ')"
+check "no file in the share on the array" "" "$(find /mnt/disk1/sh ! -type d)"
 
 rm -rf "${ROOTS[@]}" /mnt/user /boot/config /boot/ca.mover.tuning /var/local/emhttp /usr/local/emhttp/state /etc/unraid-version \
     "${SYNC_RECORD%/*}"

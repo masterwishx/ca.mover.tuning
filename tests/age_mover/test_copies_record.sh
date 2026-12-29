@@ -37,6 +37,73 @@ found 1
 copies disk1 a.txt
 in_share disk1
 
+for tool in rsync move; do
+    synced "files a run moved ($tool) before a restart that brings back their record lines stay, and no notice asks to delete them" $KEEP movefilesTool "$tool"
+    cp "$FLASH" "$T/record.before"
+    set_to movingThreshold 0
+    set_to freeingThreshold 0
+    started
+    in_share disk1 a.txt b.txt
+    rm -r "${SYNC_RECORD%/*}" && cp "$T/record.before" "$FLASH"
+    started
+    in_share disk1 a.txt b.txt
+    log_lacks 'delete this one too'
+    log_count 2 'it changed since its sync or was put there after it'
+    check "no notice of copies" "" "$(grep -F 'copies of files' "$NOTIFY_LOG")"
+done
+
+# cut_short: a run moves the files; the array stops after its first one, and what the flash drive holds then is all a restart leaves
+cut_short() {
+    rm -f "$T/flash.stop"
+    set_to movingThreshold 0
+    set_to freeingThreshold 0
+    after_first_rsync "bash '$AM' saverecord >/dev/null 2>&1; cp '$FLASH' '$T/flash.stop' 2>/dev/null || :"
+    started
+    check "the array stop came during the run" no "$([ -e "$T/after_rsync" ] && echo yes || echo no)"
+    rm "$T/bin/rsync"
+    hash -r
+    set_to movingThreshold 95
+    set_to freeingThreshold 95
+    rm -rf "${SYNC_RECORD%/*}" "$FLASH"
+    [ ! -e "$T/flash.stop" ] || cp "$T/flash.stop" "$FLASH"
+}
+
+synced "a file a run moved before an array stop cut it short is synchronized again once it is back on Primary with its date" $KEEP logging no
+aged
+started 0 "" saverecord
+[ -s "$FLASH" ] || { echo "no $FLASH before the stop" >&2; exit 2; }
+cut_short
+started
+mkdir -p /mnt/cache/sh && mv /mnt/disk1/sh/a.txt /mnt/cache/sh/
+started
+copies disk1 a.txt
+
+synced "a run that moved files has no copy of the record on the flash drive while it cleans up, and a new one at its end" $KEEP
+started 0 "" saverecord
+set_to movingThreshold 0
+set_to freeingThreshold 0
+# the clean-up reads the birth time of the share's folder last
+standin stat "case \" \$* \" in *' %.9W -- /mnt/cache/sh '*) [ -e '$FLASH' ] && echo there || echo gone ;; esac >>'$T/flash.seen'"
+started
+rm "$T/bin/stat"
+hash -r
+check "the copy in the clean-up" gone "$(tail -n 1 "$T/flash.seen")"
+check "the copy after the run names no moved file" "" "$(gzip -dc "$FLASH" 2>&1 | grep '\.txt$')"
+rm "$T/flash.seen"
+
+synced "copies an older version left in the share, whose files such a run moved, are in no notice" $KEEP
+mv /mnt/disk1/$OUT/sh/*.txt /mnt/disk1/sh/
+{
+    grep '|user0/sh$' "$SYNC_RECORD"
+    for f in a.txt b.txt; do echo "$(stat -c '%s|%.9Y|%.9Z' "/mnt/disk1/sh/$f")|user0/sh/$f"; done
+} >"$T/rec" && cat "$T/rec" >"$SYNC_RECORD"
+started 0 "" saverecord
+cut_short
+in_share disk1 a.txt b.txt
+started
+check "no notice of copies" "" "$(grep -F 'copies of files' "$NOTIFY_LOG")"
+log_lacks 'delete this one too'
+
 synced "a restart with a copy of the record that names every copy adds none" $KEEP
 restarted
 started
