@@ -295,11 +295,10 @@ heldByScripts() { scriptsHolder >/dev/null; }
 # false then. The lock makes the check and the write one step: of two starting at once, the second waits, then sees
 # the first
 takeFor() {
-    local fd="" rc=1 holder
+    local fd="" rc=1
     # a lock or a write /var/run refuses says so on stderr, and the run goes on as it did before the lock
     exec {fd}>>"$PIDFILE.lock" && flock "$fd"
-    # the with_scripts whose COMMAND this runs under (MT_SCRIPTS_PID: share_mover's own forgetrecord) holds them for it
-    if ! moverRunning && { ! holder=$(scriptsHolder) || [ "$holder" = "${MT_SCRIPTS_PID-}" ]; }; then
+    if ! moverRunning && ! heldByScripts; then
         rc=0 && echo $$ >"$1"
     fi
     [ -z "$fd" ] || exec {fd}>&-

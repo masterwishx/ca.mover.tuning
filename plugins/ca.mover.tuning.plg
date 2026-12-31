@@ -1234,6 +1234,19 @@ echo "       2026 - masterwishx and chodeus"
 echo " Version: &version;"
 echo "----------------------------------------------------"
 echo ""
+
+# The synchronized copies (COPIES_DIR in age_mover) are the user's files: they stay
+left=""
+for top in /mnt/*/.mover_tuning_copies; do
+  case $top in /mnt/user/* | /mnt/user0/*) continue ;; esac
+  if [[ -n $(find "$top" ! -type d -print -quit 2>/dev/null) ]]; then left+="  $top"$'\n'; fi
+done
+if [[ -n "$left" ]]; then
+  echo "Copies of synchronized files stay in these folders, which the shares do not show:"
+  printf '%s' "$left"
+  echo "Nothing updates or removes them now: delete the folders when you no longer need the copies."
+  echo "To put back a file that is missing from its share, install Mover Tuning again and use Restore synchronized files."
+fi
 </INLINE>
 </FILE> 
 </PLUGIN>

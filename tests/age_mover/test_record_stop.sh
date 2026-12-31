@@ -1,7 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC1091,SC2034 # lib.sh is sourced from this folder and reads CASE
 # The array stop: Unraid's event/stopping runs the real age_mover saverecord on the sync record at its own paths. Then
-# forgetrecord's warnings, and start()'s check for a running mover, which saverecord shares.
+# start()'s check for a running mover, which saverecord shares.
 . "$(dirname "$0")/lib.sh"
 # the cases write under /boot, /var/run and /etc/unraid-version: a mount at one (Unraid's flash drive) refuses
 if ! awk '$5 ~ "^/boot(/|$)" || $5 ~ "^/(var|(var/)?run(/mover\\.pid)?|etc(/unraid-version)?)$" { exit 1 }' /proc/self/mountinfo; then
@@ -83,7 +83,20 @@ echo $! >"$PIDF"
 stopping
 keys "the record's copy on the flash drive" "$FLASH" user0/sh/a.txt
 check 'the pid file still names the run' "$!" "$(cat "$PIDF" 2>&1)"
-syslog_is 'Mover Tuning: the sync record was not copied to the flash drive at the array stop, as a run is in progress: after a restart, the files synchronized since its last copy there and missing from it are checked again'
+syslog_is 'Mover Tuning: the sync record was not copied to the flash drive at the array stop, as a run is in progress: after a restart, the record goes back to its last copy there, if there is one'
+stop_bg $!
+
+at_stop "a run in progress that dropped a line, as of a file it moved: the record's copy on the flash drive goes, and the syslog says so"
+in_ram user0/sh/a.txt user0/sh/b.txt
+printf '%s\n' -user0/sh/a.txt >"$RECORD.changes"
+on_flash user0/sh/a.txt
+bg mover sleep 30
+echo $! >"$PIDF"
+stopping
+gone "$FLASH"
+keys 'the record' "$RECORD" user0/sh/a.txt user0/sh/b.txt
+there "$RECORD.changes"
+syslog_is "Mover Tuning: the run in progress at the array stop dropped lines from the sync record, as of files it moved, so the record's copy on the flash drive was removed: after a restart, a run starts the record anew"
 stop_bg $!
 
 at_stop 'a pid file naming a process that is no mover holds nothing back'
@@ -147,7 +160,7 @@ at_stop 'a copy the flash drive cannot take: the syslog has the warning, with lo
 in_ram user0/sh/a.txt
 : >"${FLASH%/*}"
 stopping
-syslog_is "Warning: cannot copy the sync record to \"$FLASH\": a later run tries again; after a restart before then, the files synchronized since its last copy there and missing from it are checked again"
+syslog_is "Warning: cannot copy the sync record to \"$FLASH\": a later run tries again; after a restart before then, the record goes back to its last copy there, if there is one"
 
 at_stop 'a copy written whose date the record cannot then take: the copy holds the record, and the syslog says nothing of a read'
 in_ram user0/sh/a.txt user0/sh/b.txt
@@ -160,14 +173,6 @@ stopping
 rm -f "$T/bin/touch"
 keys "the record's copy on the flash drive" "$FLASH" user0/sh/a.txt user0/sh/b.txt
 syslog_is
-
-at_stop 'forgetrecord after a restart, its copy on the flash drive damaged: the syslog has the warning, with logging No' no
-mkdir -p "${FLASH%/*}" && echo 'not gzip' >"$FLASH"
-"$PLUGIN/age_mover" forgetrecord >"$T/out" 2>&1
-check 'forgetrecord exited 0' 0 "$?"
-check 'forgetrecord printed nothing' '' "$(cat "$T/out")"
-syslog_is "Warning: the sync record's copy \"$FLASH\" does not decompress (set aside as \"$FLASH.bad\"): this run starts with no record, so every file to synchronize is checked once"
-there "$FLASH.bad"
 
 # started: start() of the real funcs on lib.sh's PIDFILE, cut short with 7 by an rm stand-in at the step after its check
 # shellcheck disable=SC2329 # start, from funcs.sh, calls the rm

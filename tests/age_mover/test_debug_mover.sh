@@ -124,6 +124,6 @@ check "mover_state gives all three, a date beside each time that is set" "$(prin
 now=$(sed -n 's/^### now: //p' "$STATE" 2>&1)
 check "the time it was taken, to compare them with" yes "$([ "$(($(date +%s) - $(date -d "$now" +%s)))" -le 120 ] && echo yes || echo "$now")"
 
-rm -rf /boot/config /boot/logs /mnt/user/logs /mnt/user/skip.txt "/mnt/user/My Files" /usr/local/emhttp/plugins/ca.mover.tuning/debug \
+rm -rf /boot/config /boot/logs /mnt/user /usr/local/emhttp/plugins/ca.mover.tuning/debug \
     "$T/zipped" "$T/bin/zip" "$T/ran" /var/run/mover.pid /var/run/mover.with_scripts.pid /var/run/mover.watchdog*
 finish
