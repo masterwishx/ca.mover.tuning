@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- A move no longer replaces a file on the array with a folder of the same name (0212bb56)
+- Unraid's move needs no change of the sync record first, and a run moves its files whatever the flash drive does (9507d172)
+- The sync record takes in the copies it does not name, and an emptied disk's copies go to another (989c2146)
+- The copies folder drains: a file moved or deleted leaves no copy (bee6cc26)
+- Restore: a button on the settings page, and a run names the shares that miss synchronized files (9a66fafc)
+- Restore: put synchronized files that are missing from their shares back (d828fc86)
+- Take synchronized copies out of a share that is its own ZFS dataset (7ec30292)
+- Never remove a synchronized copy its share shows (2e576016)
+- Take the copies already in a share out of it (3e58a122)
+- Keep synchronized copies out of their share (879e9b21)
+- Clean up synchronized copies kept out of their share (c6ee6b82)
+
 ## 2026.12.29
 
 - fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)
