@@ -282,7 +282,7 @@ PAUSEFILE=$T/pause MOVINGFILE=$T/moving PIDFILE=$T/pid MOVERTUNINGCFGFILE=$T/cfg
 MOVERTUNING_DEFAULT_CFGFILE=$PLUGIN/default.cfg FILES_IN_USE_HELPER=$PLUGIN/files_in_use NOW=2026-01-02T030405 UNRAID_VERSION=7.2.0
 SYNC_RECORD=$T/record/sync.record SYNC_RECORD_FLASH=$T/boot/ca.mover.tuning/sync.record.gz POOLCFG_DIR=$T/pools
 SYNC_RECORD_UNTRUSTED=$T/untrusted RESYNC_KEPT=$T/resync.kept SCRIPTS_PIDFILE=$T/scripts.pid WATCHDOGFROM=$T/wd_from
-eval "$(grep '^SYNC_RECORD_KEY=' "$AM")"
+eval "$(grep -E '^(SYNC_RECORD_KEY|RESTORED_KEY|COPIES_DIR)=' "$AM")"
 export TZ=UTC # NOW turns into the sync date in local time
 export MT_CFG_LOCK=$T/cfg.lock # cfg.sh's config lock, in the test folder
 DEBUGLOGGING=no
@@ -326,6 +326,8 @@ begin() {
         "$SYNC_RECORD_UNTRUSTED" "$T/fstypes" "$RESYNC_KEPT" "$RESYNC_KEPT.new"
     # as on Unraid, the flash drive is there; the copy's folder in it is not
     mkdir -p /mnt/cache /mnt/user0 "$T/boot"
+    # shown_from's link; a test's own folder there stays
+    [ ! -L /mnt/user ] || rm /mnt/user
     pools_mounted
     fresh "$@"
 }
@@ -404,6 +406,9 @@ mk() {
         mkdir -p "/mnt/$r/${p%/*}" && printf 'x\n' >"/mnt/$r/$p"
     done
 }
+
+# shown_from <storage>: /mnt/user, which shows what <storage> holds, as the shares do for the storage they read first
+shown_from() { ln -sT "$1" /mnt/user; }
 
 # row <action> <type> <share/path> [links inode mtime]: the planner's row for the name, stat'd where it is now; the
 # planner reads the array by disk, so a row from the secondary comes from /mnt/disk1 or /mnt/disk2. ROW_FROM/ROW_TO: other storages

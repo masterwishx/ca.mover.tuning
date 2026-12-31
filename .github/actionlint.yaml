@@ -3,3 +3,6 @@ paths:
   .github/workflows/pr-publish.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'
+  .github/workflows/release.yml:
+    ignore:
+      - 'unexpected key "queue" for "concurrency" section'

@@ -202,11 +202,6 @@ restore_turbo() {
 trap pid_cleanup EXIT
 # no trap for a TERM: bash would hold it until the file in hand is done, and Unraid 7.4's stop KILLs this run 2 s after it
 trap 'exit 143' HUP INT
-# Unraid's move leaves the sync record as it is: the files it could put back where a recorded copy was lost go first (see
-# forgetRecord in age_mover), with this run's Test Mode; forgetrecord holds the pid file while it runs
-if [ "$TESTMODE" != yes ]; then
-    "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/age_mover" forgetrecord || exit
-fi
 if ! takePidFile; then
     mvlogger "already running"
     exit 1

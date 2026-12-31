@@ -56,7 +56,7 @@ flash_holds() {
 # origin [pool|birth time]: the record's own line of share sh on user0, the folder its copies came from; none by default
 origin() {
     check "the record's line of sh: ${1:-none}" "${1:-}" \
-        "$(sed -nE 's#^([^|]*[|][^|]*)[|][|]user0/sh$#\1#p' "$SYNC_RECORD" 2>/dev/null)"
+        "$(sed -nE 's#^([^|]*[|][^|]*)[|][^|]*[|]user0/sh$#\1#p' "$SYNC_RECORD" 2>/dev/null)"
 }
 # on_flash: the copy's folder on the flash drive, which a run makes with its first copy
 on_flash() { mkdir -p "${SYNC_RECORD_FLASH%/*}"; }

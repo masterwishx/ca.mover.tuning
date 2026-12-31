@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026.12.31a (beta)
+
+- fix: With Synchronize on, a file you delete, move or rename in a share no longer shows again at its old name. (chodeus)
+- fix: A run never removes a synchronized copy that its share shows. (chodeus)
+- feat: Synchronized copies are now kept out of the share, in .mover_tuning_copies on their disk or pool. (chodeus)
+- feat: The next run takes the copies already in a share out of it, for the files still on Primary. (chodeus)
+- feat: When a pool is lost, its synchronized files come back with the new Restore synchronized files button. (chodeus)
+- feat: A run warns when a share misses synchronized files because their pool is lost. (chodeus)
+- fix: A move with Rsync no longer replaces a file on the array with a folder of the same name. (chodeus)
+
 ## 2026.12.29
 
 - fix: A run no longer leaves symbolic links and their folders behind; it moves them as links. (chodeus)

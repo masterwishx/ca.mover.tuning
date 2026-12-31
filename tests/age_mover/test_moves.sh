@@ -804,4 +804,64 @@ log_has '1 files could not be checked for use and stay on the source until a lat
 log_lacks 'In use, left for a later run'
 log_lacks 'were in use'
 
+# the rows rsync takes onto the array, by tool, storage and action: it would put a folder in the place of a file or link there
+for way in 'rsync|cache|move from primary|secondary' 'rsync|other2|move from secondary|primary' \
+    {rsync,move}'|other|move unattended to secondary|secondary' {rsync,move}'|other|move unattended to primary|primary'; do
+    IFS='|' read -r tool from action storage <<<"$way"
+    for there in file link; do for mode in no yes; do
+        begin "a $there on the array stays where a folder of its name would go, and what is in that folder stays too ($action, $tool, testmode $mode)" \
+            movefilesTool "$tool" testmode "$mode"
+        mk disk2 real/in.txt
+        mkdir -p /mnt/user0/sh "/mnt/$from/sh/empty"
+        for f in d empty; do
+            if [ $there = file ]; then printf 'the only copy\n' >"/mnt/user0/sh/$f"; else ln -s /mnt/disk2/real "/mnt/user0/sh/$f"; fi
+        done
+        mk "$from" sh/d/f.txt sh/moves.txt
+        for r in f:sh/d/f.txt d:sh/empty f:sh/moves.txt; do ROW_FROM=/mnt/$from ROW_TO=/mnt/user0 row "$action" "${r%%:*}" "${r#*:}"; done | list
+        run_moves
+        for f in d empty; do
+            if [ $there = file ]; then content_is "/mnt/user0/sh/$f" 'the only copy'; else check "the link $f" /mnt/disk2/real "$(readlink "/mnt/user0/sh/$f")"; fi
+        done
+        holds disk2 real real/in.txt
+        tm=""; [ $mode = no ] || tm='TEST MODE: '
+        log_has "${tm}Left where it is, as the $storage holds a file or a link at \"/mnt/user0/sh/d\", where the mover needs a folder: \"/mnt/$from/sh/d/f.txt\""
+        log_has "${tm}Left where it is, as the $storage holds a file or a link at \"/mnt/user0/sh/empty\", where the mover needs a folder: \"/mnt/$from/sh/empty\""
+        if [ $mode = no ]; then
+            holds "$from" sh sh/d sh/d/f.txt sh/empty
+            array_is sh sh/d sh/empty sh/moves.txt
+        else
+            holds "$from" sh sh/d sh/d/f.txt sh/empty sh/moves.txt
+            array_is sh sh/d sh/empty
+        fi
+        counter MOVEDFILES 1
+        counter MOVEDFOLDERS 0
+        counter NOTMOVEDFILES 1
+        counter NOTMOVEDFOLDERS 1
+    done; done
+done
+
+begin "test mode says of a sync too that a file on the array in its folder's place stays" testmode yes synchronizeCache yes
+mk cache sh/d/f.txt
+mk user0 sh/d
+row 'sync from primary' f sh/d/f.txt | list
+run_moves
+log_has 'TEST MODE: Left where it is, as the secondary holds a file or a link at "/mnt/user0/sh/d", where the mover needs a folder: "/mnt/cache/sh/d/f.txt"'
+counter MOVEDFILES 0
+counter NOTMOVEDFILES 1
+
+begin "a file moved to the array is still there after a folder of its name was made on the pool, and a notice counts what stays" \
+    movefilesTool rsync movingThreshold 0 freeingThreshold 0 fillupThreshold 100
+mk cache sh/notes
+printf 'the only copy\n' >/mnt/cache/sh/notes
+planned 'shareUseCache="yes"\nshareCachePool="cache"' 'move from primary|/mnt/cache|/mnt/user0|sh/notes'
+content_is /mnt/user0/sh/notes 'the only copy'
+mk cache sh/notes/today.txt
+again
+planned 'shareUseCache="yes"\nshareCachePool="cache"' 'move from primary|/mnt/cache|/mnt/user0|sh/notes/today.txt'
+content_is /mnt/user0/sh/notes 'the only copy'
+content_is /mnt/cache/sh/notes/today.txt x
+ELAPSED_TIME=' 1 sec' reportTotals
+notices "$(notice_text warning 'No files moved or synchronized in 1 sec. 1 files not moved. 1 problem: 1 files and 0 folders (2B) could not be moved or synchronized.' \
+    '• 1 files and 0 folders (2B) could not be moved or synchronized' '' "$DETAILS")"
+
 finish

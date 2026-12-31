@@ -469,7 +469,9 @@ listed "$OLD"
 begin "an awk that fails with no word on stderr: the share saved as due, a warning, and the next run lists" synchronizeCache yes
 synced_before
 twin cache sh/new.txt sh/old.txt
-stand_in awk "-v ROOT=/mnt/user0/sh" "exit 1"
+# it reads its walks to their end first, as one that quits at once can leave them starting after the run cleaned up
+# shellcheck disable=SC2016 # the stand-in expands its own $f
+stand_in awk "-v ROOT=/mnt/user0/sh" 'for f; do [[ $f != /dev/fd/* ]] || cat "$f" >/dev/null; done; exit 1'
 looked
 saved_due sh
 log_has "Warning: [sh] cannot look for copies left before the sync record: awk exited 1. The next run tries again"
