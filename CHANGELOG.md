@@ -2,17 +2,13 @@
 
 ## Unreleased
 
-- A move no longer replaces a file on the array with a folder of the same name (0212bb56)
-- Unraid's move needs no change of the sync record first, and a run moves its files whatever the flash drive does (9507d172)
-- The sync record takes in the copies it does not name, and an emptied disk's copies go to another (989c2146)
-- The copies folder drains: a file moved or deleted leaves no copy (bee6cc26)
-- Restore: a button on the settings page, and a run names the shares that miss synchronized files (9a66fafc)
-- Restore: put synchronized files that are missing from their shares back (d828fc86)
-- Take synchronized copies out of a share that is its own ZFS dataset (7ec30292)
-- Never remove a synchronized copy its share shows (2e576016)
-- Take the copies already in a share out of it (3e58a122)
-- Keep synchronized copies out of their share (879e9b21)
-- Clean up synchronized copies kept out of their share (c6ee6b82)
+- fix: With Synchronize on, a file you delete, move or rename in a share no longer shows again at its old name. (chodeus)
+- fix: A run never removes a synchronized copy that its share shows. (chodeus)
+- feat: Synchronized copies are now kept out of the share, in .mover_tuning_copies on their disk or pool. (chodeus)
+- feat: The next run takes the copies already in a share out of it, for the files still on Primary. (chodeus)
+- feat: When a pool is lost, its synchronized files come back with the new Restore synchronized files button. (chodeus)
+- feat: A run warns when a share misses synchronized files because their pool is lost. (chodeus)
+- fix: A move with Rsync no longer replaces a file on the array with a folder of the same name. (chodeus)
 
 ## 2026.12.29
 
