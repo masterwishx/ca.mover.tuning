@@ -119,8 +119,7 @@ function toggleAge(val) {
   $('.myage').prop('disabled', val !== 'yes');
 }
 
-// Resynchronize and Remove stale copies do nothing unless a cache:yes share synchronizes: by its own override, or by
-// following this setting
+// Resynchronize does nothing unless a cache:yes share synchronizes: by its own override, or by following this setting
 var mtSyncOwnYes = <?=$syncOwnYes === true ? 'true' : 'false'?>;
 var mtSyncFollowsGlobal = <?=$syncFollowsGlobal === true ? 'true' : 'false'?>;
 function toggleResync() {
@@ -128,8 +127,6 @@ function toggleResync() {
   $('select[name="resynchronizeCache"]').prop('disabled', off);
   // update.php keeps a key the form does not post, and a disabled select is not posted: post No instead
   $('input[name="resynchronizeCache"]').prop('disabled', !off);
-  // not posted while greyed out, so it keeps its saved value
-  $('select[name="removeStaleCopies"]').prop('disabled', off);
 }
 
 // the View and Download links follow the file picked in the Log files row
@@ -301,6 +298,30 @@ function resetDefaults() {
         .fail(function(){alert("_(Failed to reset Mover Tuning. Check the logs.)_");})
         .always(function(){location.reload();});
     }
+  });
+}
+
+function restoreCopies() {
+  swal({
+    title:"_(Put missing files back?)_",
+    text:"_(Each synchronized file that its share no longer shows goes back into the share from its copy, also one you deleted whose copy is still there. If a pool is only not mounted, mount it instead.)_"
+      <?php if ($cfg['testmode'] === 'yes'): ?>+" _(Test Mode is on: nothing goes back, and the mover log says what would.)_"<?php endif; ?>,
+    type:'warning',
+    showCancelButton:true,
+    closeOnConfirm:false,
+    showLoaderOnConfirm:true,
+    confirmButtonText:"_(Restore)_",
+    cancelButtonText:"_(Cancel)_"
+  },function(confirmed){
+    if (!confirmed) return;
+    const failed = why => swal("_(Restore did not start)_", why, 'error');
+    const again = "_(Reload the page and try again.)_";
+    $.post("/plugins/ca.mover.tuning/restoreCopies.php")
+      .done(reply => {
+        if (reply !== 'started') return failed(again);
+        swal("_(Restore started)_","_(The mover log, if it is on, says what was put back, and so does a notification, if the Notify setting sends one.)_",'info');
+      })
+      .fail(xhr => failed(xhr.status === 409 ? "_(A move is running. Try again when it has ended.)_" : again));
   });
 }
 
@@ -1386,7 +1407,16 @@ _(Synchronize Primary files to Secondary)_:
 
 > Keeps a copy on Secondary of the files that stay on Primary in cache:yes shares, parity protected when Secondary is the array. A run copies those that changed since their last copy, or have none yet, within the sync size limit and the ignore and sparseness filters.
 >
-> The copy is not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). Move these files to Secondary only with Mover Tuning: moved another way, as by Unraid's own Mover from 7.2.1 or rsync, a file can be removed as a stale copy. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+> The copies are kept out of the share, in the folder .mover_tuning_copies on their disk or pool. They are not a backup: a file deleted on Primary can lose its copy too (<strong>Remove stale copies on Secondary</strong>, on the Mover Tuning settings page). More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#synchronize" target="_blank" rel="noopener noreferrer">README</a>.
+
+:end
+
+_(Restore synchronized files)_:
+: <input type="button" value="_(Restore)_" onclick="restoreCopies()"<?=($vars['fsState'] ?? '') === 'Started' ? '' : ' disabled'?>>
+
+:mover_tune_restorecopies_plug:
+
+> Puts each synchronized file that its share no longer shows, as after a pool is lost, back into the share from its copy. No file is replaced. If a pool is only not mounted, mount it instead. More in the <a href="https://github.com/masterwishx/ca.mover.tuning/blob/beta/README.md#restore" target="_blank" rel="noopener noreferrer">README</a>.
 
 :end
 
@@ -1446,8 +1476,8 @@ _(Remove stale copies on Secondary)_:
 
 <blockquote class="inline_help">
 :mover_tune_removestalecopies_plug:
-<p>When a file of a share that synchronizes is deleted or renamed on Primary, a later run removes its unchanged copy on Secondary.</p>
-<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, then goes back to <strong>Yes</strong>. Test Mode, a fatal error or a stop before all are removed leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
+<p>When a synchronized file is deleted or renamed on Primary, a later run removes its copy on Secondary. It never removes one the share shows.</p>
+<p><strong>Yes</strong> keeps a share's copies, with a warning, when more than 100 of its synchronized files, or more than 10 and over a tenth of them, are gone at once. <strong>Run once</strong> removes those too, and the copies of shares that no longer synchronize, then goes back to <strong>Yes</strong>. Test Mode, a fatal error or a stop before all are removed leaves it set, and so can a sync record problem, which the log warns about. <strong>No</strong> removes none.</p>
 :end
 </blockquote>
 

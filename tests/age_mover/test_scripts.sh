@@ -425,12 +425,9 @@ held no
 gone "$PIDF"
 
 # with_scripts <exit status> [line]: with_scripts with the per-share Move of sh, its scripts from the environment; its output
-# is the log, and nothing is on its stderr but that line (see ended). DIRECT=1 starts share_mover by its path, as mover.php
-# does, so with_scripts leaves the forgetrecord to it
+# is the log, and nothing is on its stderr but that line (see ended)
 with_scripts() {
-    local cmd=(bash "$SM" sh)
-    [ -z "${DIRECT-}" ] || cmd=("$SM" sh)
-    (cd "$T/cwd" && bash "$WS" "${cmd[@]}") >"$T/out" 2>"$T/err"
+    (cd "$T/cwd" && bash "$WS" "$SM" sh) >"$T/out" 2>"$T/err"
     check "with_scripts exited $1" "$1" "$?"
     check "with_scripts wrote nothing on stderr${2:+ but $2}" "" "$(if [ -n "${2:-}" ]; then grep -vxF -- "$2" "$T/err"; else cat "$T/err"; fi)"
     cp "$T/out" "$MOVER_LOG"
@@ -867,61 +864,14 @@ syslog_is "${SCRIPTS_LOG[@]}"
 gone "$HOLD"
 plain_logger
 
-# dirname is the stand-in's hook: its first call once $T/hook is there runs it, and age_mover calls it as it loads;
-# $T/hook.forget waits for an age_mover forgetrecord (share_mover's own, in the move's step)
+# dirname is the stand-in's hook: its first call once $T/hook is there runs it, and age_mover calls it as it loads
 cat >"$T/bin/dirname" <<EOF
 #!/bin/bash
 [ ! -e $(printf %q "$T/hook") ] || { mv -f $(printf %q "$T/hook") $(printf %q "$T/hook.run") && bash $(printf %q "$T/hook.run"); }
-[ ! -e $(printf %q "$T/hook.forget") ] || ! ps -o args= -p "\$PPID" | grep -q ' forgetrecord$' ||
-    { mv -f $(printf %q "$T/hook.forget") $(printf %q "$T/hook.run") && bash $(printf %q "$T/hook.run"); }
 exec $(printf %q "$(PATH=${PATH#"$T/bin:"} command -v dirname)") "\$@"
 EOF
 chmod 755 "$T/bin/dirname"
 hash -r
-cleared "with_scripts: the plugin's stop on a busy machine as share_mover's own forgetrecord loads: the move ends, nothing moves, and the after script runs" yes
-printf '(setsid bash %q stop >%q 2>&1 &); sleep 3\n' "$AM" "$T/stop.out" >"$T/hook.forget"
-busy_stopper
-DIRECT=1 with_scripts 143 Terminated
-unset -f kill
-stopped
-check "the plugin's stop ended" 'mover: stopped' "$(tail -n 1 "$T/stop.out" 2>&1)"
-ran 'before ' 'after '
-cache_is sh sh/a.txt sh/b.txt
-syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 143' "${SCRIPTS_LOG[@]:2}"
-gone "$HOLD"
-
-cleared "with_scripts: a soft stop as share_mover's own forgetrecord loads: no move starts, and the after script runs" yes
-printf 'bash %q softstop >%q 2>&1\n' "$AM" "$T/stop.out" >"$T/hook.forget"
-DIRECT=1 with_scripts 1
-stop_out 'Soft Stop Requested'
-held yes
-ran 'before ' 'after '
-cache_is sh sh/a.txt sh/b.txt
-syslog_is "${SCRIPTS_LOG[@]:0:2}" 'Mover Tuning: the move did not start: a soft stop was asked for' 'The move exited 1' "${SCRIPTS_LOG[@]:2}"
-gone "$SOFT"
-gone "$HOLD"
-
-# the hook's grandparent, past dirname's stand-in, is the forgetrecord
-# shellcheck disable=SC2016 # the hook expands its own $PPID
-forget_stop='kill -TERM "$(ps -o ppid= -p "$PPID")"; sleep 0.5'
-cleared "with_scripts: Unraid's own stop of share_mover's forgetrecord: nothing moves, the after script runs, and the cache watchdog is held" yes
-printf '%s\n' "$forget_stop" >"$T/hook.forget"
-DIRECT=1 with_scripts 143 Terminated
-ran 'before ' 'after '
-cache_is sh sh/a.txt sh/b.txt
-syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move exited 143' "${SCRIPTS_LOG[@]:2}"
-held yes
-gone "$HOLD"
-
-cleared "with_scripts: Unraid's own stop of its forgetrecord before Unraid's mover: no move starts, the after script runs, and the cache watchdog is held" yes
-printf '%s\n' "$forget_stop" >"$T/hook.forget"
-with_scripts 143
-ran 'before ' 'after '
-cache_is sh sh/a.txt sh/b.txt
-syslog_is "${SCRIPTS_LOG[@]}"
-held yes
-gone "$HOLD"
-
 # the before script arms the hook, which age_mover movesynced then runs as it loads
 soft_hook() { printf 'touch %q\n' "$SOFT" >"$T/hook.cmd" && script before "mv $(printf %q "$T/hook.cmd") $(printf %q "$T/hook")"; }
 cleared "with_scripts: a soft stop as its run for the shares that synchronize starts, with none synchronizing: no move starts, and the after script runs" yes
@@ -940,6 +890,18 @@ cache_is sh sh/a.txt sh/b.txt
 syslog_is "${SCRIPTS_LOG[@]:0:2}" "Mover Tuning: the run before Unraid's move was soft stopped" \
     'The move did not start: the Mover Tuning run before it, for the shares that synchronize, exited 1' "${SCRIPTS_LOG[@]:2}"
 gone "$SOFT"
+
+cleared "with_scripts: Unraid's own stop of its run for the shares that synchronize: no move starts, the after script runs, and the cache watchdog is held" yes synchronizeCache yes
+# the hook's grandparent, past dirname's stand-in, is that run
+# shellcheck disable=SC2016 # the hook expands its own $PPID
+printf '%s\n' 'kill -TERM "$(ps -o ppid= -p "$PPID")"; sleep 0.5' >"$T/hook.cmd"
+script before "mv $(printf %q "$T/hook.cmd") $(printf %q "$T/hook")"
+with_scripts 143
+ran 'before ' 'after '
+cache_is sh sh/a.txt sh/b.txt
+syslog_is "${SCRIPTS_LOG[@]:0:2}" 'The move did not start: the Mover Tuning run before it, for the shares that synchronize, exited 143' "${SCRIPTS_LOG[@]:2}"
+held yes
+gone "$HOLD"
 rm -f "$T/bin/dirname" "$T/hook.run"
 hash -r
 
@@ -1313,7 +1275,7 @@ press nonsense
 check 'an unknown action asks for nothing' '"stoppable":true "stopping":false' "$(progress)"
 press softstop
 check 'pressed, it shows as stopping' '"stoppable":true "stopping":true' "$(progress)"
-# from the press on: with_scripts' forgetrecord, which holds the pid file too, ends without closeRun
+# from the press on, not only from the run's end
 held yes
 gone /var/run/mover.pause
 alive 'the run, which ends itself' "$RUN" yes
