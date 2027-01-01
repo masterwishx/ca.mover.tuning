@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2027.01.01
 
 - fix: With Synchronize on, a file you delete, move or rename in a share no longer shows again at its old name. (chodeus)
 - fix: A run never removes a synchronized copy that its share shows. (chodeus)
